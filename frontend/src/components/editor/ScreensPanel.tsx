@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GettingStarted, type Step } from "./GettingStarted";
 import { Users } from "lucide-react";
 import { ChevronDown, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
@@ -9,7 +10,7 @@ import { useToast } from "../Toasts";
 import { FileDrop } from "../ui";
 
 /** Colonne de gauche : les écrans, les données, et les sources facultatives. */
-export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries }: {
+export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries, onDropLink, steps }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
@@ -18,7 +19,11 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
   onPick: (screenId: string) => void;
   onChanged: () => Promise<void>;
   onLibraries: () => void;
+  /** An element of the preview dropped on a screen: it leads there. */
+  onDropLink?: (screenId: string) => void;
+  steps?: Step[];
 }) {
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -53,6 +58,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
 
   return (
     <nav aria-label="Écrans et données" className="flex flex-col gap-5 overflow-y-auto p-3">
+      {steps && <GettingStarted projectId={project.id} steps={steps} />}
       <section className="flex flex-col gap-1">
         <button
           type="button"
@@ -69,7 +75,23 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
           const depth = Math.min(screen.mapline?.depth ?? 0, 4);
           const interactive = Object.values(screen.behavior_counts).some(Boolean);
           return (
-            <div key={screen.id} className={`group flex items-center gap-1 rounded-lg ${active ? "bg-accent-soft" : "hover:bg-surface-3"}`}>
+            <div
+              key={screen.id}
+              className={`group flex items-center gap-1 rounded-lg ${dropTarget === screen.id ? "bg-accent-soft ring-2 ring-accent" : active ? "bg-accent-soft" : "hover:bg-surface-3"}`}
+              onDragOver={(event) => {
+                if (!onDropLink || !event.dataTransfer.types.includes("application/x-protolab-node")) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "link";
+                setDropTarget(screen.id);
+              }}
+              onDragLeave={() => setDropTarget((value) => (value === screen.id ? null : value))}
+              onDrop={(event) => {
+                if (!event.dataTransfer.types.includes("application/x-protolab-node")) return;
+                event.preventDefault();
+                setDropTarget(null);
+                onDropLink?.(screen.id);
+              }}
+            >
               <button
                 type="button"
                 aria-current={active ? "true" : undefined}
@@ -122,7 +144,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
             multiple
             folder
             compact
-            label="Ajouter des écrans (JSON Figma)"
+            label="Ajouter des maquettes (export Figma .json)"
             busy={busy === "figma"}
             onFiles={(files) => run("figma", () => api.uploadFigma(project.id, files), files.length)}
           />
@@ -192,7 +214,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
             busy={busy === "images"}
             onFiles={(files) => run("images", () => api.uploadImages(project.id, files), files.length)}
           />
-          <p className="px-2 text-[11px] leading-snug text-ink-subtle">Une image nommée d’après sa référence Figma remplit son calque ; le rendu d’une frame (nommé d’après son id ou son nom) sert à comparer.</p>
+          <p className="px-2 text-[11px] leading-snug text-ink-subtle">Les images des maquettes (nommées d’après leur référence Figma) et les rendus des écrans par Figma, pour comparer. Votre script peut les fournir.</p>
         </section>
       )}
 

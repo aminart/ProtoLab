@@ -297,7 +297,7 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[s
             errors.append({"file": name, "message": message})
             continue
         if not any(page["frames"] for page in pages):
-            errors.append({"file": name, "message": "aucune frame : exportez un écran ou la page qui contient les écrans"})
+            errors.append({"file": name, "message": "aucun écran trouvé : exportez un écran, ou la page qui contient les écrans"})
             continue
         existing = next((meta for meta in metas if meta["name"] == name), None)
         meta = existing or {"id": store.new_id(), "name": name}
@@ -832,6 +832,26 @@ def set_link(project_id: str, screen_id: str, payload: LinkPayload) -> dict[str,
     return entry
 
 
+class BehaviorPayload(BaseModel):
+    kind: str
+    key: str
+    # The behaviour as the model would write it (without "node"/"container"); null removes it.
+    value: dict[str, Any] | None = None
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/behaviors")
+def set_behavior(project_id: str, screen_id: str, payload: BehaviorPayload) -> dict[str, Any]:
+    """The properties panel: one behaviour set without the model, undoable."""
+    project = _project(project_id)
+    screen, root, screens, _ = _screen_context(project, screen_id)
+    try:
+        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store.save_project(project)
+    return entry
+
+
 @app.delete("/api/projects/{project_id}/screens/{screen_id}/behaviors/{kind}/{key}")
 def remove_behavior(project_id: str, screen_id: str, kind: str, key: str) -> dict[str, Any]:
     project = _project(project_id)
@@ -862,7 +882,7 @@ def describe_fidelity(project_id: str, screen_id: str, payload: FidelityPayload)
     screen = next((item for item in result.screens if item["id"] == screen_id), None)
     render_name = ((project.get("images") or {}).get("renders") or {}).get((screen or {}).get("frame") or "")
     if screen is None or not render_name:
-        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez l’image de la frame.")
+        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez le rendu de l’écran (colonne de gauche, Images).")
     try:
         path = store.image_path(project_id, render_name)
     except store.NotFound as exc:

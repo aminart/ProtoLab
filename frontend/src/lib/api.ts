@@ -93,6 +93,8 @@ export const api = {
   uploadMapline: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/mapline`, file),
   chooseMapline: (id: string, choice: { sitemap_id?: string; flows?: string[] }) => request<ProjectOverview>(`${project(id)}/mapline`, choice, "PUT"),
   deleteMapline: (id: string) => request<ProjectOverview>(`${project(id)}/mapline`, undefined, "DELETE"),
+  setBehavior: (id: string, screenId: string, kind: string, key: string, value: Record<string, unknown> | null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors`, { kind, key, value }),
   setLink: (id: string, screenId: string, node: string, target: string | null) =>
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/links`, { node, target }),
 

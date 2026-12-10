@@ -18,7 +18,33 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 | Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Tester** : le prototype fonctionne comme pour un participant |
 | Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
 
-**Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran.
+**Propriétés** (onglet de droite, ouvert dès qu’on sélectionne un élément) : régler sans écrire au chat. On y trouve :
+
+- où mène l’élément, et son changement d’état au clic ;
+- les règles d’un champ (obligatoire, format, minimum, maximum, message, où l’enregistrer) ;
+- ce qu’affiche un texte (champ de l’élément choisi, nombre, total) ;
+- une liste : ses données, le champ de chaque texte, l’écran ouvert au clic, le tri, la recherche ;
+- quand l’élément est visible (profils, condition sur une donnée).
+
+Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’annule comme une demande.
+
+**Relier en glissant** : en mode Éditer, glissez l’élément sélectionné sur un écran de la liste de gauche.
+
+**Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
+
+**Démarrage** (en haut à gauche) : les étapes d’un prototype prêt à tester, cochées au fur et à mesure, avec un bouton pour l’étape suivante. On peut le masquer.
+
+**Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
+
+- **Prêt pour un test ?** liste ce qui risque de gêner un participant, chaque point avec « Corriger » :
+  - les écrans qu’aucun parcours n’atteint ;
+  - les boutons sans effet ;
+  - les écrans sans sortie ;
+  - les formulaires sans règles ;
+  - les listes figées ;
+  - les écrans sans maquette ;
+  - les images manquantes.
+- **Tout rendre interactif** fait passer le modèle sur chaque écran, ou seulement sur ceux qui n’ont encore rien. Chaque écran garde sa demande dans son historique, annulable.
 
 ## Ce qui passe par le modèle IA
 

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from context_reader import ContextDocument, normalize, read_context
+from figma_reader import repeat_groups
 from figma_reader import Converter, FigmaError, Report, convert_screen, default_page_id, iter_nodes, list_pages, load_figma
 from library_reader import merged_components
 from library_reader import inventory, theme_from
@@ -261,7 +262,7 @@ def _coherence(result: Assembly) -> None:
     outside = [screen["name"] for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]]
     where = "de l’arborescence" if result.source == "mapline" else "du diagramme"
     if outside:
-        result.warnings.append({"level": "warning", "message": f"Frames Figma absentes {where} : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
+        result.warnings.append({"level": "warning", "message": f"Maquettes absentes {where} : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
     if result.missing_extras:
         result.warnings.append({"level": "info", "message": f"Modales et messages prévus sans maquette : {', '.join(item['name'] for item in result.missing_extras)}."})
     frame_to_screen = _frame_to_screen(result)
@@ -280,7 +281,7 @@ def _coherence(result: Assembly) -> None:
             if target is None:
                 if (screen["id"], nav.get("frame")) not in reported:
                     reported.add((screen["id"], nav.get("frame")))
-                    result.warnings.append({"level": "warning", "message": f"« {screen['name']} » : un lien Figma mène à une frame hors de la page importée (ignoré)."})
+                    result.warnings.append({"level": "warning", "message": f"« {screen['name']} » : un lien Figma mène à un écran qui n’a pas été importé (ignoré)."})
             elif result.source == "mermaid" and flow_links and (screen["id"], target) not in flow_links and target != screen["id"] and (screen["id"], target) not in reported:
                 reported.add((screen["id"], target))
                 result.warnings.append({"level": "info", "message": f"Lien Figma « {screen['name']} » → « {names.get(target)} » absent du diagramme."})
@@ -345,6 +346,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "root": _resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen) if root else None,
             "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"], "source": link.get("source") or "flow"} for link in active_links],
             "note": (screen.get("mapline") or {}).get("note") or "",
+            "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}
+                       for group in repeat_groups(root) if not _is_control_row(root, group)] if root else [],
             "overlay": _overlay(root, screen.get("mapline") or {}),
             "status": (screen.get("mapline") or {}).get("status"),
             "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
@@ -382,6 +385,12 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "seed": analysis.get("seed") or {},
         "theme": theme_from([project.get("library"), global_library]),
     }
+
+
+def _is_control_row(root: dict[str, Any], group: dict[str, Any]) -> bool:
+    """Fields, buttons or checkboxes one after the other are a form, not a list of data."""
+    template = next((node for node in iter_nodes(root) if node["id"] == group["template"]), {})
+    return template.get("role") in ("input", "checkbox", "button")
 
 
 def _overlay(root: dict[str, Any] | None, place: dict[str, Any]) -> dict[str, Any] | None:

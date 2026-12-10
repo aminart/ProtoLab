@@ -382,3 +382,38 @@ def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, An
     behaviors["at"] = datetime.now(timezone.utc).isoformat()
     change = {"kind": "actions", "key": node_id, "before": before, "after": after, "label": _describe("actions", after, label, names)}
     return record(project, screen["id"], message, node_id, reply, [change], [])
+
+
+def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], kind: str, key: str, value: dict[str, Any] | None,
+                 screens: list[dict[str, Any]]) -> dict[str, Any]:
+    """One behaviour set from the properties panel, checked like an answer of the model, kept in the
+    history (undoable). `value` None removes it."""
+    from ai_enrichment import clean_behaviors
+
+    if kind not in KINDS:
+        raise ValueError("Type de comportement inconnu.")
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    names = {item["id"]: item["name"] for item in screens}
+    if key not in nodes:
+        raise ValueError("Élément introuvable sur cet écran.")
+    behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
+    before = (behaviors.get(kind) or {}).get(key)
+    label = node_label(nodes[key])
+    if value is None:
+        if before is None:
+            raise ValueError("Rien à retirer.")
+        behaviors[kind].pop(key)
+        after = None
+    else:
+        entities = (project.get("analysis") or {}).get("entities") or []
+        item = {**value, ("container" if kind == "lists" else "node"): key}
+        cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []})
+        after = cleaned[kind].get(key)
+        if after is None:
+            raise ValueError("Réglage incomplet ou incohérent : " + ("; ".join(dropped) if dropped else "vérifiez les valeurs choisies."))
+        if after == before:
+            raise ValueError("Rien n’a changé.")
+        behaviors.setdefault(kind, {})[key] = after
+    behaviors["at"] = datetime.now(timezone.utc).isoformat()
+    change = {"kind": kind, "key": key, "before": before, "after": after, "label": _describe(kind, after, label, names)}
+    return record(project, screen["id"], change["label"], key, "Modifié dans les propriétés." if after else "Retiré.", [change], [])

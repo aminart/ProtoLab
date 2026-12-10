@@ -13,17 +13,31 @@ import { ChatPanel } from "./editor/ChatPanel";
 import { findNode } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
 import { LeadsTo } from "./editor/LeadsTo";
-import { OverviewPanel } from "./editor/OverviewPanel";
+import { PropertiesPanel } from "./editor/PropertiesPanel";
+import { readiness } from "./editor/readiness";
+import type { Step } from "./editor/GettingStarted";
+import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { BusyButton, FileDrop } from "./ui";
 
-type Tab = "chat" | "interactions" | "versions";
+type Tab = "properties" | "chat" | "interactions" | "versions";
 
 /**
  * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : un clic sélectionne ;
  * Tester : le prototype fonctionne), et à droite le chat, la liste des interactions et les versions.
  */
+function wiredCount(screen: Model["screens"][number]): number {
+  let count = 0;
+  const visit = (node: PNode | null | undefined) => {
+    if (!node) return;
+    if (node.nav) count++;
+    node.children?.forEach(visit);
+  };
+  visit(screen.root);
+  return count;
+}
+
 export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries }: {
   projectId: string;
   llmReady: boolean;
@@ -42,11 +56,12 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [screenId, setScreenId] = useState<string | null>(null);
   const [mode, setMode] = useState<"edit" | "test">("edit");
   const [overview, setOverview] = useState(false);
+  const [tool, setTool] = useState<OverviewTool>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
   const [scenario, setScenario] = useState<Scenario>("normal");
   const [profile, setProfile] = useState<string | null>(null);
   const [selection, setSelection] = useState<PNode | null>(null);
-  const [tab, setTab] = useState<Tab>("chat");
+  const [tab, setTab] = useState<Tab>("properties");
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
@@ -79,6 +94,33 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     setScreenId(id);
     player.current?.goTo(id);
   };
+
+  const setBehavior = async (kind: string, key: string, value: Record<string, unknown> | null) => {
+    if (!screenId) return;
+    try {
+      const entry = await api.setBehavior(projectId, screenId, kind, key, value);
+      setHistory((items) => [...items, entry]);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
+  /** Ctrl+Z (⌘Z) : annule le dernier changement de l'écran, hors des champs de saisie. */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.closest("input, textarea, select, [contenteditable=true]"))) return;
+      const last = [...history].reverse().find((entry) => entry.changes.length && !entry.undone);
+      if (!last) return;
+      event.preventDefault();
+      void undo(last);
+      toast("info", `Annulé : ${last.changes[0]?.label ?? last.message}`);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const setLink = async (target: string | null) => {
     if (!screenId || !selection) return;
@@ -146,7 +188,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           accept=".json,application/json"
           multiple
           folder
-          label="Déposez vos écrans (JSON Figma)"
+          label="Déposez vos maquettes (export Figma .json)"
           busy={busy === "figma"}
           onFiles={async (files) => {
             setBusy("figma");
@@ -168,6 +210,20 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   }
 
   const editing = mode === "edit";
+  const interactive = model.screens.filter((item) => item.root).every((item) => Object.values(item.behaviors).some((value) => value && Object.keys(value).length) || wiredCount(item) > 0);
+  const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
+  const openTool = (value: OverviewTool) => {
+    setOverview(true);
+    setTool(value);
+  };
+  const steps: Step[] = [
+    { id: "figma", title: "Importer les maquettes", hint: "Les exports Figma de vos écrans.", done: model.screens.some((item) => item.root) },
+    { id: "mapline", title: "Importer l’arborescence Mapline", hint: "Elle liste les écrans prévus et signale ceux qui manquent.", done: Boolean(project.mapline), optional: true },
+    { id: "data", title: "Ajouter des données fictives", hint: "Un tableau .csv, ou demandez au chat : « génère 15 demandes ».", done: model.entities.length > 0, optional: true },
+    { id: "interactive", title: "Rendre les écrans interactifs", hint: "Le modèle passe sur chaque écran ; vous ajustez ensuite dans Propriétés.", done: interactive, action: { label: "Tout rendre interactif", run: () => openTool("batch") } },
+    { id: "ready", title: "Vérifier « Prêt pour un test ? »", hint: "Écrans inatteignables, boutons sans effet.", done: interactive && warnings === 0, action: { label: "Vérifier", run: () => openTool("readiness") } },
+    { id: "version", title: "Figer une version pour le test", hint: "Tous les participants verront la même version.", done: project.versions.length > 0, action: { label: "Ouvrir Versions", run: () => setTab("versions") } },
+  ];
 
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)] lg:flex-row">
@@ -184,10 +240,32 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           onPick={pick}
           onChanged={reload}
           onLibraries={onLibraries}
+          onDropLink={(target) => void setLink(target)}
+          steps={steps}
         />
       </aside>
 
-      {overview && <OverviewPanel projectId={projectId} model={model} structure={structure} llmReady={llmReady} vision={vision} onOpen={pick} onChanged={reload} />}
+      {overview && <OverviewPanel
+          projectId={projectId}
+          model={model}
+          structure={structure}
+          llmReady={llmReady}
+          vision={vision}
+          missingImages={project.images?.missing_count ?? 0}
+          tool={tool}
+          onTool={setTool}
+          onOpen={pick}
+          onOpenNode={(screenId, nodeId) => {
+            pick(screenId);
+            setMode("edit");
+            if (nodeId) {
+              const target = model.screens.find((item) => item.id === screenId);
+              window.setTimeout(() => setSelection(findNode(target?.root, nodeId)), 80);
+              setTab("properties");
+            }
+          }}
+          onChanged={reload}
+        />}
 
       <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
@@ -305,7 +383,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 selected={selection?.id ?? null}
                 onSelect={(node) => {
                   setSelection(node);
-                  if (node) setTab("chat");
+                  if (node && tab !== "chat") setTab("properties");
                 }}
                 onScreenChange={onScreenChange}
               />
@@ -323,7 +401,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-subtle">
             {editing ? <MousePointerClick className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
             {editing
-              ? "Cliquez un élément pour le sélectionner, puis décrivez ce qu’il fait. Un clic sur le fond désélectionne."
+              ? "Cliquez un élément pour le régler, ou glissez-le sur un écran de la liste pour l’y relier. Un clic sur le fond désélectionne."
               : "Le prototype fonctionne comme pour un participant : saisissez, cliquez, naviguez."}
           </p>
         </div>
@@ -333,6 +411,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         <div className="flex gap-1 border-b border-line px-3" role="tablist">
           {(
             [
+              ["properties", "Propriétés"],
               ["chat", "Chat"],
               ["interactions", "Interactions"],
               ["versions", "Versions"],
@@ -350,6 +429,19 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
             </button>
           ))}
         </div>
+        {tab === "properties" && screen && (
+          <PropertiesPanel
+            model={model}
+            screen={screen}
+            node={selection}
+            onSelect={(node) => {
+              setMode("edit");
+              setSelection(node);
+            }}
+            onSet={(kind, key, value) => setBehavior(kind, key, value)}
+            onLink={setLink}
+          />
+        )}
         {tab === "chat" && (
           <ChatPanel
             history={history}

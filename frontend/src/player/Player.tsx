@@ -419,6 +419,13 @@ export const Player = forwardRef<PlayerHandle, {
         : {};
 
   const editHandlers = (target: PNode) => ({
+    // The selected element can be dragged onto a screen of the editor's list to lead there.
+    draggable: selected === target.id,
+    onDragStart: (event: { dataTransfer: DataTransfer; stopPropagation: () => void }) => {
+      event.stopPropagation();
+      event.dataTransfer.setData("application/x-protolab-node", target.id);
+      event.dataTransfer.effectAllowed = "link";
+    },
     onClick: (event: { stopPropagation: () => void }) => {
       event.stopPropagation();
       onSelect?.(target);
@@ -591,7 +598,7 @@ export const Player = forwardRef<PlayerHandle, {
     }
 
     let childCtx: RenderContext = ctx.record?.isRoot ? { ...ctx, record: { ...ctx.record, isRoot: false } } : ctx;
-    const selectable = node.component || node.role || node.nav || action || behaviors.lists?.[node.id] ? node : undefined;
+    const selectable = node.component || node.role || node.nav || action || behaviors.lists?.[node.id] || behaviors.visibility?.[node.id] ? node : undefined;
     const selectTarget = selectable ?? ctx.selectTarget ?? node;
     if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
     let className: string | undefined = node.image ? "pl-img" : undefined;

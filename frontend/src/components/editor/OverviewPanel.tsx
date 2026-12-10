@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check, Flag, Loader2, Minus, Plus, Sparkles, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, Check, Flag, Loader2, Minus, Plus, Sparkles, TriangleAlert, Wand2, X } from "lucide-react";
+import { readiness } from "./readiness";
+import { BatchPanel, ReadinessPanel } from "./ToolsPanels";
 import { Player } from "../../player/Player";
 import type { Model, Screen } from "../../player/types";
 import { api } from "../../lib/api";
@@ -37,16 +39,24 @@ function buildGraph(model: Model): Graph {
  * dans Mapline ; les écrans prévus sans maquette, les modales manquantes et les maquettes hors
  * arborescence sont signalés et peuvent être rattachés d'un clic.
  */
-export function OverviewPanel({ projectId, model, structure, llmReady, vision, onOpen, onChanged }: {
+export type OverviewTool = "readiness" | "batch" | null;
+
+export function OverviewPanel({ projectId, model, structure, llmReady, vision, missingImages, tool, onTool, onOpen, onOpenNode, onChanged }: {
   projectId: string;
   model: Model;
   structure: Structure;
   llmReady: boolean;
   vision: boolean;
+  missingImages: number;
+  tool: OverviewTool;
+  onTool: (tool: OverviewTool) => void;
   onOpen: (screenId: string) => void;
+  onOpenNode: (screenId: string, nodeId?: string) => void;
   onChanged: () => Promise<void>;
 }) {
   const toast = useToast();
+  const issues = useMemo(() => readiness(model, missingImages), [model, missingImages]);
+  const warnings = issues.filter((issue) => issue.level === "warning").length;
   const [zoom, setZoom] = useState(0.85);
   const [matching, setMatching] = useState<string | null>(null);
   const [proposals, setProposals] = useState<MatchProposal[] | null>(null);
@@ -155,6 +165,14 @@ export function OverviewPanel({ projectId, model, structure, llmReady, vision, o
           )}
           {toWire > 0 && <span className="chip">{plural(toWire, "lien prévu à câbler", "liens prévus à câbler")}</span>}
         </p>
+        <button type="button" aria-pressed={tool === "readiness"} className={`btn-sm ${tool === "readiness" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "readiness" ? null : "readiness")}>
+          {warnings ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <Check className="h-4 w-4 text-success-text" aria-hidden />}
+          Prêt pour un test ?{warnings ? ` (${warnings})` : ""}
+        </button>
+        <button type="button" aria-pressed={tool === "batch"} className={`btn-sm ${tool === "batch" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "batch" ? null : "batch")}>
+          <Wand2 className="h-4 w-4" aria-hidden />
+          Tout rendre interactif
+        </button>
         {canMatch && (
           <button
             type="button"
@@ -183,6 +201,8 @@ export function OverviewPanel({ projectId, model, structure, llmReady, vision, o
       <div className="min-h-[480px] flex-1 overflow-auto bg-surface-2">
         <div className="flex w-max min-w-full flex-col gap-8 p-6" style={{ zoom }}>
           {mapline && !planned.length && <p className="text-sm text-ink-muted">L’arborescence est vide.</p>}
+          {tool === "readiness" && <ReadinessPanel issues={issues} onOpen={onOpenNode} />}
+          {tool === "batch" && <BatchPanel projectId={projectId} model={model} vision={vision} llmReady={llmReady} onDone={onChanged} onOpen={onOpen} />}
           {proposals && proposals.length > 0 && (
             <section className="flex max-w-[720px] flex-col gap-2 rounded-xl border border-line bg-surface p-4" aria-label="Rapprochements proposés">
               <div className="flex items-center gap-2">
@@ -311,7 +331,7 @@ function OverviewCard({ screen, modelScreen, model, names, start, wired, incomin
 
       <div className="flex flex-col gap-1.5 px-2.5 py-2 text-[11px]">
         {screen.kind === "deduced" && !screen.excluded && allFrames.length > 0 && (
-          <FramePicker label="Associer une frame…" frames={freeFrames} allFrames={allFrames} onPick={onFrame} />
+          <FramePicker label="Associer une maquette…" frames={freeFrames} allFrames={allFrames} onPick={onFrame} />
         )}
         {screen.match === "auto" && (screen.match_score ?? 3) < 3 && (
           <div className="flex flex-col gap-1 rounded-md bg-warning-soft px-2 py-1.5 text-warning-text">
@@ -399,7 +419,7 @@ function FramePicker({ label, frames, allFrames, onPick, compact }: {
     >
       <option value="">{label}</option>
       {frames.length > 0 && (
-        <optgroup label="Frames libres">
+        <optgroup label="Maquettes libres">
           {frames.map((frame) => (
             <option key={frame.id} value={frame.id}>
               {frame.name}

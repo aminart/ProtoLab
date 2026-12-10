@@ -147,6 +147,8 @@ export interface Screen {
   status?: "existing" | "new" | "redo" | null;
   /** Opens over the current screen (modal, message, menu). */
   overlay?: OverlaySettings | null;
+  /** Containers whose children repeat (lists, cards): the first child is the template. */
+  groups?: { container: string; template: string; texts: string[] }[];
   /** Render of the frame by Figma, for the comparison. */
   reference?: string | null;
 }

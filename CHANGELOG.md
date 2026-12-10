@@ -38,6 +38,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Affichage conditionnel : un élément n’apparaît que si une donnée a une valeur, ou pour certains profils.
 - Profils de test (manager, demandeur…) : écran de départ propre, éléments réservés ; proposés d’après le document de contexte.
 
+### Ajouté (simplicité)
+- Onglet Propriétés : régler avec des menus ce que fait l’élément sélectionné (lien, état au clic, règles d’un champ, texte affiché, liste, visibilité), sans le modèle IA, annulable.
+- Relier un élément à un écran en le glissant sur la liste des écrans.
+- Ctrl+Z (⌘Z) annule le dernier changement de l’écran.
+- « Prêt pour un test ? » : écrans inatteignables, boutons sans effet, écrans sans sortie, formulaires sans règles, listes figées, avec un bouton pour corriger.
+- « Tout rendre interactif » : le modèle passe sur chaque écran, un par un, chaque écran restant annulable.
+- Démarrage guidé : les étapes jusqu’à une version prête pour le test.
+
+### Modifié
+- Vocabulaire de l’interface sans jargon : « maquette » au lieu de « frame », « élément » au lieu de « calque ».
+- Une rangée de champs ou de boutons n’est plus prise pour une liste de données.
+
 ### Corrigé
 - Un texte qui mène à un écran (« Annuler », « Mot de passe oublié ? ») est cliquable dans le prototype.
 - Quand le serveur ne répond plus, un message en français explique quoi faire, au lieu de « Failed to fetch ».

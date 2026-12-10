@@ -35,7 +35,7 @@ export function nodeKind(node: PNode): string {
   if (node.role === "checkbox") return "Case";
   if (node.type === "text") return "Texte";
   if (node.component) return node.component.set || node.component.name;
-  return "Calque";
+  return "Élément";
 }
 
 export function describeAction(action: Action, names: Map<string, string>): string {
@@ -138,4 +138,13 @@ export function currentTarget(screen: Screen, node: PNode): string | null {
   if (action) return action.type === "back" ? "back" : action.target;
   if (node.nav?.kind === "back") return "back";
   return node.nav?.screen ?? null;
+}
+
+/** The parent of a layer, to reach the list a card belongs to. */
+export function findParent(root: PNode | null | undefined, id: string): PNode | null {
+  let found: PNode | null = null;
+  walk(root, (node) => {
+    if (!found && node.children?.some((child) => child.id === id)) found = node;
+  });
+  return found;
 }
