@@ -38,6 +38,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Affichage conditionnel : un élément n’apparaît que si une donnée a une valeur, ou pour certains profils.
 - Profils de test (manager, demandeur…) : écran de départ propre, éléments réservés ; proposés d’après le document de contexte.
 
+### Ajouté (export Figma)
+- Script `scripts/export_figma.py` : exporte un écran, une section, une page ou une bibliothèque, avec les images et les rendus des écrans, en un fichier pour ProtoLab. Il passe par le proxy de l’entreprise (réglage, variable ou proxy du système) avec son certificat, et reprend seul quand Figma demande d’attendre. Double-clic : « Exporter depuis Figma.bat » ou « .command ».
+
 ### Ajouté (simplicité)
 - Onglet Propriétés : régler avec des menus ce que fait l’élément sélectionné (lien, état au clic, règles d’un champ, texte affiché, liste, visibilité), sans le modèle IA, annulable.
 - Relier un élément à un écran en le glissant sur la liste des écrans.

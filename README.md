@@ -150,6 +150,28 @@ Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois
 
 Les zones sans auto-layout sont affichées à taille fixe et signalées à l’import. Les images sont remplacées par un emplacement gris (le JSON ne contient que leurs références).
 
+### Exporter depuis Figma (script fourni)
+
+`scripts/export_figma.py` produit un seul fichier à déposer dans ProtoLab : les écrans (avec les icônes), les images des calques et le rendu de chaque écran pour la comparaison. Il marche avec Python 3.9 ou plus, sans rien à installer, et passe par le proxy de l’entreprise.
+
+1. **Jeton Figma** : Figma → Paramètres → Security → *Personal access tokens*, avec la lecture des fichiers. Ensuite, `setx FIGMA_TOKEN "figd_…"` sur Windows (rouvrir l’invite de commandes), ou `export FIGMA_TOKEN="figd_…"` sur Mac. Sinon, le script le demande à chaque fois.
+2. **Proxy et certificat**, une fois pour toutes : copier `export_figma.json` à côté du script :
+   ```json
+   {"proxy": "http://proxy.entreprise.fr:8080", "ca": "C:\\Users\\moi\\certificat-entreprise.crt", "dossier": "C:\\Users\\moi\\Exports Figma"}
+   ```
+   - Sans `proxy`, le script prend `HTTPS_PROXY` ou le proxy du système. Un fichier PAC (configuration automatique) n’est pas lu : donnez l’adresse du proxy.
+   - Sans `ca`, il utilise les certificats du système. Ajoutez `ca` si l’erreur « Certificat refusé » apparaît : c’est le même `.crt` que dans les paramètres de ProtoLab.
+   - Un proxy qui exige l’authentification Windows (NTLM) passe par un relais local comme *px*, avec `"proxy": "http://127.0.0.1:3128"`.
+3. **Vérifier** : `python export_figma.py --test` affiche « Connexion à Figma réussie ».
+4. **Exporter** : double-clic sur « Exporter depuis Figma.bat » (Windows) ou « Exporter depuis Figma.command » (Mac), puis coller le lien. Ou en ligne de commande :
+   ```bash
+   python export_figma.py "https://www.figma.com/design/AbC123/Portail?node-id=12-345"   # un écran ou une section
+   python export_figma.py "https://www.figma.com/design/AbC123/Portail" --page "Prototype" # une page entière
+   python export_figma.py "https://www.figma.com/design/AbC123/Portail" --pages            # lister les pages
+   python export_figma.py "https://www.figma.com/design/XyZ789/Bibliotheque" --bibliotheque --variables
+   ```
+   Options : `--sans-images`, `--sans-rendus`, `--echelle 2` (rendus plus nets), `--sortie fichier.json`, `--delai 300`.
+
 ### Images et rendus Figma
 
 L’API Figma ne met pas les images dans le JSON des écrans. Deux façons de les donner à ProtoLab :
