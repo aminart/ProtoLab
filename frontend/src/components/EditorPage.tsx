@@ -3,6 +3,7 @@ import { Download, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from 
 import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
 import type { Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
+import { captureElement } from "../lib/capture";
 import type { ChatEntry, ProjectOverview, Structure, VersionInfo } from "../lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ChatPanel } from "./editor/ChatPanel";
@@ -20,15 +21,18 @@ type Tab = "chat" | "interactions" | "versions";
  * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : un clic sélectionne ;
  * Tester : le prototype fonctionne), et à droite le chat, la liste des interactions et les versions.
  */
-export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibraries }: {
+export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries }: {
   projectId: string;
   llmReady: boolean;
+  /** The model reads images: the chat sends a capture of the screen. */
+  vision: boolean;
   onTest: (versionId: string | null) => void;
   onSettings: () => void;
   onLibraries: () => void;
 }) {
   const toast = useToast();
   const player = useRef<PlayerHandle>(null);
+  const preview = useRef<HTMLDivElement>(null);
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [structure, setStructure] = useState<Structure | null>(null);
   const [model, setModel] = useState<Model | null>(null);
@@ -84,7 +88,9 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
     if (!screenId) return false;
     setBusy("chat");
     try {
-      const entry = await api.chat(projectId, screenId, message, selection?.id ?? null);
+      const element = vision ? preview.current?.querySelector<HTMLElement>(".pl-root") : null;
+      const image = element ? await captureElement(element) : null;
+      const entry = await api.chat(projectId, screenId, message, selection?.id ?? null, image);
       setHistory((items) => [...items, entry]);
       if (entry.changes.length) await reload();
       return true;
@@ -174,7 +180,7 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
         />
       </aside>
 
-      {overview && <OverviewPanel projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />}
+      {overview && <OverviewPanel projectId={projectId} model={model} structure={structure} llmReady={llmReady} vision={vision} onOpen={pick} onChanged={reload} />}
 
       <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
@@ -212,7 +218,7 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
         </div>
 
         <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
-          <div className="mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
+          <div ref={preview} className="mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
             <ScaledFrame width={screen?.width ?? 390}>
               <Player
                 ref={player}

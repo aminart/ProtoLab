@@ -19,6 +19,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Vue d’ensemble : tous les écrans en miniatures, rangés comme l’arborescence, avec leurs liens câblés et ceux qui restent à câbler ; on y rattache une frame à un écran prévu et on y choisit l’écran de départ.
 - Menu « Mène à » sous l’élément sélectionné : relier un élément à un écran sans le modèle IA, annulable comme une demande du chat.
 - Onglet Interactions : les liens prévus depuis l’écran, câblés ou à câbler.
+- Option « Le modèle lit les images » (modèle multimodal) : le chat reçoit une capture de l’écran avec l’élément sélectionné entouré ; « Tester la connexion » vérifie que le modèle lit les images.
+- Vue d’ensemble : « Proposer des rapprochements » demande au modèle quelle maquette hors structure est quel écran prévu, d’après ses textes et, avec l’option, son image ; chaque proposition est à accepter.
 
 ### Corrigé
 - Quand le serveur ne répond plus, un message en français explique quoi faire, au lieu de « Failed to fetch ».

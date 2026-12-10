@@ -178,7 +178,7 @@ function Workspace() {
         />
       )}
       {page === "editor" && project && projectId && (
-        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} onTest={openTest} onSettings={() => setPage("settings")} onLibraries={() => setPage("libraries")} />
+        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} vision={Boolean(health?.vision)} onTest={openTest} onSettings={() => setPage("settings")} onLibraries={() => setPage("libraries")} />
       )}
     </div>
   );

@@ -1,7 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo,
-} from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -95,8 +94,9 @@ export const api = {
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/links`, { node, target }),
 
   chatHistory: (id: string, screenId: string) => request<ChatEntry[]>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`),
-  chat: (id: string, screenId: string, message: string, selection: string | null) =>
-    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection }),
+  chat: (id: string, screenId: string, message: string, selection: string | null, image: string | null = null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection, image }),
+  matchScreens: (id: string, images: Record<string, string>) => request<MatchResult>(`${project(id)}/match`, { images }),
   undo: (id: string, screenId: string, entryId: string) => request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat/${entryId}/undo`, {}),
   removeBehavior: (id: string, screenId: string, kind: string, key: string) =>
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors/${kind}/${encodeURIComponent(key)}`, undefined, "DELETE"),

@@ -75,6 +75,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState("mistral");
   const [timeout, setTimeoutValue] = useState("300");
+  const [vision, setVision] = useState(false);
   const [test, setTest] = useState<ConnectionTest | null>(null);
   const [busy, setBusy] = useState<"test" | "save" | "certificate" | "clear" | null>(null);
   const certificateInput = useRef<HTMLInputElement>(null);
@@ -87,6 +88,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
     setApiKey(settings.has_api_key ? null : "");
     setModel(settings.model);
     setTimeoutValue(String(settings.timeout));
+    setVision(settings.vision);
     setTest(settings.last_test);
   };
 
@@ -105,10 +107,10 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
   }
 
   const fromEnv = (field: SettingsField) => saved.env_fields.includes(field);
-  const form: SettingsForm = { api_base: apiBase, api_key: apiKey, model, timeout: Number(timeout) || 300 };
+  const form: SettingsForm = { api_base: apiBase, api_key: apiKey, model, timeout: Number(timeout) || 300, vision };
   const hasKey = apiKey === null ? saved.has_api_key : apiKey.trim().length > 0;
   const isComplete = Boolean(apiBase.trim()) && hasKey && Boolean(saved.certificate);
-  const isDirty = apiBase !== saved.api_base || apiKey !== null && (apiKey !== "" || saved.has_api_key) || model !== saved.model || Number(timeout) !== saved.timeout;
+  const isDirty = apiBase !== saved.api_base || apiKey !== null && (apiKey !== "" || saved.has_api_key) || model !== saved.model || Number(timeout) !== saved.timeout || vision !== saved.vision;
   const failedField = test && !test.ok ? test.field : null;
   const expiry = expiryStatus(saved.certificate?.expires_at);
 
@@ -351,7 +353,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
 
           <details className="border-t border-line pt-4">
             <summary className="cursor-pointer text-sm font-medium text-ink-muted hover:text-ink">
-              Options avancées · modèle {model || "mistral"}, délai {timeout} s
+              Options avancées · modèle {model || "mistral"}, délai {timeout} s{vision ? ", images" : ""}
             </summary>
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <SettingsField label="Modèle" htmlFor="model" hint={fromEnv("model") ? envHint : undefined}>
@@ -360,6 +362,17 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
               <SettingsField label="Délai maximal (secondes)" htmlFor="timeout" hint={fromEnv("timeout") ? envHint : undefined}>
                 <TextInput id="timeout" type="number" value={timeout} onChange={setTimeoutValue} disabled={fromEnv("timeout")} />
               </SettingsField>
+              <label className="flex items-start gap-3 sm:col-span-2">
+                <input type="checkbox" className="mt-1 h-4 w-4" checked={vision} disabled={fromEnv("vision")} onChange={(event) => setVision(event.target.checked)} />
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[15px] font-medium text-ink">Le modèle lit les images</span>
+                  <span className="text-[13px] leading-snug text-ink-subtle">
+                    {fromEnv("vision")
+                      ? envHint
+                      : "Pour un modèle multimodal (vision) : le chat reçoit une capture de l’écran, et le modèle peut reconnaître quelle maquette est quel écran prévu. « Tester la connexion » vérifie qu’il voit bien les images."}
+                  </span>
+                </span>
+              </label>
             </div>
           </details>
 

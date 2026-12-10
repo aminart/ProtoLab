@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check, Flag, Minus, Plus, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, Flag, Loader2, Minus, Plus, Sparkles, TriangleAlert, X } from "lucide-react";
 import { Player } from "../../player/Player";
 import type { Model, Screen } from "../../player/types";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
-import type { Structure, StructureScreen } from "../../lib/types";
+import { captureScreens } from "../../lib/capture";
+import type { MatchProposal, Structure, StructureScreen } from "../../lib/types";
 import { useToast } from "../Toasts";
 import { wiredTargets } from "./describe";
 
@@ -36,15 +37,19 @@ function buildGraph(model: Model): Graph {
  * dans Mapline ; les écrans prévus sans maquette, les modales manquantes et les maquettes hors
  * arborescence sont signalés et peuvent être rattachés d'un clic.
  */
-export function OverviewPanel({ projectId, model, structure, onOpen, onChanged }: {
+export function OverviewPanel({ projectId, model, structure, llmReady, vision, onOpen, onChanged }: {
   projectId: string;
   model: Model;
   structure: Structure;
+  llmReady: boolean;
+  vision: boolean;
   onOpen: (screenId: string) => void;
   onChanged: () => Promise<void>;
 }) {
   const toast = useToast();
   const [zoom, setZoom] = useState(0.85);
+  const [matching, setMatching] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<MatchProposal[] | null>(null);
   const graph = useMemo(() => buildGraph(model), [model]);
   const modelScreens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, screen])), [model]);
   const names = useMemo(() => new Map(structure.screens.map((screen) => [screen.id, screen.name])), [structure]);
@@ -66,6 +71,26 @@ export function OverviewPanel({ projectId, model, structure, onOpen, onChanged }
     (count, screen) => count + (screen.root ? new Set(screen.links.filter((link) => link.source !== "global" && !graph.wired.get(screen.id)?.has(link.target)).map((link) => link.target)).size : 0),
     0,
   );
+  const canMatch = outside.length > 0 && (missing.length > 0 || structure.missing_extras.length > 0);
+
+  const propose = async () => {
+    try {
+      let images: Record<string, string> = {};
+      if (vision) {
+        setMatching("Capture des maquettes…");
+        images = await captureScreens(model, outside.slice(0, 12).map((screen) => screen.id));
+      }
+      setMatching("Le modèle compare les maquettes aux écrans prévus…");
+      const result = await api.matchScreens(projectId, images);
+      setProposals(result.proposals);
+      if (!result.proposals.length) toast("info", "Le modèle n’a trouvé aucune correspondance assez sûre.");
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setMatching(null);
+    }
+  };
+
   const usedFrames = new Set(structure.screens.filter((screen) => screen.frame && screen.kind !== "figma_only").map((screen) => screen.frame));
   const freeFrames = structure.frames.filter((frame) => !usedFrames.has(frame.id));
 
@@ -130,6 +155,18 @@ export function OverviewPanel({ projectId, model, structure, onOpen, onChanged }
           )}
           {toWire > 0 && <span className="chip">{plural(toWire, "lien prévu à câbler", "liens prévus à câbler")}</span>}
         </p>
+        {canMatch && (
+          <button
+            type="button"
+            className="btn-soft btn-sm"
+            disabled={!llmReady || matching !== null}
+            title={llmReady ? (vision ? "Le modèle regarde les maquettes et lit leurs textes" : "Le modèle lit les textes des maquettes") : "Configurez d’abord la connexion au modèle IA"}
+            onClick={propose}
+          >
+            {matching ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}
+            {matching ?? "Proposer des rapprochements"}
+          </button>
+        )}
         <div className="ml-auto flex items-center gap-1" role="group" aria-label="Zoom">
           <button type="button" className="nn-icon-btn h-8 w-8" aria-label="Dézoomer" onClick={() => setZoom((value) => Math.max(0.3, +(value - 0.15).toFixed(2)))}>
             <Minus className="h-4 w-4" aria-hidden />
@@ -146,6 +183,44 @@ export function OverviewPanel({ projectId, model, structure, onOpen, onChanged }
       <div className="min-h-[480px] flex-1 overflow-auto bg-surface-2">
         <div className="flex w-max min-w-full flex-col gap-8 p-6" style={{ zoom }}>
           {mapline && !planned.length && <p className="text-sm text-ink-muted">L’arborescence est vide.</p>}
+          {proposals && proposals.length > 0 && (
+            <section className="flex max-w-[720px] flex-col gap-2 rounded-xl border border-line bg-surface p-4" aria-label="Rapprochements proposés">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-ia" aria-hidden />
+                <h2 className="flex-1 text-sm font-bold text-ink">Rapprochements proposés par le modèle</h2>
+                <button type="button" className="nn-icon-btn h-7 w-7" aria-label="Fermer les propositions" onClick={() => setProposals(null)}>
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </div>
+              <p className="text-xs text-ink-subtle">Rien n’est appliqué sans vous : acceptez celles qui sont justes.</p>
+              <ul className="flex flex-col gap-2">
+                {proposals.map((item) => (
+                  <li key={item.frame} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px]">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium text-ink">« {item.frame_name} »</span>
+                      <span className="text-ink-muted"> est </span>
+                      <span className="font-medium text-ink">{item.screen_name}</span>
+                      {item.reason && <span className="block text-xs text-ink-subtle">{item.reason}</span>}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      onClick={async () => {
+                        await act(() => api.updateScreen(projectId, item.screen, { frame: item.frame_id }));
+                        setProposals((items) => (items ?? []).filter((other) => other.frame !== item.frame));
+                      }}
+                    >
+                      <Check className="h-4 w-4" aria-hidden />
+                      Accepter
+                    </button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => setProposals((items) => (items ?? []).filter((other) => other.frame !== item.frame))}>
+                      Ignorer
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {mapline ? (
             <div className="ov-tree">{branch(null)}</div>
           ) : (

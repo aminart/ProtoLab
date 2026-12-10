@@ -34,6 +34,15 @@ Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reç
 
 Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat.
 
+## Modèle qui lit les images (facultatif)
+
+Avec un modèle multimodal (vision), cochez **Le modèle lit les images** dans Paramètres → Options avancées (ou `CUSTOM_VISION=1` dans le `.env`). « Tester la connexion » vérifie alors qu’il lit bien une image. Ensuite :
+
+- chaque demande du chat part avec une capture de l’écran tel qu’il s’affiche, l’élément sélectionné entouré : le modèle comprend « le bouton vert en bas » ou « la troisième carte » ;
+- dans la vue d’ensemble, **Proposer des rapprochements** montre au modèle les maquettes hors structure (12 au plus) et lui demande à quel écran prévu chacune correspond. Les propositions sont à accepter une par une. Sans vision, le bouton marche aussi, sur les textes des maquettes.
+
+Les captures sont faites dans le navigateur et envoyées seulement au service du modèle configuré. Sans l’option, rien ne change : le modèle ne reçoit que du texte.
+
 ## Préparer les sources
 
 ### États des composants
@@ -132,7 +141,7 @@ Développement de l’interface : `python backend/launcher.py --no-browser` et `
 
 ### Connexion au modèle
 
-Écran Paramètres (comme SpecGen) : URL du service compatible OpenAI, clé API (chiffrée avec le compte Windows, ou rangée dans le trousseau sur Mac), certificat de l’entreprise, modèle (`mistral` par défaut). Un fichier `.env` à côté de l’exe est prioritaire (`CUSTOM_API_BASE`, `CUSTOM_API_KEY`, `CUSTOM_CA_BUNDLE`, `CUSTOM_MODEL`, `CUSTOM_TIMEOUT_SECONDS`, `CUSTOM_MAX_OUTPUT_TOKENS`).
+Écran Paramètres (comme SpecGen) : URL du service compatible OpenAI, clé API (chiffrée avec le compte Windows, ou rangée dans le trousseau sur Mac), certificat de l’entreprise, modèle (`mistral` par défaut). Un fichier `.env` à côté de l’exe est prioritaire (`CUSTOM_API_BASE`, `CUSTOM_API_KEY`, `CUSTOM_CA_BUNDLE`, `CUSTOM_MODEL`, `CUSTOM_TIMEOUT_SECONDS`, `CUSTOM_MAX_OUTPUT_TOKENS`, `CUSTOM_VISION`).
 
 ### Données
 

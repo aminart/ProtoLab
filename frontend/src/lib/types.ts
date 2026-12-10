@@ -5,10 +5,12 @@ export interface Health {
   missing: string[];
   model: string;
   version: string;
+  /** The model reads images: captures go with the requests. */
+  vision: boolean;
 }
 
 // --- Paramètres de connexion (repris de SpecGen) -------------------------------------
-export type SettingsField = "api_base" | "api_key" | "ca_bundle" | "model" | "timeout";
+export type SettingsField = "api_base" | "api_key" | "ca_bundle" | "model" | "timeout" | "vision";
 
 export interface ConnectionTest {
   ok: boolean;
@@ -32,6 +34,7 @@ export interface ConnectionSettings {
   certificate: { name: string; imported_at?: string; expires_at?: string } | null;
   model: string;
   timeout: number;
+  vision: boolean;
   last_test: ConnectionTest | null;
 }
 
@@ -40,6 +43,7 @@ export interface SettingsForm {
   api_key: string | null;
   model: string;
   timeout: number;
+  vision: boolean;
 }
 
 // --- Projets -------------------------------------------------------------------------
@@ -222,4 +226,19 @@ export interface Structure {
 export interface GlobalLibrary extends LibrarySummary {
   components_list: { name: string; key: string }[];
   tokens_list: { name: string; type: string; value: string | number; collection: string }[];
+}
+
+export interface MatchProposal {
+  frame: string;
+  frame_name: string;
+  frame_id: string;
+  screen: string;
+  screen_name: string;
+  reason: string;
+}
+
+export interface MatchResult {
+  proposals: MatchProposal[];
+  with_images: boolean;
+  candidates: number;
 }

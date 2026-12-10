@@ -1,6 +1,6 @@
 """The editor's chat: one request in French → a few changes to the prototype, shown and undoable.
 
-The model receives the outline of the screen (never an image), the selected layer, the behaviours
+The model receives the outline of the screen (and a capture of it when it reads images), the selected layer, the behaviours
 the screen already has and the data; it answers with a small JSON object. Every proposal is checked
 against the screen exactly like the automatic pass (ai_enrichment.clean_behaviors): unknown layers,
 screens or fields are dropped. Each request is kept in the history with what it changed, so it can
@@ -91,7 +91,7 @@ def behaviors_summary(root: dict[str, Any], behaviors: dict[str, Any], screens: 
 
 def chat_prompt(message: str, screen: dict[str, Any], root: dict[str, Any], behaviors: dict[str, Any], selection: str | None,
                 entities: list[dict[str, Any]], seed: dict[str, list[dict[str, Any]]], screens: list[dict[str, Any]],
-                spec: str | None) -> str:
+                spec: str | None, has_image: bool = False) -> str:
     names = {item["id"]: item["name"] for item in screens}
     nodes = {node["id"]: node for node in iter_nodes(root)}
     selected = nodes.get(selection or "")
@@ -117,6 +117,20 @@ def chat_prompt(message: str, screen: dict[str, Any], root: dict[str, Any], beha
     ) or "- aucun"
     screen_lines = "\n".join(f"- {item['id']} : {item['name']}" for item in screens)
     spec_block = f"\nSpécification de l’écran :\n<<<\n{spec[:MAX_SPEC_CHARS]}\n>>>\n" if spec else ""
+    if has_image:
+        spec_block += (
+            "\nUne capture de l’écran tel qu’il s’affiche est jointe"
+            + (" ; l’élément sélectionné y est entouré en bleu" if selected else "")
+            + ". Sers-t’en pour comprendre les désignations visuelles (« le bouton bleu en bas », « la deuxième carte »), "
+            "mais réponds toujours avec les identifiants des calques.\n"
+        )
+    if has_image:
+        spec_block += (
+            "\nUne capture de l’écran tel qu’il s’affiche est jointe"
+            + (" ; l’élément sélectionné y est entouré en bleu" if selected else "")
+            + ". Sers-t’en pour comprendre les désignations visuelles (« le bouton bleu en bas », « la deuxième carte »), "
+            "mais réponds toujours avec les identifiants des calques.\n"
+        )
     return f"""Écran courant : {screen['name']} (id {screen['id']})
 
 Écrans du prototype :
@@ -240,11 +254,12 @@ def record(project: dict[str, Any], screen_id: str, message: str, selection: str
 
 
 def ask(project: dict[str, Any], message: str, screen: dict[str, Any], root: dict[str, Any], selection: str | None,
-        screens: list[dict[str, Any]], spec: str | None) -> dict[str, Any]:
+        screens: list[dict[str, Any]], spec: str | None, image: str | None = None) -> dict[str, Any]:
     analysis = project.get("analysis") or {}
     behaviors = (project.get("behaviors") or {}).get(screen["id"]) or {}
     raw = complete_json(SYSTEM, chat_prompt(message, screen, root, behaviors, selection, analysis.get("entities") or [],
-                                            analysis.get("seed") or {}, screens, spec))
+                                            analysis.get("seed") or {}, screens, spec, has_image=bool(image)),
+                        images=[image] if image else None)
     changes, dropped = apply_answer(project, screen, root, raw, screens)
     reply = str(raw.get("reply") or "").strip()[:600]
     if not reply:

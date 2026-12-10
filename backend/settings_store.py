@@ -34,6 +34,7 @@ ENV_VARIABLES = {
     "ca_bundle": "CUSTOM_CA_BUNDLE",
     "model": "CUSTOM_MODEL",
     "timeout": "CUSTOM_TIMEOUT_SECONDS",
+    "vision": "CUSTOM_VISION",
 }
 REQUIRED_FIELDS = {"api_base": "URL du service", "api_key": "Clé API", "ca_bundle": "Certificat de l’entreprise"}
 
@@ -48,6 +49,8 @@ class EffectiveSettings:
     model: str
     timeout: float
     env_fields: list[str]
+    # The model reads images: the chat receives a capture of the screen.
+    vision: bool = False
 
     @property
     def missing(self) -> list[str]:
@@ -169,7 +172,7 @@ def saved_api_key() -> str:
         return ""
 
 
-def save_settings(api_base: str, api_key: str | None, model: str, timeout: float) -> None:
+def save_settings(api_base: str, api_key: str | None, model: str, timeout: float, vision: bool | None = None) -> None:
     data = load_saved()
     data.update(
         {
@@ -178,6 +181,8 @@ def save_settings(api_base: str, api_key: str | None, model: str, timeout: float
             "timeout": timeout,
         }
     )
+    if vision is not None:
+        data["vision"] = bool(vision)
     if api_key is not None:
         if not api_key.strip():
             _forget_keychain()
@@ -245,7 +250,12 @@ def get_effective_settings() -> EffectiveSettings:
         model=pick("model", saved.get("model") or DEFAULT_MODEL),
         timeout=timeout_seconds,
         env_fields=env_fields,
+        vision=_flag(os.getenv(ENV_VARIABLES["vision"])) if os.getenv(ENV_VARIABLES["vision"]) else bool(saved.get("vision")),
     )
+
+
+def _flag(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "oui", "yes", "on")
 
 
 def public_settings() -> dict[str, Any]:
@@ -264,5 +274,6 @@ def public_settings() -> dict[str, Any]:
         "certificate": saved.get("certificate") if "ca_bundle" not in effective.env_fields else {"name": Path(effective.ca_bundle).name},
         "model": effective.model,
         "timeout": effective.timeout,
+        "vision": effective.vision,
         "last_test": saved.get("last_test"),
     }

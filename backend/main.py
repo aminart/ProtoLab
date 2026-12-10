@@ -22,7 +22,8 @@ from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
 from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
-from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured
+from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
+import screen_match
 from prototype_builder import Assembly, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
 
@@ -162,7 +163,8 @@ def portal_health() -> dict[str, str]:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"configured": is_custom_configured(), "missing": get_missing_settings(), "model": get_model_name(), "version": VERSION}
+    return {"configured": is_custom_configured(), "missing": get_missing_settings(), "model": get_model_name(), "version": VERSION,
+            "vision": vision_enabled()}
 
 
 # --- Projects ------------------------------------------------------------------------------
@@ -618,9 +620,24 @@ def _screen_context(project: dict[str, Any], screen_id: str) -> tuple[dict[str, 
     return screen, root, screens, spec
 
 
+IMAGE_URL = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+MAX_IMAGE_CHARS = 6_000_000
+
+
+def _image(value: str | None) -> str | None:
+    """A capture sent by the interface (data URL), kept only when the model reads images."""
+    if not value or not vision_enabled():
+        return None
+    if len(value) > MAX_IMAGE_CHARS or not IMAGE_URL.match(value):
+        raise HTTPException(status_code=422, detail="Capture d’écran illisible ou trop lourde.")
+    return value
+
+
 class ChatPayload(BaseModel):
     message: str
     selection: str | None = None
+    # Capture of the screen as shown (data URL), for a model that reads images.
+    image: str | None = None
 
 
 @app.get("/api/projects/{project_id}/screens/{screen_id}/chat")
@@ -635,8 +652,9 @@ def chat(project_id: str, screen_id: str, payload: ChatPayload) -> dict[str, Any
         raise HTTPException(status_code=422, detail="La demande est vide.")
     _require_llm()
     screen, root, screens, spec = _screen_context(project, screen_id)
+    image = _image(payload.image)
     try:
-        entry = chat_editor.ask(project, payload.message.strip()[:2000], screen, root, payload.selection, screens, spec)
+        entry = chat_editor.ask(project, payload.message.strip()[:2000], screen, root, payload.selection, screens, spec, image=image)
     except Exception as exc:  # noqa: BLE001 - every failure of the model is reported the same way
         raise _model_error(exc) from exc
     store.save_project(project)
@@ -684,6 +702,43 @@ def remove_behavior(project_id: str, screen_id: str, kind: str, key: str) -> dic
         raise HTTPException(status_code=404, detail="Comportement introuvable.")
     store.save_project(project)
     return entry
+
+
+class MatchPayload(BaseModel):
+    # Capture of each frame to place, by screen id, for a model that reads images.
+    images: dict[str, str] = {}
+
+
+@app.post("/api/projects/{project_id}/match")
+def match_screens(project_id: str, payload: MatchPayload) -> dict[str, Any]:
+    """Which frame outside the structure is which planned screen: proposals to confirm one by one."""
+    project = _project(project_id)
+    _require_llm()
+    result = _assembly(project)
+    names = {screen["id"]: screen["name"] for screen in result.screens}
+    candidates = [
+        {"id": screen["id"], "name": screen["name"], "frame": screen["frame"], "texts": screen_match.screen_texts(result.roots.get(screen["frame"] or ""))}
+        for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]
+    ]
+    targets = [
+        {"id": screen["id"], "name": screen["name"], "kind": "écran", "parent": names.get((screen.get("mapline") or {}).get("parent") or ""),
+         "note": (screen.get("mapline") or {}).get("note", "")}
+        for screen in result.screens if screen["kind"] == "deduced" and not screen["excluded"]
+    ] + [
+        {"id": extra["id"], "name": extra["name"], "kind": screen_match.KIND_LABELS.get(extra.get("extra_kind") or "", "modale"),
+         "parent": names.get(extra.get("parent") or ""), "note": ""}
+        for extra in result.missing_extras
+    ]
+    if not candidates or not targets:
+        raise HTTPException(status_code=400, detail="Rien à rapprocher : il faut des maquettes hors structure et des écrans prévus sans maquette.")
+    images = [_image(payload.images.get(item["id"])) for item in candidates[:screen_match.MAX_CANDIDATES_WITH_IMAGES]]
+    with_images = bool(images) and all(images)
+    candidates = candidates[: screen_match.MAX_CANDIDATES_WITH_IMAGES if with_images else screen_match.MAX_CANDIDATES]
+    try:
+        proposals = screen_match.propose(candidates, targets, [image for image in images if image] if with_images else None)
+    except Exception as exc:  # noqa: BLE001
+        raise _model_error(exc) from exc
+    return {"proposals": proposals, "with_images": with_images, "candidates": len(candidates)}
 
 
 @app.post("/api/projects/{project_id}/data")
