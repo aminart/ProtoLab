@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Users } from "lucide-react";
 import { ChevronDown, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
@@ -42,6 +43,13 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
   const hidden = structure.screens.filter((screen) => screen.excluded);
   const entities = project.analysis?.entities ?? [];
   const mapline = project.mapline;
+  const [newProfile, setNewProfile] = useState("");
+  const saveProfiles = (profiles: { id?: string; name: string; start: string | null }[]) => run("profiles", () => api.updateProfiles(project.id, profiles));
+  const addProfile = (name: string) => {
+    if (!name.trim()) return;
+    saveProfiles([...project.profiles, { name: name.trim(), start: null }]);
+    setNewProfile("");
+  };
 
   return (
     <nav aria-label="Écrans et données" className="flex flex-col gap-5 overflow-y-auto p-3">
@@ -276,6 +284,66 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
           onFiles={(files) => run("data", () => api.uploadData(project.id, files), files.length)}
         />
         <p className="px-2 text-[11px] leading-snug text-ink-subtle">Ou demandez au chat : « génère 15 demandes réalistes ».</p>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="flex items-center gap-1.5 px-2 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">
+          <Users className="h-3.5 w-3.5" aria-hidden />
+          Profils de test
+        </h2>
+        {project.profiles.map((profile, index) => (
+          <div key={profile.id} className="flex flex-col gap-1 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-[13px]">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate font-medium text-ink">{profile.name}</span>
+              <button
+                type="button"
+                className="nn-icon-btn h-6 w-6 hover:text-danger-text"
+                aria-label={`Supprimer le profil ${profile.name}`}
+                onClick={() => saveProfiles(project.profiles.filter((_, other) => other !== index))}
+              >
+                <Trash2 className="h-3 w-3" aria-hidden />
+              </button>
+            </div>
+            <select
+              aria-label={`Écran de départ de ${profile.name}`}
+              className="input-area min-h-[30px] py-0.5 text-xs"
+              value={profile.start ?? ""}
+              onChange={(event) => saveProfiles(project.profiles.map((item, other) => (other === index ? { ...item, start: event.target.value || null } : item)))}
+            >
+              <option value="">Départ : écran par défaut</option>
+              {screens.map((screen) => (
+                <option key={screen.id} value={screen.id}>
+                  Départ : {screen.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))}
+        {project.suggested_profiles.length > 0 && (
+          <div className="flex flex-wrap gap-1 px-1">
+            {project.suggested_profiles.map((name) => (
+              <button key={name} type="button" className="rounded-full border border-line px-2 py-0.5 text-xs text-ink-body hover:bg-surface-3" onClick={() => addProfile(name)}>
+                + {name}
+              </button>
+            ))}
+          </div>
+        )}
+        <form
+          className="flex gap-1.5 px-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            addProfile(newProfile);
+          }}
+        >
+          <label htmlFor="new-profile" className="sr-only">
+            Nom du profil
+          </label>
+          <input id="new-profile" className="input-area min-h-[32px] flex-1 py-1 text-xs" placeholder="Ex. : Manager" value={newProfile} onChange={(event) => setNewProfile(event.target.value)} />
+          <button type="submit" className="btn-soft btn-sm min-h-[32px]" disabled={!newProfile.trim() || busy === "profiles"}>
+            Ajouter
+          </button>
+        </form>
+        <p className="px-2 text-[11px] leading-snug text-ink-subtle">Au test, chaque profil commence sur son écran et ne voit que ce qui lui est destiné. Au chat : « visible seulement pour le manager ».</p>
       </section>
 
       <section className="flex flex-col gap-2">

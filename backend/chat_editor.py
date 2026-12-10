@@ -17,7 +17,7 @@ from ai_enrichment import MAX_SPEC_CHARS, clean_analysis, clean_behaviors, slug
 from figma_reader import iter_nodes, outline, repeat_groups
 from openai_client import complete_json
 
-KINDS = ("fields", "actions", "lists", "bindings")
+KINDS = ("fields", "actions", "lists", "bindings", "visibility")
 HISTORY_LIMIT = 200
 MAX_RECORDS = 40
 
@@ -71,9 +71,28 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
             parts.append(f"→ {value.get('entity')}.{value['field']}")
         return f"Champ « {label} » : " + ", ".join(parts)
     if kind == "lists":
-        return f"Liste « {label} » remplie par {value.get('entity')}" + (f", clic → {screens.get(value['target'], value['target'])}" if value.get("target") else "")
+        extra = []
+        if value.get("search"):
+            extra.append("avec recherche")
+        if value.get("filters"):
+            extra.append(f"{len(value['filters'])} filtre(s)")
+        if value.get("sort"):
+            extra.append(f"triée par {value['sort']['field']}" + (" décroissant" if value["sort"]["order"] == "desc" else ""))
+        return (f"Liste « {label} » remplie par {value.get('entity')}" + (f", clic → {screens.get(value['target'], value['target'])}" if value.get("target") else "")
+                + (f" ({', '.join(extra)})" if extra else ""))
     if kind == "bindings":
+        if value.get("aggregate") == "count":
+            return f"Texte « {label} » affiche le nombre de {value.get('entity')}" + (" (filtré)" if value.get("where") else "")
+        if value.get("aggregate") == "sum":
+            return f"Texte « {label} » affiche le total de {value.get('entity')}.{value.get('field')}"
         return f"Texte « {label} » affiche {value.get('entity')}.{value.get('field')}"
+    if kind == "visibility":
+        parts = []
+        if value.get("field"):
+            parts.append(f"si {value['entity']}.{value['field']} {value['op']} {value.get('value', '')}".strip())
+        if value.get("profiles"):
+            parts.append("pour " + ", ".join(value["profiles"]))
+        return f"« {label} » visible seulement " + " et ".join(parts)
     return label
 
 
@@ -93,7 +112,7 @@ def behaviors_summary(root: dict[str, Any], behaviors: dict[str, Any], screens: 
 
 def chat_prompt(message: str, screen: dict[str, Any], root: dict[str, Any], behaviors: dict[str, Any], selection: str | None,
                 entities: list[dict[str, Any]], seed: dict[str, list[dict[str, Any]]], screens: list[dict[str, Any]],
-                spec: str | None, has_image: bool = False) -> str:
+                spec: str | None, has_image: bool = False, profiles: list[dict[str, Any]] | None = None) -> str:
     names = {item["id"]: item["name"] for item in screens}
     nodes = {node["id"]: node for node in iter_nodes(root)}
     selected = nodes.get(selection or "")
@@ -118,6 +137,7 @@ def chat_prompt(message: str, screen: dict[str, Any], root: dict[str, Any], beha
         for entity in entities
     ) or "- aucun"
     screen_lines = "\n".join(f"- {item['id']} : {item['name']}" for item in screens)
+    profile_lines = ", ".join(f"{item['id']} ({item['name']})" for item in profiles or []) or "aucun"
     spec_block = f"\nSpécification de l’écran :\n<<<\n{spec[:MAX_SPEC_CHARS]}\n>>>\n" if spec else ""
     if has_image:
         spec_block += (
@@ -151,6 +171,8 @@ Comportements actuels de l’écran :
 
 Objets métier et données fictives :
 {entity_lines}
+
+Profils de test : {profile_lines}
 {spec_block}
 Demande de l’utilisatrice : « {message} »
 
@@ -159,8 +181,9 @@ Réponds avec ce JSON, en n’y mettant que ce que la demande change (tableaux v
   "reply": "une phrase courte en français : ce que tu as fait, ou ta question si la demande est ambiguë",
   "actions": [{{"node": "<id>", "type": "navigate|submit|back|set|delete|toggle|select", "target": "<id d’écran ou null>", "entity": "<objet ou null>", "set": {{}}, "props": {{}}, "branches": [{{"field": "montant", "op": ">", "value": 500, "target": "<id d’écran>"}}], "disabled_until_valid": false}}],
   "fields": [{{"node": "<id d’un INPUT>", "entity": "<objet>", "field": "<champ>", "required": true, "format": "text|long_text|number|date|email|phone", "min": null, "max": null, "min_length": null, "max_length": null, "message": "<texte d’erreur>"}}],
-  "lists": [{{"container": "<id d’un conteneur répété>", "entity": "<objet>", "fields": {{"<id d’un texte du premier élément>": "<champ>"}}, "target": "<id de l’écran ouvert au clic, ou null>"}}],
-  "bindings": [{{"node": "<id d’un TEXTE>", "entity": "<objet>", "field": "<champ>"}}],
+  "lists": [{{"container": "<id d’un conteneur répété>", "entity": "<objet>", "fields": {{"<id d’un texte du premier élément>": "<champ>"}}, "target": "<id de l’écran ouvert au clic, ou null>", "search": "<id d’un INPUT de recherche ou null>", "filters": [{{"node": "<id d’un élément cliquable>", "field": "<champ>", "op": "==", "value": "…"}}], "sort": {{"field": "<champ>", "order": "asc|desc"}}}}],
+  "bindings": [{{"node": "<id d’un TEXTE>", "entity": "<objet>", "field": "<champ>", "aggregate": null, "where": null}}],
+  "visibility": [{{"node": "<id>", "entity": "<objet ou null>", "field": "<champ ou null>", "op": "==", "value": "…", "profiles": []}}],
   "remove": ["<id d’un calque dont il faut retirer le comportement>"],
   "entities": [{{"name": "demande", "label": "Demande", "fields": [{{"name": "objet", "label": "Objet", "type": "text"}}]}}],
   "seed": {{"demande": [{{"id": "demande_1", "objet": "…"}}]}}
@@ -169,6 +192,9 @@ Réponds avec ce JSON, en n’y mettant que ce que la demande change (tableaux v
 Règles :
 - « ce bouton », « ce champ », « ça » désignent l’élément sélectionné.
 - Pour un composant qui change d’état sans changer d’écran (accordéon, interrupteur, onglet, filtre), utilise "toggle" (bascule entre sa variante et "props") ou "select" (prend "props", les composants voisins du même jeu reviennent à leur état) ; "props" reprend les propriétés de variante listées pour l’élément.
+- Une liste peut avoir un champ de recherche ("search"), des filtres qu’un clic active ou désactive ("filters") et un ordre ("sort").
+- Un texte peut afficher un nombre d’éléments ("aggregate": "count", "where" facultatif) ou un total ("aggregate": "sum" sur un champ numérique).
+- "visibility" n’affiche un calque que si une condition est vraie : sur un champ de l’élément choisi (ou de l’élément de la liste), et/ou pour certains profils de test (identifiants listés ci-dessus).
 - N’importe quel calque peut recevoir une action (bouton, carte, icône, lien texte) ; un clic sur un élément d’une liste ouvre "target" de la liste avec cet élément.
 - "entities" et "seed" seulement pour créer ou modifier des données : au plus {MAX_RECORDS} éléments, réalistes et en français, chacun avec un "id".
 - Si la demande est ambiguë ou impossible, ne change rien et pose une question dans "reply".
@@ -221,7 +247,7 @@ def apply_answer(project: dict[str, Any], screen: dict[str, Any], root: dict[str
         project["analysis"] = {**analysis, "at": analysis.get("at") or datetime.now(timezone.utc).isoformat()}
 
     entities = (project.get("analysis") or {}).get("entities") or []
-    cleaned, more_dropped = clean_behaviors(raw, root, entities, set(names))
+    cleaned, more_dropped = clean_behaviors(raw, root, entities, set(names), {item["id"] for item in project.get("profiles") or []})
     dropped += more_dropped
     behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
     for key in raw.get("remove") or []:
@@ -261,7 +287,7 @@ def ask(project: dict[str, Any], message: str, screen: dict[str, Any], root: dic
     analysis = project.get("analysis") or {}
     behaviors = (project.get("behaviors") or {}).get(screen["id"]) or {}
     raw = complete_json(SYSTEM, chat_prompt(message, screen, root, behaviors, selection, analysis.get("entities") or [],
-                                            analysis.get("seed") or {}, screens, spec, has_image=bool(image)),
+                                            analysis.get("seed") or {}, screens, spec, has_image=bool(image), profiles=project.get("profiles") or []),
                         images=[image] if image else None)
     changes, dropped = apply_answer(project, screen, root, raw, screens)
     reply = str(raw.get("reply") or "").strip()[:600]

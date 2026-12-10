@@ -35,7 +35,7 @@ export function coerce(value: string, rule: FieldRule | undefined): unknown {
   return value;
 }
 
-function compare(left: unknown, op: Branch["op"], right: unknown): boolean {
+export function compare(left: unknown, op: Branch["op"], right: unknown): boolean {
   if (op === "empty") return left === undefined || left === null || String(left).trim() === "";
   if (op === "not_empty") return !compare(left, "empty", right);
   const a = typeof left === "number" ? left : parseNumber(String(left ?? ""));

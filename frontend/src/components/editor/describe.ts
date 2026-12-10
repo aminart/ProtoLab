@@ -1,5 +1,5 @@
 /** Noms et descriptions lisibles des éléments et des comportements d'un écran. */
-import type { Action, FieldRule, ListBinding, PNode, Screen } from "../../player/types";
+import type { Action, Condition, FieldRule, ListBinding, PNode, Screen } from "../../player/types";
 
 export function walk(node: PNode | null | undefined, visit: (node: PNode) => void): void {
   if (!node) return;
@@ -64,11 +64,23 @@ export function describeField(rule: FieldRule): string {
 }
 
 export function describeList(list: ListBinding, names: Map<string, string>): string {
-  return `affiche ${list.entity}${list.target ? ` · clic → ${names.get(list.target) ?? list.target}` : ""}`;
+  const parts = [`affiche ${list.entity}`];
+  if (list.target) parts.push(`clic → ${names.get(list.target) ?? list.target}`);
+  if (list.search) parts.push("recherche");
+  if (list.filters?.length) parts.push(`${list.filters.length} filtre${list.filters.length > 1 ? "s" : ""}`);
+  if (list.sort) parts.push(`tri par ${list.sort.field}${list.sort.order === "desc" ? " décroissant" : ""}`);
+  return parts.join(" · ");
+}
+
+export function describeCondition(condition: Condition, profiles: Map<string, string>): string {
+  const parts: string[] = [];
+  if (condition.field) parts.push(`si ${condition.entity}.${condition.field} ${condition.op} ${String(condition.value ?? "")}`.trim());
+  if (condition.profiles?.length) parts.push(`pour ${condition.profiles.map((id) => profiles.get(id) ?? id).join(", ")}`);
+  return `visible seulement ${parts.join(" et ")}`;
 }
 
 export interface InteractionRow {
-  kind: "actions" | "fields" | "lists" | "bindings" | "figma";
+  kind: "actions" | "fields" | "lists" | "bindings" | "visibility" | "figma";
   key: string;
   label: string;
   type: string;
@@ -76,7 +88,7 @@ export interface InteractionRow {
 }
 
 /** Tout ce que fait l'écran, dans l'ordre : actions, champs, listes, textes liés, liens Figma. */
-export function interactions(screen: Screen, names: Map<string, string>): InteractionRow[] {
+export function interactions(screen: Screen, names: Map<string, string>, profiles: Map<string, string> = new Map()): InteractionRow[] {
   const rows: InteractionRow[] = [];
   const label = (id: string) => {
     const node = findNode(screen.root, id);
@@ -85,7 +97,11 @@ export function interactions(screen: Screen, names: Map<string, string>): Intera
   for (const [key, action] of Object.entries(screen.behaviors.actions ?? {})) rows.push({ kind: "actions", key, ...label(key), description: describeAction(action, names) });
   for (const [key, rule] of Object.entries(screen.behaviors.fields ?? {})) rows.push({ kind: "fields", key, ...label(key), description: describeField(rule) });
   for (const [key, list] of Object.entries(screen.behaviors.lists ?? {})) rows.push({ kind: "lists", key, ...label(key), description: describeList(list, names) });
-  for (const [key, binding] of Object.entries(screen.behaviors.bindings ?? {})) rows.push({ kind: "bindings", key, ...label(key), description: `affiche ${binding.entity}.${binding.field}` });
+  for (const [key, binding] of Object.entries(screen.behaviors.bindings ?? {})) {
+    const description = binding.aggregate === "count" ? `affiche le nombre de ${binding.entity}` : binding.aggregate === "sum" ? `affiche le total de ${binding.entity}.${binding.field}` : `affiche ${binding.entity}.${binding.field}`;
+    rows.push({ kind: "bindings", key, ...label(key), description });
+  }
+  for (const [key, condition] of Object.entries(screen.behaviors.visibility ?? {})) rows.push({ kind: "visibility", key, ...label(key), description: describeCondition(condition, profiles) });
   // Items of a list bound to the data are replaced by the data: only its first item (the template) counts.
   const replaced = new Set<string>();
   for (const list of Object.values(screen.behaviors.lists ?? {})) {

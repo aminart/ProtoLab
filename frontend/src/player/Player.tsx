@@ -8,8 +8,8 @@
  * l'export HTML autonome.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { branchTarget, cloneSeed, coerce, formatValue, validate } from "./engine";
-import type { Action, DataRecord, Model, OverlaySettings, PNode, Screen, Transition } from "./types";
+import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
+import type { Action, Condition, DataRecord, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition } from "./types";
 import { adaptVariant, findVariant, sameProps, type InteractionState } from "./variants";
 
 export interface PlayerHandle {
@@ -47,9 +47,10 @@ interface RenderContext {
 
 const SELECTED = "#4B5BEF";
 
-function initialState(model: Model, screen?: string | null): PlayerState {
+function initialState(model: Model, screen?: string | null, profile?: string | null): PlayerState {
+  const profileStart = model.profiles?.find((item) => item.id === profile)?.start;
   return {
-    screen: screen && model.screens.some((s) => s.id === screen) ? screen : model.start ?? model.screens[0]?.id ?? "",
+    screen: screen && model.screens.some((s) => s.id === screen) ? screen : profileStart ?? model.start ?? model.screens[0]?.id ?? "",
     history: [],
     data: cloneSeed(model.seed),
     current: {},
@@ -96,6 +97,10 @@ function playerCss(primary: string): string {
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
 .pl-edit,.pl-edit *{cursor:default}
 .pl-edit .pl-input{pointer-events:none}
+.pl-loading .pl-text{color:transparent !important;background:#EAECF0;border-radius:6px;animation:pl-pulse 1s ease-in-out infinite}
+.pl-loading .pl-text *{color:transparent !important;text-decoration:none !important}
+.pl-loading .pl-img{background:#EAECF0 !important;animation:pl-pulse 1s ease-in-out infinite}
+@keyframes pl-pulse{50%{opacity:.55}}
 @keyframes pl-fade{from{opacity:0}to{opacity:1}}
 @keyframes pl-in-left{from{transform:translateX(100%)}to{transform:none}}
 @keyframes pl-in-right{from{transform:translateX(-100%)}to{transform:none}}
@@ -114,8 +119,14 @@ export const Player = forwardRef<PlayerHandle, {
   mode?: "test" | "edit";
   selected?: string | null;
   onSelect?: (node: PNode | null) => void;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect }, ref) {
-  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen));
+  /** Test scenario: as designed, empty lists, loading, or a failing service. */
+  scenario?: Scenario;
+  /** Test profile: its start screen, and the elements shown to it only. */
+  profile?: string | null;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null }, ref) {
+  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
+  const [loading, setLoading] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [editHover, setEditHover] = useState<string | null>(null);
@@ -157,8 +168,22 @@ export const Player = forwardRef<PlayerHandle, {
 
   useImperativeHandle(ref, () => ({
     goTo: (screenId: string) => setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] })),
-    reset: () => setState(initialState(model)),
-  }), [model]);
+    reset: () => setState(initialState(model, null, profile)),
+  }), [model, profile]);
+
+  // Loading scenario: every screen shows its skeleton for a moment.
+  useEffect(() => {
+    if (scenario !== "loading" || editing) return setLoading(false);
+    setLoading(true);
+    const timer = window.setTimeout(() => setLoading(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [scenario, editing, state.screen, state.overlay]);
+
+  useEffect(() => {
+    if (!alert) return;
+    const timer = window.setTimeout(() => setAlert(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [alert]);
 
   const mainScreen = screens.get(state.screen);
   const overlayScreen = state.overlay ? screens.get(state.overlay) : undefined;
@@ -181,6 +206,9 @@ export const Player = forwardRef<PlayerHandle, {
   };
   indexNodes(screen.root, null);
   const variantKey = (nodeId: string) => `${screen.id}:${nodeId}`;
+  const filterNodes = new Set(Object.values(screen.behaviors.lists ?? {}).flatMap((list) => (list.filters ?? []).map((filter) => filter.node)));
+  const failing = scenario === "error" && !editing;
+  const emptyData = scenario === "empty" && !editing;
   const propsOf = (nodeId: string): Record<string, string> => state.variants[variantKey(nodeId)] ?? nodesById.get(nodeId)?.node.component?.props ?? {};
   const chooseVariants = (changes: Record<string, Record<string, string>>) =>
     setState((current) => ({ ...current, variants: { ...current.variants, ...Object.fromEntries(Object.entries(changes).map(([id, props]) => [variantKey(id), props])) } }));
@@ -219,6 +247,10 @@ export const Player = forwardRef<PlayerHandle, {
     if (action.type === "back") return back();
     if (action.type === "submit") {
       const errors = validateScreen(screen);
+      if (failing && !Object.keys(errors).length) {
+        setAlert("Le service ne répond pas. Réessayez dans un instant.");
+        return;
+      }
       if (Object.keys(errors).length) {
         setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: errors } }));
         return;
@@ -273,6 +305,13 @@ export const Player = forwardRef<PlayerHandle, {
       setState((current) => ({ ...current, current: { ...current.current, [ctx.record!.entity]: ctx.record!.record.id } }));
     }
     if (action) return runAction(action, ctx.record?.record, node.id);
+    if (filterNodes.has(node.id)) {
+      setState((current) => {
+        const form = current.forms[screen.id] ?? {};
+        return { ...current, forms: { ...current.forms, [screen.id]: { ...form, [node.id]: !form[node.id] } } };
+      });
+      return;
+    }
     if (node.change?.click && node.component && !node.nav) {
       return chooseVariants({ [node.id]: { ...propsOf(node.id), ...node.change.click } });
     }
@@ -324,7 +363,51 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
-    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || (node.change?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
+    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || filterNodes.has(node.id) || (node.change?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
+
+  const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
+    if (!condition) return true;
+    if (condition.profiles?.length && !(profile && condition.profiles.includes(profile))) return false;
+    if (condition.entity && condition.field && condition.op) {
+      const record = ctx.record?.entity === condition.entity ? ctx.record.record : currentRecord(condition.entity);
+      if (!compare(record?.[condition.field], condition.op, condition.value)) return false;
+    }
+    return true;
+  };
+
+  /** The records a list shows: searched, filtered, sorted — or none in the "empty" scenario. */
+  const listRecords = (list: ListBinding): DataRecord[] => {
+    if (emptyData) return [];
+    let records = state.data[list.entity] ?? [];
+    const query = list.search ? String(values[list.search] ?? "").trim() : "";
+    if (query) {
+      const wanted = query.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      records = records.filter((record) =>
+        Object.entries(record).some(([key, value]) => key !== "id" && String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(wanted)),
+      );
+    }
+    for (const filter of list.filters ?? []) {
+      if (values[filter.node]) records = records.filter((record) => compare(record[filter.field], filter.op, filter.value));
+    }
+    if (list.sort) {
+      const { field, order } = list.sort;
+      records = [...records].sort((a, b) => {
+        const x = a[field];
+        const y = b[field];
+        const result = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), "fr", { numeric: true });
+        return order === "desc" ? -result : result;
+      });
+    }
+    return records;
+  };
+
+  const aggregate = (binding: TextBinding): string => {
+    let records = emptyData ? [] : state.data[binding.entity] ?? [];
+    if (binding.where) records = records.filter((record) => compare(record[binding.where!.field], binding.where!.op, binding.where!.value));
+    if (binding.aggregate === "count") return records.length.toLocaleString("fr-FR");
+    const total = records.reduce((sum, record) => sum + (typeof record[binding.field] === "number" ? (record[binding.field] as number) : Number(record[binding.field]) || 0), 0);
+    return formatValue(total, entities.get(binding.entity), binding.field);
+  };
 
   const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(String(values[nodeId] ?? ""), rule) !== null);
 
@@ -352,11 +435,15 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const renderText = (node: PNode, ctx: RenderContext): ReactNode => {
+    const shown = visible(behaviors.visibility?.[node.id], ctx);
+    if (!shown && !editing) return null;
     let text = node.text ?? "";
     const listField = ctx.record?.fields[node.id];
     const binding = behaviors.bindings?.[node.id];
     if (ctx.record && listField) {
       text = formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
+    } else if (binding?.aggregate) {
+      text = aggregate(binding);
     } else if (binding) {
       const record = currentRecord(binding.entity);
       if (record) text = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
@@ -394,13 +481,40 @@ export const Player = forwardRef<PlayerHandle, {
     if (editing) {
       const target = ctx.selectTarget ?? node;
       return (
-        <div key={ctx.key + node.id} style={{ ...(node.style as CSSProperties), ...editOutline(node.id) }} {...editHandlers(target)}>
+        <div key={ctx.key + node.id} className="pl-text" style={{ ...(node.style as CSSProperties), ...editOutline(node.id), ...(shown ? {} : { opacity: 0.35 }) }} {...editHandlers(target)}>
+          {content}
+        </div>
+      );
+    }
+    if (isClickable(node, ctx) && !ctx.inControl) {
+      // A text link (« Mot de passe oublié ? », « Annuler »), a filter written as text.
+      const active = filterNodes.has(node.id) && values[node.id];
+      return (
+        <div
+          key={ctx.key + node.id}
+          className="pl-text pl-click"
+          style={{ ...(node.style as CSSProperties), ...(active ? { textDecoration: "underline", textUnderlineOffset: 4 } : {}) }}
+          role="button"
+          tabIndex={0}
+          aria-pressed={filterNodes.has(node.id) ? Boolean(values[node.id]) : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClickNode(node, ctx);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              event.stopPropagation();
+              onClickNode(node, ctx);
+            }
+          }}
+        >
           {content}
         </div>
       );
     }
     return (
-      <div key={ctx.key + node.id} style={node.style as CSSProperties}>
+      <div key={ctx.key + node.id} className="pl-text" style={node.style as CSSProperties}>
         {content}
       </div>
     );
@@ -423,6 +537,8 @@ export const Player = forwardRef<PlayerHandle, {
       return <div key={key + ":spacer"} aria-hidden style={{ ...(original.style as CSSProperties), visibility: "hidden" }} />;
     }
     if (original.type === "text") return renderText(original, ctx);
+    const shown = visible(behaviors.visibility?.[original.id], ctx);
+    if (!shown && !editing) return null;
     let node = original;
     // Component states: the instance is drawn with another variant of its set when there is one.
     const setKey = node.component?.setKey;
@@ -450,7 +566,7 @@ export const Player = forwardRef<PlayerHandle, {
       }
     } else if (setVariants && node.type === "box") {
       const interaction: InteractionState | null = disabled ? "disabled" : fieldError ? "error" : focused === node.id ? "focus" : hovered === node.id && !editing && !node.change?.hover ? "hover" : null;
-      const checked = node.role === "checkbox" ? Boolean(values[node.id]) : null;
+      const checked = node.role === "checkbox" || filterNodes.has(node.id) ? Boolean(values[node.id]) : null;
       const variant = interaction || checked !== null ? findVariant(setVariants, node.component?.props ?? {}, interaction, checked) : null;
       if (variant) {
         const adapted = adaptVariant(variant, node, fieldError);
@@ -461,6 +577,8 @@ export const Player = forwardRef<PlayerHandle, {
     }
     let style: CSSProperties = { ...(node.style as CSSProperties) };
     const key = ctx.key + node.id;
+    if (!shown) style.opacity = 0.35;
+    if (filterNodes.has(node.id) && values[node.id] && !variantUsed) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
 
     if (node.type === "svg") {
       return (
@@ -476,7 +594,7 @@ export const Player = forwardRef<PlayerHandle, {
     const selectable = node.component || node.role || node.nav || action || behaviors.lists?.[node.id] ? node : undefined;
     const selectTarget = selectable ?? ctx.selectTarget ?? node;
     if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
-    let className: string | undefined;
+    let className: string | undefined = node.image ? "pl-img" : undefined;
     const extra: ReactNode[] = [];
 
     if (node.role === "input" && !ctx.inControl && !ctx.record) {
@@ -532,10 +650,20 @@ export const Player = forwardRef<PlayerHandle, {
     let children: ReactNode[];
     if (list) {
       const template = node.children?.find((child) => child.id === list.template);
-      const records = state.data[list.entity] ?? [];
+      const records = listRecords(list);
       children = [];
       for (const child of node.children ?? []) {
-        if (child.id === list.template && template) {
+        if (child.id === list.template && template && (loading || failing)) {
+          if (failing) {
+            children.push(
+              <div key={key + ":failed"} role="alert" style={{ color: theme.danger, fontSize: 14, fontFamily: theme.font, padding: "8px 0" }}>
+                Impossible de charger les données. Réessayez plus tard.
+              </div>,
+            );
+          } else {
+            for (let index = 0; index < 3; index++) children.push(renderNode(template, { ...childCtx, key: `${key}/skeleton${index}/` }));
+          }
+        } else if (child.id === list.template && template) {
           if (!records.length) {
             children.push(
               <div key={key + ":empty"} style={{ color: "#667085", fontStyle: "italic", fontSize: 14, fontFamily: theme.font, padding: "8px 0" }}>
@@ -637,9 +765,15 @@ export const Player = forwardRef<PlayerHandle, {
       onMouseLeave={() => setEditHover(null)}
     >
       <style>{playerCss(model.theme.primary)}</style>
-      <div key={`screen:${mainScreen.id}`} className="pl-anim" style={editing || state.overlay ? undefined : animation(state.transition)}>
+      <div key={`screen:${mainScreen.id}`} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
         {makeRenderer(mainScreen)()}
       </div>
+      {alert && (
+        <div role="alert" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "calc(100% - 24px)",
+          background: "#B42318", color: "#FFFFFF", borderRadius: 10, padding: "10px 14px", font: `500 14px ${model.theme.font}`, boxShadow: "0 8px 24px rgba(16,24,40,.2)" }}>
+          {alert}
+        </div>
+      )}
       {overlayScreen && (
         <div
           style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", background: settings.background ?? "transparent", ...OVERLAY_ALIGN[settings.position] }}

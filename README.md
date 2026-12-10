@@ -59,6 +59,22 @@ Pour qu’un champ en erreur ressemble à votre variante « Error », exportez l
 
 Un texte de la variante nommé « Helper text », « Message », « Erreur »… affiche le message d’erreur. Sans variante, ProtoLab affiche un état générique aux couleurs des tokens.
 
+### Comportements réalistes
+
+À demander au chat, l’élément sélectionné :
+
+- **listes** : « le champ Rechercher filtre la liste », « la puce En attente filtre les demandes en attente » (un clic active ou désactive le filtre), « trie par montant décroissant » ;
+- **compteurs et totaux** : « ce texte affiche le nombre de demandes validées », « le total des montants » ;
+- **affichage conditionnel** : « le badge Urgent n’apparaît que si la priorité est Haute », « ce bouton n’est visible que pour le manager ». En mode Éditer, un élément masqué reste visible en transparence ;
+- **profils de test** (colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Tester, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
+- **scénarios** (mode Tester, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
+  - « Comme prévu » ;
+  - « Listes vides » (`empty`) ;
+  - « Chargement lent » (`loading`) : chaque écran affiche d’abord un squelette ;
+  - « Service en panne » (`error`) : les listes affichent une erreur et les envois échouent avec un message.
+
+Un texte relié par Figma ou par le chat (« Mot de passe oublié ? », « Annuler ») est cliquable comme un bouton.
+
 ### Données fictives
 
 Un fichier par objet : `demandes.csv` (séparateur `;` ou `,`, une ligne par élément) ou `demandes.json` (liste d’objets) ; un JSON `{"demandes": [...], "clients": [...]}` en donne plusieurs. Le type des colonnes (nombre, date, oui/non, e-mail, texte) est deviné.

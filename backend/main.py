@@ -115,6 +115,9 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "versions": project.get("versions") or [],
         "mapline": _mapline_summary(project, result),
         "images": _images_summary(project, result),
+        "profiles": project.get("profiles") or [],
+        "suggested_profiles": [item.get("name", "") for item in (project.get("analysis") or {}).get("profiles") or []
+                               if item.get("name") and item.get("name") not in {p["name"] for p in project.get("profiles") or []}],
     }
 
 
@@ -618,7 +621,7 @@ def structure(project_id: str) -> dict[str, Any]:
         "screens": [
             {**screen, "frame_name": (result.frames.get(screen["frame"] or "") or {}).get("name"),
              "enriched": behaviors.get(screen["id"], {}).get("at"),
-             "behavior_counts": {key: len(behaviors.get(screen["id"], {}).get(key) or {}) for key in ("fields", "actions", "lists", "bindings")}}
+             "behavior_counts": {key: len(behaviors.get(screen["id"], {}).get(key) or {}) for key in ("fields", "actions", "lists", "bindings", "visibility")}}
             for screen in result.screens
         ],
         "start": result.start,
@@ -872,6 +875,39 @@ def describe_fidelity(project_id: str, screen_id: str, payload: FidelityPayload)
     except Exception as exc:  # noqa: BLE001
         raise _model_error(exc) from exc
     return {"differences": differences}
+
+
+class ProfileItem(BaseModel):
+    id: str | None = None
+    name: str
+    start: str | None = None
+
+
+class ProfilesPayload(BaseModel):
+    profiles: list[ProfileItem]
+
+
+@app.put("/api/projects/{project_id}/profiles")
+def update_profiles(project_id: str, payload: ProfilesPayload) -> dict[str, Any]:
+    """Test profiles (requester, manager…): each can start on its own screen, and elements can be
+    shown to some profiles only."""
+    from ai_enrichment import slug
+
+    project = _project(project_id)
+    profiles, used = [], set()
+    for item in payload.profiles[:20]:
+        name = item.name.strip()[:60]
+        if not name:
+            continue
+        base = item.id if item.id and store.SAFE_ID.match(item.id) else (slug(name) or "profil")
+        profile_id, counter = base, 2
+        while profile_id in used:
+            profile_id, counter = f"{base}_{counter}", counter + 1
+        used.add(profile_id)
+        profiles.append({"id": profile_id, "name": name, "start": item.start or None})
+    project["profiles"] = profiles
+    store.save_project(project)
+    return _overview(project)
 
 
 class MatchPayload(BaseModel):

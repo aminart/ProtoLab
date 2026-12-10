@@ -236,8 +236,21 @@ def _number(value: Any) -> float | None:
         return None
 
 
+def _condition(item: dict[str, Any], entity_field: Any, profiles: set[str]) -> dict[str, Any] | None:
+    """A condition on the data (field of the chosen or listed item) and/or on the profile of the test."""
+    condition: dict[str, Any] = {}
+    entity, field = entity_field(item.get("entity"), item.get("field"))
+    if entity and field and item.get("op") in OPERATORS:
+        condition.update({"entity": entity, "field": field, "op": item["op"], "value": item.get("value")})
+    wanted = [str(profile) for profile in item.get("profiles") or [] if str(profile) in profiles]
+    if wanted:
+        condition["profiles"] = wanted
+    return condition or None
+
+
 def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[dict[str, Any]],
-                    screen_ids: set[str]) -> tuple[dict[str, Any], list[str]]:
+                    screen_ids: set[str], profiles: set[str] | None = None) -> tuple[dict[str, Any], list[str]]:
+    profiles = profiles or set()
     ids = _ids(root)
     nodes = {node["id"]: node for node in iter_nodes(root)}
     groups = {group["container"]: group for group in repeat_groups(root)}
@@ -316,23 +329,57 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
             continue
         template_texts = {text["id"] for text in groups[item["container"]]["texts"]}
         mapping = {node: slug(field) for node, field in (item.get("fields") or {}).items() if node in template_texts and slug(field) in entity_fields[entity]}
-        lists[item["container"]] = {
+        bound: dict[str, Any] = {
             "entity": entity,
             "template": groups[item["container"]]["template"],
             "items": groups[item["container"]]["items"],
             "fields": mapping,
             "target": item.get("target") if item.get("target") in screen_ids else None,
         }
+        # Search field, filters (a click turns them on and off) and order of the list.
+        if item.get("search") in ids["input"]:
+            bound["search"] = item["search"]
+        filters = []
+        for entry in item.get("filters") or []:
+            if not isinstance(entry, dict) or entry.get("node") not in ids["all"] or entry.get("op", "==") not in OPERATORS:
+                continue
+            field = slug(entry.get("field") or "")
+            if field in entity_fields[entity]:
+                filters.append({"node": entry["node"], "field": field, "op": entry.get("op", "=="), "value": entry.get("value")})
+        if filters:
+            bound["filters"] = filters
+        sort = item.get("sort") if isinstance(item.get("sort"), dict) else {}
+        if slug(sort.get("field") or "") in entity_fields[entity]:
+            bound["sort"] = {"field": slug(sort["field"]), "order": "desc" if sort.get("order") == "desc" else "asc"}
+        lists[item["container"]] = bound
 
     bindings = {}
     for item in raw.get("bindings") or []:
         if not isinstance(item, dict) or item.get("node") not in ids["text"]:
             continue
         entity, field = entity_field(item.get("entity"), item.get("field"))
-        if entity and field:
-            bindings[item["node"]] = {"entity": entity, "field": field}
+        aggregate = item.get("aggregate") if item.get("aggregate") in ("count", "sum") else None
+        if entity and (field or aggregate == "count"):
+            binding: dict[str, Any] = {"entity": entity, "field": field or ""}
+            if aggregate:
+                binding["aggregate"] = aggregate
+                where = item.get("where") if isinstance(item.get("where"), dict) else {}
+                where_entity, where_field = entity_field(entity, where.get("field"))
+                if where_field and where.get("op") in OPERATORS:
+                    binding["where"] = {"field": where_field, "op": where["op"], "value": where.get("value")}
+            bindings[item["node"]] = binding
 
-    return {"fields": fields, "actions": actions, "lists": lists, "bindings": bindings}, dropped
+    visibility = {}
+    for item in raw.get("visibility") or []:
+        if not isinstance(item, dict) or item.get("node") not in ids["all"]:
+            continue
+        condition = _condition(item, entity_field, profiles)
+        if condition:
+            visibility[item["node"]] = condition
+        else:
+            dropped.append(f"condition d’affichage inconnue ({item.get('node')})")
+
+    return {"fields": fields, "actions": actions, "lists": lists, "bindings": bindings, "visibility": visibility}, dropped
 
 
 def enrich_screen(screen: dict[str, Any], root: dict[str, Any], spec: str | None, entities: list[dict[str, Any]],

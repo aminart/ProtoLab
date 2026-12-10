@@ -4,6 +4,8 @@ import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
 import type { Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
 import { captureElement, compareWithReference } from "../lib/capture";
+import { SCENARIOS } from "../player/TestShell";
+import type { Scenario } from "../player/types";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
 import type { ChatEntry, ProjectOverview, Structure, VersionInfo } from "../lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -41,6 +43,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [mode, setMode] = useState<"edit" | "test">("edit");
   const [overview, setOverview] = useState(false);
   const [compare, setCompare] = useState<CompareState | null>(null);
+  const [scenario, setScenario] = useState<Scenario>("normal");
+  const [profile, setProfile] = useState<string | null>(null);
   const [selection, setSelection] = useState<PNode | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
   const [history, setHistory] = useState<ChatEntry[]>([]);
@@ -205,6 +209,25 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               </button>
             ))}
           </div>
+          {!editing && (model.profiles?.length ?? 0) > 0 && (
+            <select aria-label="Profil de test" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={profile ?? ""} onChange={(event) => setProfile(event.target.value || null)}>
+              <option value="">Sans profil</option>
+              {model.profiles!.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {!editing && (
+            <select aria-label="Scénario de test" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={scenario} onChange={(event) => setScenario(event.target.value as Scenario)}>
+              {SCENARIOS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
           {!editing && (
             <button type="button" className="btn-ghost btn-sm" onClick={() => player.current?.reset()}>
               <RotateCcw className="h-4 w-4" aria-hidden />
@@ -272,8 +295,11 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
             <ScaledFrame width={screen?.width ?? 390}>
               <Player
+                key={editing ? "edit" : `test:${profile}`}
                 ref={player}
                 model={model}
+                profile={profile}
+                scenario={editing ? "normal" : scenario}
                 initialScreen={screenId}
                 mode={mode}
                 selected={selection?.id ?? null}
@@ -342,6 +368,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           <InteractionsPanel
             screen={screen}
             names={names}
+            profiles={new Map((model.profiles ?? []).map((item) => [item.id, item.name]))}
             selected={selection?.id ?? null}
             onSelect={(id) => {
               setMode("edit");

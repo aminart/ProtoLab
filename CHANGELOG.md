@@ -31,7 +31,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Textes à plusieurs styles (mot en gras, lien).
 - Comparer à Figma : superposition, différence, mesure de l’écart en pixels ; avec un modèle qui lit les images, description des écarts.
 
+### Ajouté (comportements)
+- Scénarios de test : listes vides, chargement lent (squelettes), service en panne (erreur de chargement, envoi refusé) ; au choix en mode Tester, dans le menu « Session » du plein écran ou dans l’adresse d’un export.
+- Listes avec recherche, filtres activés au clic et tri.
+- Textes qui affichent un nombre d’éléments ou un total.
+- Affichage conditionnel : un élément n’apparaît que si une donnée a une valeur, ou pour certains profils.
+- Profils de test (manager, demandeur…) : écran de départ propre, éléments réservés ; proposés d’après le document de contexte.
+
 ### Corrigé
+- Un texte qui mène à un écran (« Annuler », « Mot de passe oublié ? ») est cliquable dans le prototype.
 - Quand le serveur ne répond plus, un message en français explique quoi faire, au lieu de « Failed to fetch ».
 - Exports réels de l’API Figma : la taille automatique des textes (rangée dans leur style) est respectée, et les lignes sont dessinées à leur place.
 

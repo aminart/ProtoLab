@@ -12,18 +12,20 @@ const GROUPS: { kind: InteractionRow["kind"]; title: string }[] = [
   { kind: "fields", title: "Champs" },
   { kind: "lists", title: "Listes" },
   { kind: "bindings", title: "Textes liés aux données" },
+  { kind: "visibility", title: "Affichage conditionnel" },
 ];
 
 /** Tout ce que fait l'écran, pour vérifier d'un coup d'œil ; un clic sélectionne l'élément. */
-export function InteractionsPanel({ screen, names, selected, onSelect, onRemove }: {
+export function InteractionsPanel({ screen, names, profiles, selected, onSelect, onRemove }: {
   screen: Screen | null;
   names: Map<string, string>;
+  profiles?: Map<string, string>;
   selected: string | null;
   onSelect: (id: string) => void;
   onRemove: (row: InteractionRow) => void;
 }) {
   if (!screen?.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
-  const rows = interactions(screen, names);
+  const rows = interactions(screen, names, profiles);
   const wired = wiredTargets(screen);
   const planned = [...new Map(screen.links.filter((link) => link.source !== "global").map((link) => [link.target, link])).values()];
   return (

@@ -87,6 +87,7 @@ export const api = {
   choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
   deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
 
+  updateProfiles: (id: string, profiles: { id?: string; name: string; start: string | null }[]) => request<ProjectOverview>(`${project(id)}/profiles`, { profiles }, "PUT"),
   uploadImages: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/images`, files),
   deleteImages: (id: string) => request<ProjectOverview>(`${project(id)}/images`, undefined, "DELETE"),
   uploadMapline: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/mapline`, file),

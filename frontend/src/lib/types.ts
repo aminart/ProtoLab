@@ -147,6 +147,8 @@ export interface ProjectOverview {
   analysis: AnalysisSummary | null;
   versions: VersionInfo[];
   mapline: MaplineSummary | null;
+  profiles: { id: string; name: string; start: string | null }[];
+  suggested_profiles: string[];
   images: { fills: number; renders: number; used: number; missing: string[]; missing_count: number };
   imported?: number;
   import_errors?: ImportError[];

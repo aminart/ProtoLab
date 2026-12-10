@@ -80,13 +80,45 @@ export interface ListBinding {
   items: string[];
   fields: Record<string, string>;
   target: string | null;
+  /** Input whose text filters the list. */
+  search?: string;
+  /** Elements that turn a filter on and off at each click. */
+  filters?: { node: string; field: string; op: Branch["op"]; value: unknown }[];
+  sort?: { field: string; order: "asc" | "desc" };
+}
+
+/** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */
+export interface Condition {
+  entity?: string;
+  field?: string;
+  op?: Branch["op"];
+  value?: unknown;
+  profiles?: string[];
+}
+
+export interface TextBinding {
+  entity: string;
+  field: string;
+  /** Number of items, or total of a numeric field. */
+  aggregate?: "count" | "sum";
+  where?: { field: string; op: Branch["op"]; value: unknown };
+}
+
+/** What the test shows: as designed, empty lists, a loading state, or a service that fails. */
+export type Scenario = "normal" | "empty" | "loading" | "error";
+
+export interface Profile {
+  id: string;
+  name: string;
+  start: string | null;
 }
 
 export interface Behaviors {
   fields?: Record<string, FieldRule>;
   actions?: Record<string, Action>;
   lists?: Record<string, ListBinding>;
-  bindings?: Record<string, { entity: string; field: string }>;
+  bindings?: Record<string, TextBinding>;
+  visibility?: Record<string, Condition>;
 }
 
 /** Where a planned link comes from: the Mermaid or Mapline flow, the Mapline tree, a global screen. */
@@ -152,6 +184,8 @@ export interface Model {
   entities: Entity[];
   seed: Record<string, DataRecord[]>;
   theme: Theme;
+  /** Test profiles (requester, manager…). */
+  profiles?: Profile[];
   /** Images of the mockup, by Figma image reference. */
   images?: Record<string, string>;
   /** Variants of the component sets used by the screens, by component-set key. */

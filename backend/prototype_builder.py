@@ -347,7 +347,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "note": (screen.get("mapline") or {}).get("note") or "",
             "overlay": _overlay(root, screen.get("mapline") or {}),
             "status": (screen.get("mapline") or {}).get("status"),
-            "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings")},
+            "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
         })
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
@@ -370,6 +370,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     return {
         "images": {ref: base + name for ref, name in (images.get("fills") or {}).items()},
         "variants": _variants(screens, [project.get("library"), global_library]),
+        "profiles": [{"id": item["id"], "name": item["name"], "start": item.get("start") if item.get("start") in {s["id"] for s in screens} else None}
+                     for item in project.get("profiles") or []],
         "model_version": MODEL_VERSION,
         "project": project.get("name", ""),
         "generated_at": datetime.now(timezone.utc).isoformat(),
