@@ -92,10 +92,32 @@ export function interactions(screen: Screen, names: Map<string, string>): Intera
   walk(screen.root, (node) => {
     if (replaced.has(node.id)) return;
     if (node.nav?.screen && !screen.behaviors.actions?.[node.id]) {
-      rows.push({ kind: "figma", key: node.id, label: nodeLabel(node), type: nodeKind(node), description: `mène à ${names.get(node.nav.screen) ?? node.nav.screen}${node.nav.from_flow ? " (flow)" : " (lien Figma)"}` });
+      rows.push({ kind: "figma", key: node.id, label: nodeLabel(node), type: nodeKind(node), description: `mène à ${names.get(node.nav.screen) ?? node.nav.screen}${node.nav.from_flow ? (node.nav.source === "flow" ? " (flow)" : " (arborescence)") : " (lien Figma)"}` });
     } else if (node.nav?.kind === "back" && !screen.behaviors.actions?.[node.id]) {
       rows.push({ kind: "figma", key: node.id, label: nodeLabel(node), type: nodeKind(node), description: "revient à l’écran précédent (lien Figma)" });
     }
   });
   return rows;
+}
+
+/** The screens an element of the screen already leads to: Figma links, links added in ProtoLab, lists. */
+export function wiredTargets(screen: Screen): Set<string> {
+  const targets = new Set<string>();
+  walk(screen.root, (node) => {
+    if (node.nav?.kind === "navigate" && node.nav.screen && !screen.behaviors.actions?.[node.id]) targets.add(node.nav.screen);
+  });
+  for (const action of Object.values(screen.behaviors.actions ?? {})) {
+    if (action.target) targets.add(action.target);
+    for (const branch of action.branches ?? []) targets.add(branch.target);
+  }
+  for (const list of Object.values(screen.behaviors.lists ?? {})) if (list.target) targets.add(list.target);
+  return targets;
+}
+
+/** Where a selected element leads now: a screen id, "back", or null. */
+export function currentTarget(screen: Screen, node: PNode): string | null {
+  const action = screen.behaviors.actions?.[node.id];
+  if (action) return action.type === "back" ? "back" : action.target;
+  if (node.nav?.kind === "back") return "back";
+  return node.nav?.screen ?? null;
 }

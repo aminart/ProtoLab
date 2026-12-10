@@ -14,9 +14,11 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 | Zone | Contenu |
 |---|---|
-| Gauche | Les écrans (ajouter des exports Figma, masquer un écran), les données, les sources facultatives (contexte, specs, bibliothèque du projet) |
+| Gauche | **Vue d’ensemble**, les écrans (ajouter des exports Figma, masquer un écran), l’arborescence Mapline, les données, les sources facultatives (contexte, specs, bibliothèque du projet) |
 | Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Tester** : le prototype fonctionne comme pour un participant |
-| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler »), **Interactions** (tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
+| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
+
+**Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran.
 
 ## Ce qui passe par le modèle IA
 
@@ -51,6 +53,19 @@ Un texte de la variante nommé « Helper text », « Message », « Erreur »…
 ### Données fictives
 
 Un fichier par objet : `demandes.csv` (séparateur `;` ou `,`, une ligne par élément) ou `demandes.json` (liste d’objets) ; un JSON `{"demandes": [...], "clients": [...]}` en donne plusieurs. Le type des colonnes (nombre, date, oui/non, e-mail, texte) est deviné.
+
+### Arborescence Mapline
+
+Déposez le fichier `.mapline` du projet. Seules ses arborescences (sitemaps) et ses flows sont lus ; s’il a plusieurs arborescences, on choisit laquelle. Elle remplace le diagramme du document de contexte pour la structure :
+
+- chaque boîte est un écran prévu, rapproché d’une frame Figma par son nom ; sans frame, il devient un écran simple (son nom, son contenu attendu, ses liens) et la vue d’ensemble le signale ;
+- un écran mène à ses enfants, et un « autre chemin » (le trait pointillé de Mapline) à l’écran visé ; un élément de la maquette (bouton, composant) dont le texte est le nom de l’écran visé y mène d’office ;
+- les écrans globaux sont accessibles depuis tous les écrans ;
+- les modales et messages d’un écran sont attendus comme frames : présents dans la maquette, ils deviennent des écrans ; sinon, ils sont listés comme manquants ;
+- le contenu attendu d’un écran (sa note) est donné au modèle avec chaque demande du chat ;
+- le statut (existant, à faire, à refaire) s’affiche sur la carte de l’écran.
+
+Les flows sont facultatifs : cochez ceux à utiliser. Leurs flèches entre cartes liées à des écrans ajoutent le parcours ; un choix (« Montant > 500 € ? ») devient une condition, une activité sans écran une étape du système.
 
 ### Document de contexte (SpecGen)
 
@@ -147,6 +162,6 @@ Le numéro vit uniquement dans `VERSION`. Publier : `python scripts/bump_version
 
 - Pas d’édition visuelle : on corrige la mise en page dans Figma et on réimporte.
 - Les interactions de variantes câblées dans la bibliothèque Figma (« au survol, passer à… ») ne sont pas encore lues : les états sont choisis d’après le nom des variantes.
-- Pas encore d’onglets ni de modales : un écran par frame.
+- Pas encore d’onglets ni de modales superposées : un écran par frame (une modale Mapline maquettée s’affiche comme un écran).
 - Les styles de texte mixtes dans un même calque prennent le style principal.
 - Les images ne sont pas récupérées.

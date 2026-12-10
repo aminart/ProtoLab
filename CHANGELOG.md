@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Modifié
+- Un composant (et plus seulement un bouton) dont le texte est le libellé d’un lien du flow mène à l’écran visé.
 - Les étapes Sources, Structure et Prototype laissent place à un éditeur unique : les écrans à gauche, l’aperçu au centre (Éditer / Tester), le chat, les interactions et les versions à droite.
 - Les écrans s’importent un par un ou par page, en plusieurs exports Figma ; un export réimporté sous le même nom remplace l’ancien. Les projets existants gardent leur maquette.
 
@@ -14,6 +15,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - États des composants repris des variantes de la bibliothèque : erreur, survol, focus, désactivé, coché, en gardant les textes de l’instance.
 - Bouton désactivé tant que le formulaire de l’écran n’est pas valide.
 - Données fictives importées d’un tableau (CSV) ou d’un JSON.
+- Arborescence Mapline : le fichier `.mapline` donne la liste des écrans prévus, rapprochés des frames par leur nom ; les écrans sans maquette, les modales et messages manquants et les maquettes hors arborescence sont signalés. Les liens de l’arborescence (enfants, autres chemins, écrans globaux) sont proposés, et le contenu attendu de chaque écran est donné au chat. Les flows sont facultatifs et ajoutent le parcours avec ses conditions.
+- Vue d’ensemble : tous les écrans en miniatures, rangés comme l’arborescence, avec leurs liens câblés et ceux qui restent à câbler ; on y rattache une frame à un écran prévu et on y choisit l’écran de départ.
+- Menu « Mène à » sous l’élément sélectionné : relier un élément à un écran sans le modèle IA, annulable comme une demande du chat.
+- Onglet Interactions : les liens prévus depuis l’écran, câblés ou à câbler.
 
 ### Corrigé
 - Quand le serveur ne répond plus, un message en français explique quoi faire, au lieu de « Failed to fetch ».

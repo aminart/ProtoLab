@@ -302,3 +302,39 @@ def remove_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[
     label = node_label(nodes[key]) if key in nodes else key
     change = {"kind": kind, "key": key, "before": behaviors[kind].pop(key), "after": None, "label": _describe(kind, None, label, names)}
     return record(project, screen["id"], f"Retirer : {label}", key, "Retiré.", [change], [])
+
+
+def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], node_id: str, target: str | None,
+             screens: list[dict[str, Any]]) -> dict[str, Any]:
+    """« Mène à… », chosen in a menu instead of written in the chat. An element that already submits,
+    deletes or changes the chosen item keeps doing it, then goes to the new screen."""
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    names = {item["id"]: item["name"] for item in screens}
+    if node_id not in nodes:
+        raise ValueError("Élément introuvable sur cet écran.")
+    if target not in (None, "back") and target not in names:
+        raise ValueError("Écran introuvable.")
+    behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
+    before = (behaviors.get("actions") or {}).get(node_id)
+    label = node_label(nodes[node_id])
+    if target is None:
+        if before is None:
+            raise ValueError("Cet élément n’a pas de lien ajouté dans ProtoLab." + (" Son lien vient de Figma." if nodes[node_id].get("nav") else ""))
+        after = None
+        behaviors["actions"].pop(node_id)
+        message, reply = f"Retirer le lien de « {label} »", "Lien retiré."
+    else:
+        if target == "back":
+            after = {"type": "back", "target": None, "entity": None}
+        elif before and before.get("type") in ("submit", "delete", "set"):
+            after = {**before, "target": target}
+        else:
+            after = {"type": "navigate", "target": target, "entity": None}
+        if after == before:
+            raise ValueError("Cet élément mène déjà là.")
+        behaviors.setdefault("actions", {})[node_id] = after
+        message = f"« {label} » mène à " + ("l’écran précédent" if target == "back" else names[target])
+        reply = "Lien ajouté."
+    behaviors["at"] = datetime.now(timezone.utc).isoformat()
+    change = {"kind": "actions", "key": node_id, "before": before, "after": after, "label": _describe("actions", after, label, names)}
+    return record(project, screen["id"], message, node_id, reply, [change], [])

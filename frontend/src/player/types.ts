@@ -15,7 +15,7 @@ export interface PNode {
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
-  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean };
+  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource };
 }
 
 export interface FieldRule {
@@ -62,10 +62,14 @@ export interface Behaviors {
   bindings?: Record<string, { entity: string; field: string }>;
 }
 
+/** Where a planned link comes from: the Mermaid or Mapline flow, the Mapline tree, a global screen. */
+export type LinkSource = "flow" | "sitemap" | "global";
+
 export interface Link {
   target: string;
   label: string;
   conditions: { decision: string; answer: string }[];
+  source?: LinkSource;
 }
 
 export interface Screen {
@@ -78,6 +82,10 @@ export interface Screen {
   root: PNode | null;
   links: Link[];
   behaviors: Behaviors;
+  /** Expected content, from the Mapline sitemap. */
+  note?: string;
+  /** Mapline status: the screen exists, is to be made, or to be redone. */
+  status?: "existing" | "new" | "redo" | null;
 }
 
 export interface Entity {

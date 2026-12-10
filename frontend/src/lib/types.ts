@@ -142,6 +142,7 @@ export interface ProjectOverview {
   global_library: LibrarySummary | null;
   analysis: AnalysisSummary | null;
   versions: VersionInfo[];
+  mapline: MaplineSummary | null;
   imported?: number;
   import_errors?: ImportError[];
 }
@@ -152,6 +153,32 @@ export interface FlowLink {
   label: string;
   conditions: { decision: string; answer: string }[];
   via?: string[];
+  source?: "flow" | "sitemap" | "global";
+}
+
+/** Where a screen sits in the Mapline sitemap. */
+export interface MaplinePlace {
+  parent: string | null;
+  depth: number;
+  global: boolean;
+  status: "existing" | "new" | "redo";
+  modal: boolean;
+  note: string;
+  extras: { id: string; kind: "modal" | "error" | "success" | "info"; name: string }[];
+  extra_kind?: "modal" | "error" | "success" | "info";
+}
+
+export interface MaplineSummary {
+  name: string;
+  imported_at: string;
+  title: string;
+  sitemap_id: string | null;
+  sitemaps: { id: string; name: string; screens: number }[];
+  flows: { id: string; name: string; linked: number; used: boolean }[];
+  screens: number;
+  with_mockup: number;
+  missing_extras: number;
+  outside: number;
 }
 
 export interface StructureScreen {
@@ -166,6 +193,10 @@ export interface StructureScreen {
   links: FlowLink[];
   enriched: string | null;
   behavior_counts: Record<"fields" | "actions" | "lists" | "bindings", number>;
+  /** How the frame was found: by name ("auto", with a score from 1 to 3) or chosen ("manual"). */
+  match: "auto" | "manual" | null;
+  match_score: number | null;
+  mapline: MaplinePlace | null;
 }
 
 export interface Structure {
@@ -184,6 +215,8 @@ export interface Structure {
   has_figma: boolean;
   analysis: AnalysisSummary | null;
   decisions: string[];
+  source: "mapline" | "mermaid" | null;
+  missing_extras: (MaplinePlace & { id: string; name: string })[];
 }
 
 export interface GlobalLibrary extends LibrarySummary {

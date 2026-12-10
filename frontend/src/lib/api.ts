@@ -88,6 +88,12 @@ export const api = {
   choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
   deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
 
+  uploadMapline: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/mapline`, file),
+  chooseMapline: (id: string, choice: { sitemap_id?: string; flows?: string[] }) => request<ProjectOverview>(`${project(id)}/mapline`, choice, "PUT"),
+  deleteMapline: (id: string) => request<ProjectOverview>(`${project(id)}/mapline`, undefined, "DELETE"),
+  setLink: (id: string, screenId: string, node: string, target: string | null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/links`, { node, target }),
+
   chatHistory: (id: string, screenId: string) => request<ChatEntry[]>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`),
   chat: (id: string, screenId: string, message: string, selection: string | null) =>
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection }),

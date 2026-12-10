@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Download, Lock, Play, Trash2, X } from "lucide-react";
+import { Check, CircleDashed, Download, Lock, Play, Trash2, X } from "lucide-react";
 import type { Screen } from "../../player/types";
 import { formatDateTime, plural } from "../../lib/files";
 import type { VersionInfo } from "../../lib/types";
 import { BusyButton } from "../ui";
-import { interactions, type InteractionRow } from "./describe";
+import { interactions, wiredTargets, type InteractionRow } from "./describe";
 
 const GROUPS: { kind: InteractionRow["kind"]; title: string }[] = [
   { kind: "actions", title: "Clics" },
@@ -24,11 +24,29 @@ export function InteractionsPanel({ screen, names, selected, onSelect, onRemove 
 }) {
   if (!screen?.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
   const rows = interactions(screen, names);
-  if (!rows.length) {
-    return <p className="p-4 text-sm leading-normal text-ink-muted">Rien n’est encore interactif sur cet écran. Décrivez-le dans le chat, par exemple : « Rends cet écran interactif ».</p>;
-  }
+  const wired = wiredTargets(screen);
+  const planned = [...new Map(screen.links.filter((link) => link.source !== "global").map((link) => [link.target, link])).values()];
   return (
     <div className="flex flex-col gap-4 overflow-y-auto p-4">
+      {planned.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Liens prévus</h3>
+          <p className="text-xs leading-snug text-ink-subtle">D’après l’arborescence ou le flow. Pour câbler un lien, sélectionnez l’élément dans l’aperçu puis choisissez « Mène à ».</p>
+          <ul className="flex flex-col gap-1">
+            {planned.map((link) => {
+              const done = wired.has(link.target);
+              return (
+                <li key={link.target} className="flex items-center gap-2 text-[13px]">
+                  {done ? <Check className="h-4 w-4 shrink-0 text-success-text" aria-hidden /> : <CircleDashed className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />}
+                  <span className={`min-w-0 flex-1 truncate ${done ? "text-ink" : "text-ink-muted"}`}>{names.get(link.target) ?? link.target}</span>
+                  <span className="text-xs text-ink-subtle">{done ? "câblé" : "à câbler"}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {!rows.length && <p className="text-sm leading-normal text-ink-muted">Rien n’est encore interactif sur cet écran. Décrivez-le dans le chat, par exemple : « Rends cet écran interactif ».</p>}
       {GROUPS.map((group) => {
         const items = rows.filter((row) => row.kind === group.kind);
         if (!items.length) return null;

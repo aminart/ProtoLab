@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ArrowUp, Loader2, Undo2, X } from "lucide-react";
 import type { PNode } from "../../player/types";
 import type { ChatEntry } from "../../lib/types";
@@ -11,9 +11,11 @@ const SUGGESTIONS_SCREEN = [
 ];
 const SUGGESTIONS_SELECTION = ["mène à l’écran…", "est obligatoire", "ouvre le détail de l’élément cliqué", "revient à l’écran précédent"];
 
-export function ChatPanel({ history, selection, onClearSelection, onSend, onUndo, busy, llmReady, onSettings, hasScreen }: {
+export function ChatPanel({ history, selection, selectionTools, onClearSelection, onSend, onUndo, busy, llmReady, onSettings, hasScreen }: {
   history: ChatEntry[];
   selection: PNode | null;
+  /** Shown under the selection: the « Mène à… » menu. */
+  selectionTools?: ReactNode;
   onClearSelection: () => void;
   onSend: (message: string) => Promise<boolean>;
   onUndo: (entry: ChatEntry) => void;
@@ -106,7 +108,7 @@ export function ChatPanel({ history, selection, onClearSelection, onSend, onUndo
       <div className="flex flex-col gap-2 border-t border-line p-3">
         {!llmReady && (
           <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-text">
-            Le chat a besoin du modèle IA.{" "}
+            Le chat a besoin du modèle IA ; le menu « Mène à » marche sans.{" "}
             <button type="button" className="font-medium underline" onClick={onSettings}>
               Configurer la connexion
             </button>
@@ -125,6 +127,7 @@ export function ChatPanel({ history, selection, onClearSelection, onSend, onUndo
             <span className="chip">l’écran entier</span>
           )}
         </div>
+        {selection && selectionTools}
         <div className="flex items-end gap-2">
           <label htmlFor="chat-input" className="sr-only">
             Décrire un changement

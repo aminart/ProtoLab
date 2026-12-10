@@ -8,6 +8,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { ChatPanel } from "./editor/ChatPanel";
 import { findNode } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
+import { LeadsTo } from "./editor/LeadsTo";
+import { OverviewPanel } from "./editor/OverviewPanel";
 import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { BusyButton, FileDrop } from "./ui";
@@ -32,6 +34,7 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
   const [model, setModel] = useState<Model | null>(null);
   const [screenId, setScreenId] = useState<string | null>(null);
   const [mode, setMode] = useState<"edit" | "test">("edit");
+  const [overview, setOverview] = useState(false);
   const [selection, setSelection] = useState<PNode | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
   const [history, setHistory] = useState<ChatEntry[]>([]);
@@ -61,8 +64,20 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
 
   const onScreenChange = useCallback((id: string) => setScreenId(id), []);
   const pick = (id: string) => {
+    setOverview(false);
     setScreenId(id);
     player.current?.goTo(id);
+  };
+
+  const setLink = async (target: string | null) => {
+    if (!screenId || !selection) return;
+    try {
+      const entry = await api.setLink(projectId, screenId, selection.id, target);
+      setHistory((items) => [...items, entry]);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
   };
 
   const send = async (message: string): Promise<boolean> => {
@@ -144,10 +159,24 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)] lg:flex-row">
       <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
-        <ScreensPanel project={project} structure={structure} current={screenId} onPick={pick} onChanged={reload} onLibraries={onLibraries} />
+        <ScreensPanel
+          project={project}
+          structure={structure}
+          current={screenId}
+          overview={overview}
+          onOverview={() => {
+            setOverview(true);
+            setSelection(null);
+          }}
+          onPick={pick}
+          onChanged={reload}
+          onLibraries={onLibraries}
+        />
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
+      {overview && <OverviewPanel projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />}
+
+      <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
           <h1 className="min-w-0 flex-[1_1_160px] truncate text-base font-bold text-ink">{screen?.name ?? "Écran"}</h1>
           <div className="inline-flex h-10 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Mode">
@@ -233,6 +262,7 @@ export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibrarie
           <ChatPanel
             history={history}
             selection={selection}
+            selectionTools={screen && selection && editing ? <LeadsTo model={model} screen={screen} node={selection} onSet={setLink} /> : null}
             onClearSelection={() => setSelection(null)}
             onSend={send}
             onUndo={undo}

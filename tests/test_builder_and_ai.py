@@ -46,7 +46,7 @@ def test_model_navigation_points_to_screens(mockup, context_md):
     assert login_button["nav"]["screen"] == "ecran_liste"
     # No Figma link, but its text is the label of the flow's link.
     new_button = next(n for n in iter_nodes(screens["ecran_liste"]["root"]) if n.get("role") == "button")
-    assert new_button["nav"] == {"kind": "navigate", "screen": "ecran_nouvelle", "from_flow": True}
+    assert new_button["nav"] == {"kind": "navigate", "screen": "ecran_nouvelle", "from_flow": True, "source": "flow"}
     assert screens["ecran_confirmation"]["root"] is None and screens["ecran_confirmation"]["width"] == 390
     assert model["modules"][0]["title"] == "Accès"
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Component, Database, EyeOff, FileText, Trash2 } from "lucide-react";
+import { ChevronDown, Component, Database, EyeOff, FileText, LayoutGrid, ListTree, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ProjectOverview, Structure } from "../../lib/types";
@@ -8,10 +8,12 @@ import { useToast } from "../Toasts";
 import { FileDrop } from "../ui";
 
 /** Colonne de gauche : les écrans, les données, et les sources facultatives. */
-export function ScreensPanel({ project, structure, current, onPick, onChanged, onLibraries }: {
+export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
+  overview: boolean;
+  onOverview: () => void;
   onPick: (screenId: string) => void;
   onChanged: () => Promise<void>;
   onLibraries: () => void;
@@ -39,13 +41,24 @@ export function ScreensPanel({ project, structure, current, onPick, onChanged, o
   const screens = structure.screens.filter((screen) => !screen.excluded);
   const hidden = structure.screens.filter((screen) => screen.excluded);
   const entities = project.analysis?.entities ?? [];
+  const mapline = project.mapline;
 
   return (
     <nav aria-label="Écrans et données" className="flex flex-col gap-5 overflow-y-auto p-3">
       <section className="flex flex-col gap-1">
+        <button
+          type="button"
+          aria-current={overview ? "true" : undefined}
+          onClick={onOverview}
+          className={`mb-2 flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-sm ${overview ? "bg-accent-soft font-medium text-accent-ink" : "text-ink-body hover:bg-surface-3"}`}
+        >
+          <LayoutGrid className="h-4 w-4" aria-hidden />
+          Vue d’ensemble
+        </button>
         <h2 className="px-2 pb-1 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Écrans · {screens.length}</h2>
         {screens.map((screen) => {
-          const active = screen.id === current;
+          const active = screen.id === current && !overview;
+          const depth = Math.min(screen.mapline?.depth ?? 0, 4);
           const interactive = Object.values(screen.behavior_counts).some(Boolean);
           return (
             <div key={screen.id} className={`group flex items-center gap-1 rounded-lg ${active ? "bg-accent-soft" : "hover:bg-surface-3"}`}>
@@ -54,11 +67,13 @@ export function ScreensPanel({ project, structure, current, onPick, onChanged, o
                 aria-current={active ? "true" : undefined}
                 onClick={() => onPick(screen.id)}
                 className={`flex min-h-[40px] min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm ${active ? "font-medium text-accent-ink" : "text-ink-body"}`}
+                style={depth ? { paddingLeft: 10 + depth * 12 } : undefined}
               >
-                <span className="min-w-0 flex-1 truncate" title={screen.name}>
+                <span className="line-clamp-2 min-w-0 flex-1 break-words" title={screen.name}>
                   {screen.name}
                 </span>
-                {screen.kind === "deduced" && <span className="chip chip-warning px-2 py-0 text-[11px]">Sans maquette</span>}
+                {screen.kind === "deduced" && <span className="chip chip-warning shrink-0 px-2 py-0 text-[11px]">Sans maquette</span>}
+                {screen.kind === "figma_only" && structure.source === "mapline" && <span className="chip shrink-0 px-2 py-0 text-[11px]">Hors arbo.</span>}
                 {interactive && (
                   <>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-ia" aria-hidden title="Interactif" />
@@ -141,6 +156,71 @@ export function ScreensPanel({ project, structure, current, onPick, onChanged, o
 
       <section className="flex flex-col gap-2">
         <h2 className="flex items-center gap-1.5 px-2 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">
+          <ListTree className="h-3.5 w-3.5" aria-hidden />
+          Arborescence
+        </h2>
+        {mapline ? (
+          <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-[13px]">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate font-medium text-ink" title={mapline.name}>
+                {mapline.title || mapline.name}
+              </span>
+              <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label="Retirer l’arborescence Mapline" onClick={() => run("mapline", () => api.deleteMapline(project.id))}>
+                <Trash2 className="h-3 w-3" aria-hidden />
+              </button>
+            </div>
+            {mapline.sitemaps.length > 1 && (
+              <select
+                aria-label="Arborescence utilisée"
+                className="input-area min-h-[32px] py-1 text-xs"
+                value={mapline.sitemap_id ?? ""}
+                onChange={(event) => run("mapline", () => api.chooseMapline(project.id, { sitemap_id: event.target.value }))}
+              >
+                {mapline.sitemaps.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {item.screens}
+                  </option>
+                ))}
+              </select>
+            )}
+            <p className="text-xs text-ink-muted">
+              {plural(mapline.screens, "écran prévu", "écrans prévus")} · {mapline.with_mockup} maquetté{mapline.with_mockup > 1 ? "s" : ""}
+            </p>
+            {mapline.flows.length > 0 && (
+              <fieldset className="flex flex-col gap-1">
+                <legend className="pb-1 text-xs text-ink-subtle">Flows, facultatifs : ils ajoutent le parcours et ses conditions</legend>
+                {mapline.flows.map((flow) => (
+                  <label key={flow.id} className={`flex items-center gap-2 text-xs ${flow.linked ? "text-ink-body" : "text-ink-subtle"}`} title={flow.linked ? undefined : "Aucune carte de ce flow n’est liée à un écran de l’arborescence."}>
+                    <input
+                      type="checkbox"
+                      checked={flow.used}
+                      disabled={!flow.linked || busy === "mapline"}
+                      onChange={(event) => {
+                        const used = mapline.flows.filter((item) => (item.id === flow.id ? event.target.checked : item.used)).map((item) => item.id);
+                        run("mapline", () => api.chooseMapline(project.id, { flows: used }));
+                      }}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{flow.name}</span>
+                    <span className="text-ink-subtle">{flow.linked}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </div>
+        ) : (
+          <p className="px-2 text-[11px] leading-snug text-ink-subtle">Importez le projet Mapline : son arborescence liste les écrans prévus, et la vue d’ensemble signale ceux qui n’ont pas de maquette.</p>
+        )}
+        <FileDrop
+          accept=".mapline,.json,application/json"
+          compact
+          label={mapline ? "Remplacer (.mapline)" : "Projet Mapline (.mapline)"}
+          busy={busy === "mapline"}
+          onFiles={([file]) => run("mapline", () => api.uploadMapline(project.id, file))}
+        />
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="flex items-center gap-1.5 px-2 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">
           <Database className="h-3.5 w-3.5" aria-hidden />
           Données
         </h2>
@@ -187,7 +267,7 @@ export function ScreensPanel({ project, structure, current, onPick, onChanged, o
                   </button>
                 </div>
               ) : (
-                <p className="text-[11px] leading-snug text-ink-subtle">Son diagramme Mermaid ajoute les écrans prévus mais pas encore maquettés.</p>
+                <p className="text-[11px] leading-snug text-ink-subtle">{mapline ? "Ses données servent au chat ; l’arborescence Mapline remplace son diagramme." : "Son diagramme Mermaid ajoute les écrans prévus mais pas encore maquettés."}</p>
               )}
               <FileDrop accept=".md,.markdown,text/markdown" compact label=".md" busy={busy === "context"} onFiles={([file]) => run("context", () => api.uploadContext(project.id, file))} />
             </div>

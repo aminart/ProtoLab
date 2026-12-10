@@ -3,7 +3,8 @@
     <config>/projects/<id>/project.json     sources, choices, what the model added, versions
     <config>/projects/<id>/context.md       document de contexte (SpecGen)
     <config>/projects/<id>/specs/<id>.md    specifications (SpecGen)
-    <config>/projects/<id>/figma.json       maquette (JSON de l'API Figma)
+    <config>/projects/<id>/figma/<id>.json  maquette (JSON de l'API Figma), un fichier par export
+    <config>/projects/<id>/mapline.json     arborescence et flows du projet Mapline
     <config>/projects/<id>/versions/<id>.json   prototype figé
     <config>/libraries/global.json          design system global (composants + tokens)
 Everything stays on this computer.
@@ -80,6 +81,7 @@ def create_project(name: str) -> dict[str, Any]:
         "context": None,
         "specs": [],
         "figma_files": [],
+        "mapline": None,
         "library": None,
         "overrides": {"screens": {}, "start": None},
         "analysis": None,
@@ -165,6 +167,19 @@ def read_figma_files(project: dict[str, Any]) -> list[tuple[dict[str, Any], Any]
 def delete_figma_file(project_id: str, file_id: str) -> None:
     if SAFE_ID.match(file_id):
         (_project_dir(project_id) / "figma" / f"{file_id}.json").unlink(missing_ok=True)
+
+
+def write_mapline(project_id: str, data: dict[str, Any]) -> None:
+    _write_json(_project_dir(project_id) / "mapline.json", data)
+
+
+def read_mapline(project: dict[str, Any]) -> dict[str, Any] | None:
+    if not project.get("mapline"):
+        return None
+    try:
+        return _read_json(_project_dir(project["id"]) / "mapline.json")
+    except (OSError, ValueError):
+        return None
 
 
 def read_specs(project: dict[str, Any]) -> dict[str, str]:

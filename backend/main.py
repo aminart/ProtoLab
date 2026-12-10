@@ -20,6 +20,7 @@ from ai_enrichment import analyze_context, enrich_screen
 from app_info import APP_ID, APP_NAME, VERSION
 from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
+from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured
 from prototype_builder import Assembly, assemble, build_model, figma_summary, spec_title
@@ -58,7 +59,8 @@ def _read_json_upload(file: UploadFile) -> Any:
 
 def _assembly(project: dict[str, Any]) -> Assembly:
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
-    return assemble(project, context, store.read_specs(project), store.read_figma_files(project), store.load_global_library())
+    return assemble(project, context, store.read_specs(project), store.read_figma_files(project), store.load_global_library(),
+                    store.read_mapline(project))
 
 
 def _require_llm() -> None:
@@ -110,6 +112,30 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "global_library": library_summary(global_library) if global_library else None,
         "analysis": _analysis_summary(project),
         "versions": project.get("versions") or [],
+        "mapline": _mapline_summary(project, result),
+    }
+
+
+def _mapline_summary(project: dict[str, Any], result: Assembly) -> dict[str, Any] | None:
+    choice = project.get("mapline")
+    data = store.read_mapline(project) if choice else None
+    if not choice or not data:
+        return None
+    sitemaps = data.get("sitemaps") or []
+    current = next((item for item in sitemaps if item["id"] == choice.get("sitemap_id")), sitemaps[0] if sitemaps else None)
+    planned = [screen for screen in result.screens if screen.get("mapline")]
+    return {
+        "name": choice.get("name", ""),
+        "imported_at": choice.get("imported_at", ""),
+        "title": data.get("title", ""),
+        "sitemap_id": current["id"] if current else None,
+        "sitemaps": [{"id": item["id"], "name": item["name"], "screens": count_screens(item["sitemap"])} for item in sitemaps],
+        "flows": [{"id": item["id"], "name": item["name"], "linked": linked_cards(current["sitemap"], item["id"]) if current else 0,
+                   "used": item["id"] in (choice.get("flows") or [])} for item in data.get("flows") or []],
+        "screens": len(planned),
+        "with_mockup": sum(1 for screen in planned if screen["frame"]),
+        "missing_extras": len(result.missing_extras),
+        "outside": sum(1 for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]),
     }
 
 
@@ -286,6 +312,59 @@ def delete_figma(project_id: str, file_id: str) -> dict[str, Any]:
     return _overview(project)
 
 
+@app.post("/api/projects/{project_id}/mapline")
+def upload_mapline(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
+    """The Mapline project: its sitemap gives the screens to make; its flows, when chosen, the path."""
+    project = _project(project_id)
+    try:
+        data = read_mapline(_read_json_upload(file))
+    except MaplineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    previous = project.get("mapline") or {}
+    sitemap_ids = [item["id"] for item in data["sitemaps"]]
+    flow_ids = {item["id"] for item in data["flows"]}
+    store.write_mapline(project_id, data)
+    project["mapline"] = {
+        "name": file.filename or "projet.mapline",
+        "imported_at": store.now(),
+        "sitemap_id": previous.get("sitemap_id") if previous.get("sitemap_id") in sitemap_ids else sitemap_ids[0],
+        "flows": [flow for flow in previous.get("flows") or [] if flow in flow_ids],
+    }
+    store.save_project(project)
+    return _overview(project)
+
+
+class MaplineChoice(BaseModel):
+    sitemap_id: str | None = None
+    flows: list[str] | None = None
+
+
+@app.put("/api/projects/{project_id}/mapline")
+def choose_mapline(project_id: str, payload: MaplineChoice) -> dict[str, Any]:
+    project = _project(project_id)
+    data = store.read_mapline(project)
+    if not data:
+        raise HTTPException(status_code=404, detail="Aucune arborescence Mapline importée.")
+    if payload.sitemap_id is not None:
+        if not any(item["id"] == payload.sitemap_id for item in data["sitemaps"]):
+            raise HTTPException(status_code=404, detail="Arborescence introuvable.")
+        project["mapline"]["sitemap_id"] = payload.sitemap_id
+    if payload.flows is not None:
+        known = {item["id"] for item in data["flows"]}
+        project["mapline"]["flows"] = [flow for flow in payload.flows if flow in known]
+    store.save_project(project)
+    return _overview(project)
+
+
+@app.delete("/api/projects/{project_id}/mapline")
+def delete_mapline(project_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    project["mapline"] = None
+    store.delete_file(project_id, "mapline.json")
+    store.save_project(project)
+    return _overview(project)
+
+
 def _read_library_files(files: list[UploadFile]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """Every library file of the upload (a .zip counts for all the .json it holds). A file that is
     not recognised is reported and skipped: the others are imported."""
@@ -414,6 +493,8 @@ def structure(project_id: str) -> dict[str, Any]:
         "has_figma": bool(result.frames),
         "analysis": _analysis_summary(project),
         "decisions": result.structure.get("decisions") or [],
+        "source": result.source,
+        "missing_extras": result.missing_extras,
     }
 
 
@@ -531,6 +612,9 @@ def _screen_context(project: dict[str, Any], screen_id: str) -> tuple[dict[str, 
     root = _resolve_navigation(root, screen, frame_to_screen)
     screens = [{"id": item["id"], "name": item["name"]} for item in result.screens if not item["excluded"]]
     spec = store.read_specs(project).get(screen["spec"] or "") if screen["spec"] else None
+    note = (screen.get("mapline") or {}).get("note")
+    if note:
+        spec = (spec + "\n\n" if spec else "") + f"Contenu attendu (arborescence Mapline) : {note}"
     return screen, root, screens, spec
 
 
@@ -568,6 +652,25 @@ def chat_undo(project_id: str, screen_id: str, entry_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Demande introuvable.") from exc
     except chat_editor.UndoConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    store.save_project(project)
+    return entry
+
+
+class LinkPayload(BaseModel):
+    node: str
+    # A screen id, "back" for the previous screen, or null to remove the link.
+    target: str | None = None
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/links")
+def set_link(project_id: str, screen_id: str, payload: LinkPayload) -> dict[str, Any]:
+    """« Mène à… » without the model: kept in the history like a request of the chat, so undoable."""
+    project = _project(project_id)
+    screen, root, screens, _ = _screen_context(project, screen_id)
+    try:
+        entry = chat_editor.set_link(project, screen, root, payload.node, payload.target, screens)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     store.save_project(project)
     return entry
 
