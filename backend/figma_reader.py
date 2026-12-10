@@ -600,7 +600,7 @@ class Converter:
 
         component = self.component_info(node) if kind == "INSTANCE" else None
         if component:
-            out["component"] = {key: component[key] for key in ("key", "name", "set", "props")}
+            out["component"] = {key: component[key] for key in ("key", "name", "set", "setKey", "props")}
             entry = self.report.instances.setdefault(
                 component["key"] or component["id"],
                 {"key": component["key"], "id": component["id"], "name": component["set"] or component["name"], "remote": component["remote"], "count": 0},

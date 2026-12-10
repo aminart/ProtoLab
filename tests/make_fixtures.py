@@ -163,13 +163,29 @@ def global_variables() -> dict:
     }}
 
 
+def _input_variant(component_id: str, state: str, y: float) -> dict:
+    error = state == "Error"
+    red = {"r": 0.71, "g": 0.14, "b": 0.09, "a": 1}
+    children = [
+        text("Label", "Libellé", 0, y, 342, 20, size=14, weight=500),
+        frame("Field", 0, y + 24, 342, 44, [text("Placeholder", "Exemple", 12, y + 36, 318, 20)],
+              mode="HORIZONTAL", paddingLeft=12, paddingRight=12, paddingTop=12, paddingBottom=12, cornerRadius=6,
+              fills=[{"type": "SOLID", "color": WHITE}], strokes=[{"type": "SOLID", "color": red if error else LINE}],
+              strokeWeight=2 if error else 1, strokeAlign="INSIDE", layoutAlign="STRETCH", primaryAxisSizingMode="FIXED", counterAxisSizingMode="AUTO"),
+    ]
+    if error:
+        children.append(text("Helper text", "Message d’erreur", 0, y + 72, 342, 18, size=13, color=red))
+    node = frame(f"State={state}", 0, y, 342, 92 if error else 72, children, id=component_id, type="COMPONENT", itemSpacing=4)
+    return node
+
+
 def global_components() -> dict:
     return {
         "name": "Design system",
         "document": {"id": "0:0", "type": "DOCUMENT", "children": [{"id": "0:1", "name": "Composants", "type": "CANVAS", "children": [
-            {"id": "7:1", "name": "Input", "type": "COMPONENT_SET", "absoluteBoundingBox": box(0, 0, 342, 72), "children": [
-                {"id": "7:2", "name": "State=Default", "type": "COMPONENT", "absoluteBoundingBox": box(0, 0, 342, 72), "children": []},
-                {"id": "7:3", "name": "State=Error", "type": "COMPONENT", "absoluteBoundingBox": box(0, 80, 342, 72), "children": []},
+            {"id": "7:1", "name": "Input", "type": "COMPONENT_SET", "absoluteBoundingBox": box(0, 0, 342, 180), "children": [
+                _input_variant("7:2", "Default", 0),
+                _input_variant("7:3", "Error", 80),
             ]},
         ]}]},
         "components": {"7:2": {"key": "key-input", "name": "State=Default", "componentSetId": "7:1"}, "7:3": {"key": "key-input-error", "name": "State=Error", "componentSetId": "7:1"}},

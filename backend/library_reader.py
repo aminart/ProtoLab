@@ -12,7 +12,7 @@ import uuid
 from typing import Any
 
 from context_reader import normalize
-from figma_reader import FigmaError, css_color, first_solid, iter_nodes, load_figma
+from figma_reader import Converter, FigmaError, css_color, first_solid, load_figma
 
 THEME_HINTS = {
     "primary": ("primary", "primaire", "brand", "marque", "accent", "action"),
@@ -133,41 +133,55 @@ def _design_tokens(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _components(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Components of a library file. The variants of a component set keep their converted layers
+    (`tree`), so the player can show an instance in another state."""
     figma = load_figma(payload)
+    converter = Converter(figma)
     components: dict[str, dict[str, Any]] = {}
     style_tokens: dict[str, dict[str, Any]] = {}
+
+    def visit(node: dict[str, Any], parent_type: str | None) -> None:
+        if node.get("type") == "COMPONENT":
+            meta = figma.components.get(node.get("id")) or {}
+            set_meta = figma.component_sets.get(meta.get("componentSetId")) or {}
+            props = {}
+            if "=" in str(node.get("name", "")):
+                for pair in str(node["name"]).split(","):
+                    if "=" in pair:
+                        key, value = pair.split("=", 1)
+                        props[key.strip()] = value.strip()
+            key = meta.get("key") or node.get("key") or ""
+            record = {
+                "key": key,
+                "id": str(node.get("id")),
+                "name": str(node.get("name") or ""),
+                "set": str(set_meta.get("name") or ""),
+                "setKey": str(set_meta.get("key") or ""),
+                "props": props,
+            }
+            if parent_type == "COMPONENT_SET" and record["setKey"]:
+                converter.screen_name = record["set"]
+                record["tree"] = converter.convert(node)
+            components[key or str(node.get("id"))] = record
+        for kind, style_id in (node.get("styles") or {}).items():
+            style = figma.styles.get(style_id) or {}
+            if kind in ("fill", "fills") and style.get("name") and style.get("name") not in style_tokens:
+                color = first_solid(node.get("fills"))
+                if color:
+                    style_tokens[style["name"]] = {"name": style["name"], "type": "color", "value": color, "collection": "Styles", "mode": ""}
+        for child in node.get("children") or []:
+            if isinstance(child, dict):
+                visit(child, node.get("type"))
+
     for root in figma.roots:
-        for node in iter_nodes(root):
-            if node.get("type") == "COMPONENT":
-                meta = figma.components.get(node.get("id")) or {}
-                set_meta = figma.component_sets.get(meta.get("componentSetId")) or {}
-                props = {}
-                if "=" in str(node.get("name", "")):
-                    for pair in str(node["name"]).split(","):
-                        if "=" in pair:
-                            key, value = pair.split("=", 1)
-                            props[key.strip()] = value.strip()
-                key = meta.get("key") or node.get("key") or ""
-                components[key or str(node.get("id"))] = {
-                    "key": key,
-                    "id": str(node.get("id")),
-                    "name": str(node.get("name") or ""),
-                    "set": str(set_meta.get("name") or ""),
-                    "setKey": str(set_meta.get("key") or ""),
-                    "props": props,
-                }
-            for kind, style_id in (node.get("styles") or {}).items():
-                style = figma.styles.get(style_id) or {}
-                if kind in ("fill", "fills") and style.get("name") and style.get("name") not in style_tokens:
-                    color = first_solid(node.get("fills"))
-                    if color:
-                        style_tokens[style["name"]] = {"name": style["name"], "type": "color", "value": color, "collection": "Styles", "mode": ""}
+        visit(root, None)
     # Components published without their nodes in this export (only the table).
     for component_id, meta in figma.components.items():
         key = meta.get("key") or component_id
         if key not in components and not meta.get("remote"):
             set_meta = figma.component_sets.get(meta.get("componentSetId")) or {}
-            components[key] = {"key": meta.get("key") or "", "id": component_id, "name": meta.get("name", ""), "set": set_meta.get("name", ""), "setKey": set_meta.get("key", ""), "props": {}}
+            components[key] = {"key": meta.get("key") or "", "id": component_id, "name": meta.get("name", ""), "set": set_meta.get("name", ""),
+                               "setKey": set_meta.get("key", ""), "props": {}}
     return list(components.values()), list(style_tokens.values())
 
 

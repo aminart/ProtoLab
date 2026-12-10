@@ -79,11 +79,12 @@ def create_project(name: str) -> dict[str, Any]:
         "updated_at": now(),
         "context": None,
         "specs": [],
-        "figma": None,
+        "figma_files": [],
         "library": None,
         "overrides": {"screens": {}, "start": None},
         "analysis": None,
         "behaviors": {},
+        "chat": {},
         "versions": [],
     }
     save_project(project)
@@ -126,13 +127,44 @@ def delete_file(project_id: str, relative: str) -> None:
     (_project_dir(project_id) / relative).unlink(missing_ok=True)
 
 
-def write_figma(project_id: str, payload: Any) -> None:
-    _write_json(_project_dir(project_id) / "figma.json", payload)
+def figma_files(project: dict[str, Any]) -> list[dict[str, Any]]:
+    """Figma exports of the project (one screen, several, or a page each). Projects of 0.1.0 had a
+    single figma.json: it becomes the first file of the list, saved under figma/."""
+    if "figma_files" not in project:
+        files = []
+        legacy = _project_dir(project["id"]) / "figma.json"
+        if project.get("figma") and legacy.is_file():
+            target = _project_dir(project["id"]) / "figma" / "principal.json"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            legacy.replace(target)
+            files.append({"id": "principal", **{k: v for k, v in project["figma"].items() if k in ("name", "imported_at", "page_id")}})
+        project["figma_files"] = files
+        project.pop("figma", None)
+        save_project(project)
+    return project["figma_files"]
 
 
-def read_figma(project_id: str) -> Any:
-    path = _project_dir(project_id) / "figma.json"
-    return _read_json(path) if path.is_file() else None
+def write_figma_file(project_id: str, file_id: str, payload: Any) -> None:
+    if not SAFE_ID.match(file_id):
+        raise NotFound(file_id)
+    _write_json(_project_dir(project_id) / "figma" / f"{file_id}.json", payload)
+
+
+def read_figma_files(project: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
+    loaded = []
+    for meta in figma_files(project):
+        path = _project_dir(project["id"]) / "figma" / f"{meta['id']}.json"
+        if path.is_file():
+            try:
+                loaded.append((meta, _read_json(path)))
+            except (OSError, ValueError):
+                continue
+    return loaded
+
+
+def delete_figma_file(project_id: str, file_id: str) -> None:
+    if SAFE_ID.match(file_id):
+        (_project_dir(project_id) / "figma" / f"{file_id}.json").unlink(missing_ok=True)
 
 
 def read_specs(project: dict[str, Any]) -> dict[str, str]:

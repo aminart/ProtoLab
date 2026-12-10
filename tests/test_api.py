@@ -4,7 +4,7 @@ from conftest import FIXTURES, load_fixture
 
 
 def upload(client, path, name, content):
-    key = "files" if "library" in path or "libraries" in path else "file"
+    key = "files" if any(part in path for part in ("library", "libraries", "figma", "data")) else "file"
     return client.post(path, files={key: (name, content.encode("utf-8") if isinstance(content, str) else content)})
 
 
@@ -22,7 +22,7 @@ def test_project_flow(client, mockup, context_md, spec_md):
     overview = client.get(f"/api/projects/{pid}").json()
     assert overview["context"]["screens"] == 5 and overview["context"]["modules"] == 2
     assert overview["specs"][0]["screen"] == "Nouvelle demande"
-    assert overview["figma"]["frames"] == 4 and overview["figma"]["page_id"] == "0:2"
+    assert overview["figma"]["frames"] == 4 and overview["figma"]["files"][0]["page_id"] == "0:2"
     assert any(p["id"] == pid for p in client.get("/api/projects").json())
 
     structure = client.get(f"/api/projects/{pid}/structure").json()

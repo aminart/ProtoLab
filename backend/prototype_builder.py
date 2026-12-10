@@ -13,6 +13,7 @@ from typing import Any
 
 from context_reader import ContextDocument, normalize, read_context
 from figma_reader import Converter, FigmaError, Report, convert_screen, default_page_id, iter_nodes, list_pages, load_figma
+from library_reader import merged_components
 from library_reader import inventory, theme_from
 from mermaid_reader import MermaidError, read_mermaid
 from structure_builder import OTHER_MODULE, build_structure
@@ -71,8 +72,7 @@ class Assembly:
     context: ContextDocument | None = None
     structure: dict[str, Any] = field(default_factory=lambda: {"screens": [], "modules": [], "start": None, "decisions": [], "actions": []})
     mermaid_error: str | None = None
-    pages: list[dict[str, Any]] = field(default_factory=list)
-    page_id: str | None = None
+    files: list[dict[str, Any]] = field(default_factory=list)
     frames: dict[str, dict[str, Any]] = field(default_factory=dict)
     roots: dict[str, dict[str, Any]] = field(default_factory=dict)
     report: Report = field(default_factory=Report)
@@ -85,8 +85,8 @@ class Assembly:
     inventory: dict[str, Any] = field(default_factory=dict)
 
 
-def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str], figma_payload: Any,
-             global_library: dict[str, Any] | None) -> Assembly:
+def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str],
+             figma_files: list[tuple[dict[str, Any], Any]], global_library: dict[str, Any] | None) -> Assembly:
     result = Assembly()
     overrides = (project.get("overrides") or {}).get("screens") or {}
 
@@ -105,23 +105,31 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             except MermaidError as exc:
                 result.mermaid_error = str(exc)
 
-    # Screens of the mockup: the frames of the chosen page.
-    if figma_payload is not None:
+    # Screens of the mockup: the frames of each Figma export (one screen, several, or a page).
+    # A frame exported again in a later file replaces the earlier one.
+    for meta, payload in figma_files:
+        summary: dict[str, Any] = {"id": meta["id"], "name": meta.get("name", ""), "imported_at": meta.get("imported_at", ""),
+                                   "pages": [], "page_id": None, "frames": [], "error": None}
         try:
-            figma = load_figma(figma_payload)
-            result.pages = list_pages(figma)
-            wanted = (project.get("figma") or {}).get("page_id")
-            result.page_id = wanted if any(page["id"] == wanted for page in result.pages) else default_page_id(result.pages)
-            page = next((page for page in result.pages if page["id"] == result.page_id), None)
+            figma = load_figma(payload)
+            pages = list_pages(figma)
+            wanted = meta.get("page_id")
+            summary["page_id"] = wanted if any(page["id"] == wanted for page in pages) else default_page_id(pages)
+            summary["pages"] = [{"id": page["id"], "name": page["name"], "frames": len(page["frames"])} for page in pages]
+            page = next((page for page in pages if page["id"] == summary["page_id"]), None)
             converter = Converter(figma, result.report)
             for frame in (page or {}).get("_frames", []):
                 frame_id = str(frame.get("id"))
                 info = next(item for item in page["frames"] if item["id"] == frame_id)
-                result.frames[frame_id] = info
+                result.frames.pop(frame_id, None)
+                result.frames[frame_id] = {**info, "file": meta["id"]}
                 result.roots[frame_id] = convert_screen(converter, frame)
-            result.local_component_keys = {meta.get("key") for meta in figma.components.values() if meta.get("key") and not meta.get("remote")}
+                summary["frames"].append(info["name"])
+            result.local_component_keys |= {m.get("key") for m in figma.components.values() if m.get("key") and not m.get("remote")}
         except FigmaError as exc:
+            summary["error"] = str(exc)
             result.figma_error = str(exc)
+        result.files.append(summary)
 
     # Frames ↔ screens of the flow: by name, unless the user chose.
     flow_screens = result.structure["screens"]
@@ -303,6 +311,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         if screen["kind"] == "deduced":
             screen["width"], screen["height"] = reference
     return {
+        "variants": _variants(screens, [project.get("library"), global_library]),
         "model_version": MODEL_VERSION,
         "project": project.get("name", ""),
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -315,13 +324,30 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     }
 
 
-def figma_summary(result: Assembly) -> dict[str, Any]:
-    from figma_reader import public_pages
+def _variants(screens: list[dict[str, Any]], libraries: list[dict[str, Any] | None]) -> dict[str, list[dict[str, Any]]]:
+    """Every variant of the component sets the screens use, taken from the libraries (project first):
+    the player swaps an instance for its Hover, Error, Disabled or Checked variant."""
+    used: set[str] = set()
+    for screen in screens:
+        for node in iter_nodes(screen["root"] or {}):
+            set_key = (node.get("component") or {}).get("setKey")
+            if set_key:
+                used.add(set_key)
+    variants: dict[str, list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    for library in libraries:
+        for component in merged_components(library):
+            set_key, key = component.get("setKey"), component.get("key") or component.get("id")
+            if set_key in used and component.get("tree") and key not in seen:
+                seen.add(key)
+                variants.setdefault(set_key, []).append({"name": component.get("name", ""), "props": component.get("props") or {}, "tree": component["tree"]})
+    return variants
 
+
+def figma_summary(result: Assembly) -> dict[str, Any]:
     report = result.report.as_dict()
     return {
-        "pages": public_pages(result.pages),
-        "page_id": result.page_id,
+        "files": result.files,
         "frames": len(result.frames),
         "interactions": report["interactions"],
         "instances": sum(item["count"] for item in report["instances"]),

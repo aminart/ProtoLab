@@ -15,7 +15,7 @@ def test_names_are_compared_without_noise():
 
 
 def test_frames_and_specs_are_matched_to_the_flow(mockup, context_md, spec_md):
-    result = assemble(project(), context_md, {"s1": spec_md}, mockup, None)
+    result = assemble(project(), context_md, {"s1": spec_md}, [({'id': 'f1', 'name': 'maquette.json'}, mockup)], None)
     by_id = {screen["id"]: screen for screen in result.screens}
     assert by_id["ecran_connexion"]["frame"] == "1:1"
     assert by_id["ecran_nouvelle"]["frame"] == "1:3" and by_id["ecran_nouvelle"]["spec"] == "s1"
@@ -28,7 +28,7 @@ def test_frames_and_specs_are_matched_to_the_flow(mockup, context_md, spec_md):
 
 def test_overrides_win(mockup, context_md, spec_md):
     overrides = {"screens": {"ecran_confirmation": {"frame": "1:4"}, "ecran_nouvelle": {"spec": "none"}, "ecran_mot_de_passe": {"excluded": True}}, "start": "ecran_liste"}
-    result = assemble(project(overrides=overrides), context_md, {"s1": spec_md}, mockup, None)
+    result = assemble(project(overrides=overrides), context_md, {"s1": spec_md}, [({'id': 'f1', 'name': 'maquette.json'}, mockup)], None)
     by_id = {screen["id"]: screen for screen in result.screens}
     assert by_id["ecran_confirmation"]["frame"] == "1:4"
     assert "figma_1_4" not in by_id
@@ -39,7 +39,7 @@ def test_overrides_win(mockup, context_md, spec_md):
 
 
 def test_model_navigation_points_to_screens(mockup, context_md):
-    result = assemble(project(), context_md, {}, mockup, None)
+    result = assemble(project(), context_md, {}, [({'id': 'f1', 'name': 'maquette.json'}, mockup)], None)
     model = build_model(project(), result, None)
     screens = {screen["id"]: screen for screen in model["screens"]}
     login_button = next(n for n in iter_nodes(screens["ecran_connexion"]["root"]) if n.get("role") == "button")
@@ -53,7 +53,7 @@ def test_model_navigation_points_to_screens(mockup, context_md):
 
 def test_theme_comes_from_the_libraries(mockup, context_md):
     library = add_files(None, [read_library(load_fixture("global_variables.json"), "vars.json")])
-    model = build_model(project(), assemble(project(), context_md, {}, mockup, library), library)
+    model = build_model(project(), assemble(project(), context_md, {}, [({'id': 'f1', 'name': 'maquette.json'}, mockup)], library), library)
     assert model["theme"]["primary"] == "#0D5E52" and model["theme"]["danger"] == "#D92E21"
 
 
@@ -75,7 +75,7 @@ ENTITIES = [{"name": "demande", "label": "Demande", "fields": [{"name": "objet",
 
 
 def screen_roots(mockup, context_md):
-    result = assemble(project(), context_md, {}, mockup, None)
+    result = assemble(project(), context_md, {}, [({'id': 'f1', 'name': 'maquette.json'}, mockup)], None)
     return result, {screen["id"]: result.roots.get(screen["frame"] or "") for screen in result.screens}
 
 

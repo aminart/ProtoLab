@@ -1,0 +1,300 @@
+"""The editor's chat: one request in French → a few changes to the prototype, shown and undoable.
+
+The model receives the outline of the screen (never an image), the selected layer, the behaviours
+the screen already has and the data; it answers with a small JSON object. Every proposal is checked
+against the screen exactly like the automatic pass (ai_enrichment.clean_behaviors): unknown layers,
+screens or fields are dropped. Each request is kept in the history with what it changed, so it can
+be undone.
+"""
+from __future__ import annotations
+
+import copy
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from ai_enrichment import MAX_SPEC_CHARS, clean_analysis, clean_behaviors, slug
+from figma_reader import iter_nodes, outline, repeat_groups
+from openai_client import complete_json
+
+KINDS = ("fields", "actions", "lists", "bindings")
+HISTORY_LIMIT = 200
+MAX_RECORDS = 40
+
+SYSTEM = (
+    "Tu es l’assistant d’un outil de prototypage pour designers UX. À la demande de l’utilisatrice, tu modifies le "
+    "comportement d’un écran : où mènent les boutons et les éléments cliquables, les règles des champs, les listes "
+    "remplies par les données, les textes qui affichent l’élément choisi, et les données fictives. Tu ne modifies "
+    "jamais l’apparence : elle vient de la maquette. Tu réponds uniquement avec un objet JSON valide, sans texte autour, "
+    "en n’utilisant que les identifiants fournis."
+)
+
+
+def node_label(node: dict[str, Any]) -> str:
+    """How a layer is named to the user: its visible text, else its component, else its layer name."""
+    texts = " ".join(child.get("text", "").strip() for child in iter_nodes(node) if child.get("type") == "text").strip()
+    if node.get("role") == "input" and (node.get("input") or {}).get("label"):
+        texts = node["input"]["label"]
+    label = texts or (node.get("component") or {}).get("set") or (node.get("component") or {}).get("name") or node.get("name", "")
+    return label[:48] + ("…" if len(label) > 48 else "")
+
+
+def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict[str, str]) -> str:
+    if value is None:
+        return f"Retiré : {label}"
+    if kind == "actions":
+        target = screens.get(value.get("target") or "", value.get("target") or "")
+        what = {
+            "navigate": f"mène à {target}",
+            "back": "revient à l’écran précédent",
+            "submit": f"vérifie le formulaire et enregistre{(' ' + value['entity']) if value.get('entity') else ''}" + (f", puis {target}" if target else ""),
+            "delete": "supprime l’élément choisi" + (f", puis {target}" if target else ""),
+            "set": "modifie l’élément choisi" + (f", puis {target}" if target else ""),
+        }.get(value.get("type", ""), value.get("type", ""))
+        if value.get("branches"):
+            what += " (" + ", ".join(f"si {b['field']} {b['op']} {b.get('value', '')} → {screens.get(b['target'], b['target'])}".strip() for b in value["branches"]) + ")"
+        if value.get("disabled_until_valid"):
+            what += " · désactivé tant que le formulaire est incomplet"
+        return f"« {label} » {what}"
+    if kind == "fields":
+        parts = ["obligatoire" if value.get("required") else "facultatif", value.get("format", "text")]
+        for key, word in (("min", "min"), ("max", "max"), ("min_length", "au moins"), ("max_length", "au plus")):
+            if value.get(key) is not None:
+                parts.append(f"{word} {value[key]:g}" if isinstance(value[key], (int, float)) else f"{word} {value[key]}")
+        if value.get("field"):
+            parts.append(f"→ {value.get('entity')}.{value['field']}")
+        return f"Champ « {label} » : " + ", ".join(parts)
+    if kind == "lists":
+        return f"Liste « {label} » remplie par {value.get('entity')}" + (f", clic → {screens.get(value['target'], value['target'])}" if value.get("target") else "")
+    if kind == "bindings":
+        return f"Texte « {label} » affiche {value.get('entity')}.{value.get('field')}"
+    return label
+
+
+def behaviors_summary(root: dict[str, Any], behaviors: dict[str, Any], screens: dict[str, str]) -> str:
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    lines = []
+    for kind in KINDS:
+        for key, value in (behaviors.get(kind) or {}).items():
+            label = node_label(nodes[key]) if key in nodes else key
+            lines.append(f"- [{key}] {_describe(kind, value, label, screens)}")
+    for node in iter_nodes(root):
+        nav = node.get("nav") or {}
+        if nav.get("screen") and node["id"] not in (behaviors.get("actions") or {}):
+            lines.append(f"- [{node['id']}] « {node_label(node)} » mène à {screens.get(nav['screen'], nav['screen'])} (lien Figma)")
+    return "\n".join(lines) or "- aucun"
+
+
+def chat_prompt(message: str, screen: dict[str, Any], root: dict[str, Any], behaviors: dict[str, Any], selection: str | None,
+                entities: list[dict[str, Any]], seed: dict[str, list[dict[str, Any]]], screens: list[dict[str, Any]],
+                spec: str | None) -> str:
+    names = {item["id"]: item["name"] for item in screens}
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    selected = nodes.get(selection or "")
+    if selected:
+        component = selected.get("component") or {}
+        selected_line = (
+            f"[{selected['id']}] « {node_label(selected)} »"
+            + (f", rôle {selected['role']}" if selected.get("role") else "")
+            + (f", composant « {component.get('set') or component.get('name')} »" if component else "")
+            + (" ; variantes : " + ", ".join(f"{k}={v}" for k, v in (component.get("props") or {}).items()) if component.get("props") else "")
+        )
+    else:
+        selected_line = "aucun (la demande porte sur l’écran entier)"
+    groups = "\n".join(
+        f"- conteneur [{group['container']}] : {len(group['items'])} éléments répétés ; textes du premier : "
+        + ", ".join(f"[{text['id']}] « {text['text'][:40]} »" for text in group["texts"])
+        for group in repeat_groups(root)
+    ) or "- aucun"
+    entity_lines = "\n".join(
+        f"- {entity['name']} ({entity['label']}, {len(seed.get(entity['name']) or [])} éléments) : "
+        + ", ".join(f"{field['name']} ({field['type']})" for field in entity["fields"])
+        for entity in entities
+    ) or "- aucun"
+    screen_lines = "\n".join(f"- {item['id']} : {item['name']}" for item in screens)
+    spec_block = f"\nSpécification de l’écran :\n<<<\n{spec[:MAX_SPEC_CHARS]}\n>>>\n" if spec else ""
+    return f"""Écran courant : {screen['name']} (id {screen['id']})
+
+Écrans du prototype :
+{screen_lines}
+
+Calques de l’écran (identifiant entre crochets) :
+{outline(root)}
+
+Éléments répétés (listes, cartes) :
+{groups}
+
+Élément sélectionné : {selected_line}
+
+Comportements actuels de l’écran :
+{behaviors_summary(root, behaviors, names)}
+
+Objets métier et données fictives :
+{entity_lines}
+{spec_block}
+Demande de l’utilisatrice : « {message} »
+
+Réponds avec ce JSON, en n’y mettant que ce que la demande change (tableaux vides sinon) :
+{{
+  "reply": "une phrase courte en français : ce que tu as fait, ou ta question si la demande est ambiguë",
+  "actions": [{{"node": "<id>", "type": "navigate|submit|back|set|delete", "target": "<id d’écran ou null>", "entity": "<objet ou null>", "set": {{}}, "branches": [{{"field": "montant", "op": ">", "value": 500, "target": "<id d’écran>"}}], "disabled_until_valid": false}}],
+  "fields": [{{"node": "<id d’un INPUT>", "entity": "<objet>", "field": "<champ>", "required": true, "format": "text|long_text|number|date|email|phone", "min": null, "max": null, "min_length": null, "max_length": null, "message": "<texte d’erreur>"}}],
+  "lists": [{{"container": "<id d’un conteneur répété>", "entity": "<objet>", "fields": {{"<id d’un texte du premier élément>": "<champ>"}}, "target": "<id de l’écran ouvert au clic, ou null>"}}],
+  "bindings": [{{"node": "<id d’un TEXTE>", "entity": "<objet>", "field": "<champ>"}}],
+  "remove": ["<id d’un calque dont il faut retirer le comportement>"],
+  "entities": [{{"name": "demande", "label": "Demande", "fields": [{{"name": "objet", "label": "Objet", "type": "text"}}]}}],
+  "seed": {{"demande": [{{"id": "demande_1", "objet": "…"}}]}}
+}}
+
+Règles :
+- « ce bouton », « ce champ », « ça » désignent l’élément sélectionné.
+- N’importe quel calque peut recevoir une action (bouton, carte, icône, lien texte) ; un clic sur un élément d’une liste ouvre "target" de la liste avec cet élément.
+- "entities" et "seed" seulement pour créer ou modifier des données : au plus {MAX_RECORDS} éléments, réalistes et en français, chacun avec un "id".
+- Si la demande est ambiguë ou impossible, ne change rien et pose une question dans "reply".
+- N’utilise que les identifiants listés ci-dessus."""
+
+
+def _merge_data(analysis: dict[str, Any] | None, raw: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[str]]:
+    """New or changed business objects from the answer, merged into the project's data.
+    Returns the new analysis, the names of the objects that changed, and warnings."""
+    analysis = copy.deepcopy(analysis or {"entities": [], "seed": {}, "profiles": []})
+    if not raw.get("entities") and not raw.get("seed"):
+        return analysis, [], []
+    by_name = {entity["name"]: entity for entity in analysis.get("entities") or []}
+    proposed = {slug(e.get("name", "")): e for e in raw.get("entities") or [] if isinstance(e, dict) and e.get("name")}
+    raw_seed = {slug(k): v for k, v in (raw.get("seed") or {}).items()} if isinstance(raw.get("seed"), dict) else {}
+    names = [name for name in {**proposed, **{k: None for k in raw_seed}} if name in proposed or name in by_name]
+    candidate = {
+        "entities": [proposed.get(name) or by_name[name] for name in names],
+        "seed": {name: (raw_seed.get(name) if name in raw_seed else (analysis.get("seed") or {}).get(name, []))[:MAX_RECORDS] for name in names},
+    }
+    cleaned, warnings = clean_analysis(candidate)
+    for entity in cleaned["entities"]:
+        by_name[entity["name"]] = entity
+        analysis.setdefault("seed", {})[entity["name"]] = cleaned["seed"].get(entity["name"], [])
+    analysis["entities"] = list(by_name.values())
+    return analysis, [entity["name"] for entity in cleaned["entities"]], warnings
+
+
+def apply_answer(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], raw: dict[str, Any],
+                 screens: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Applies a checked answer to the project. Returns the changes (with the previous values, for
+    undo) and what was dropped."""
+    names = {item["id"]: item["name"] for item in screens}
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    changes: list[dict[str, Any]] = []
+
+    previous_analysis = copy.deepcopy(project.get("analysis"))
+    analysis, changed_entities, dropped = _merge_data(project.get("analysis"), raw)
+    for name in changed_entities:
+        before_entity = next((e for e in (previous_analysis or {}).get("entities") or [] if e["name"] == name), None)
+        after_entity = next(e for e in analysis["entities"] if e["name"] == name)
+        records = analysis["seed"].get(name, [])
+        changes.append({
+            "kind": "data", "key": name,
+            "before": {"entity": before_entity, "seed": ((previous_analysis or {}).get("seed") or {}).get(name)} if before_entity else None,
+            "after": {"entity": after_entity, "seed": records},
+            "label": f"Données « {after_entity['label']} » : {len(records)} élément{'s' if len(records) > 1 else ''}",
+        })
+    if changed_entities:
+        project["analysis"] = {**analysis, "at": analysis.get("at") or datetime.now(timezone.utc).isoformat()}
+
+    entities = (project.get("analysis") or {}).get("entities") or []
+    cleaned, more_dropped = clean_behaviors(raw, root, entities, set(names))
+    dropped += more_dropped
+    behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
+    for key in raw.get("remove") or []:
+        if key not in nodes:
+            continue
+        for kind in KINDS:
+            if key in (behaviors.get(kind) or {}):
+                changes.append({"kind": kind, "key": key, "before": behaviors[kind].pop(key), "after": None,
+                                "label": _describe(kind, None, node_label(nodes[key]), names)})
+    for kind in KINDS:
+        for key, value in cleaned[kind].items():
+            before = (behaviors.get(kind) or {}).get(key)
+            if before == value:
+                continue
+            behaviors.setdefault(kind, {})[key] = value
+            changes.append({"kind": kind, "key": key, "before": before, "after": value,
+                            "label": _describe(kind, value, node_label(nodes[key]) if key in nodes else key, names)})
+    if changes:
+        behaviors["at"] = datetime.now(timezone.utc).isoformat()
+    return changes, dropped
+
+
+def record(project: dict[str, Any], screen_id: str, message: str, selection: str | None, reply: str,
+           changes: list[dict[str, Any]], dropped: list[str]) -> dict[str, Any]:
+    entry = {
+        "id": uuid.uuid4().hex[:10], "at": datetime.now(timezone.utc).isoformat(), "message": message, "selection": selection,
+        "reply": reply, "changes": changes, "dropped": dropped, "undone": False,
+    }
+    history = project.setdefault("chat", {}).setdefault(screen_id, [])
+    history.append(entry)
+    del history[:-HISTORY_LIMIT]
+    return entry
+
+
+def ask(project: dict[str, Any], message: str, screen: dict[str, Any], root: dict[str, Any], selection: str | None,
+        screens: list[dict[str, Any]], spec: str | None) -> dict[str, Any]:
+    analysis = project.get("analysis") or {}
+    behaviors = (project.get("behaviors") or {}).get(screen["id"]) or {}
+    raw = complete_json(SYSTEM, chat_prompt(message, screen, root, behaviors, selection, analysis.get("entities") or [],
+                                            analysis.get("seed") or {}, screens, spec))
+    changes, dropped = apply_answer(project, screen, root, raw, screens)
+    reply = str(raw.get("reply") or "").strip()[:600]
+    if not reply:
+        reply = "C’est fait." if changes else "Je n’ai rien changé : pouvez-vous préciser la demande ?"
+    return record(project, screen["id"], message, selection, reply, changes, dropped)
+
+
+class UndoConflict(ValueError):
+    pass
+
+
+def undo(project: dict[str, Any], screen_id: str, entry_id: str) -> dict[str, Any]:
+    """Puts back what a request changed, if nothing changed it again since."""
+    history = (project.get("chat") or {}).get(screen_id) or []
+    entry = next((item for item in history if item["id"] == entry_id), None)
+    if entry is None:
+        raise KeyError(entry_id)
+    if entry["undone"]:
+        return entry
+    behaviors = project.setdefault("behaviors", {}).setdefault(screen_id, {})
+    analysis = project.get("analysis") or {"entities": [], "seed": {}}
+    for change in entry["changes"]:
+        if change["kind"] == "data":
+            current = next((e for e in analysis.get("entities") or [] if e["name"] == change["key"]), None)
+            if current != (change["after"] or {}).get("entity"):
+                raise UndoConflict("Ces données ont été modifiées depuis : annulez d’abord les demandes plus récentes.")
+        elif (behaviors.get(change["kind"]) or {}).get(change["key"]) != change["after"]:
+            raise UndoConflict("Cet élément a été modifié depuis : annulez d’abord les demandes plus récentes.")
+    for change in reversed(entry["changes"]):
+        if change["kind"] == "data":
+            entities = [e for e in analysis.get("entities") or [] if e["name"] != change["key"]]
+            seed = dict(analysis.get("seed") or {})
+            seed.pop(change["key"], None)
+            if change["before"]:
+                entities.append(change["before"]["entity"])
+                seed[change["key"]] = change["before"]["seed"] or []
+            project["analysis"] = {**analysis, "entities": entities, "seed": seed}
+            analysis = project["analysis"]
+        elif change["before"] is None:
+            (behaviors.get(change["kind"]) or {}).pop(change["key"], None)
+        else:
+            behaviors.setdefault(change["kind"], {})[change["key"]] = change["before"]
+    entry["undone"] = True
+    return entry
+
+
+def remove_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], kind: str, key: str,
+                    screens: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Removing one behaviour from the list of interactions: kept in the history, so undoable."""
+    behaviors = (project.get("behaviors") or {}).get(screen["id"]) or {}
+    if kind not in KINDS or key not in (behaviors.get(kind) or {}):
+        return None
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    names = {item["id"]: item["name"] for item in screens}
+    label = node_label(nodes[key]) if key in nodes else key
+    change = {"kind": kind, "key": key, "before": behaviors[kind].pop(key), "after": None, "label": _describe(kind, None, label, names)}
+    return record(project, screen["id"], f"Retirer : {label}", key, "Retiré.", [change], [])

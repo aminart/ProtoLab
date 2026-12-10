@@ -278,6 +278,8 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
             continue
         entity, _ = entity_field(item.get("entity"), None)
         action: dict[str, Any] = {"type": item["type"], "target": target, "entity": entity}
+        if item.get("disabled_until_valid") is True:
+            action["disabled_until_valid"] = True
         if isinstance(item.get("set"), dict) and entity:
             action["set"] = {slug(key): value for key, value in item["set"].items() if slug(key) in entity_fields[entity]}
         branches = []
