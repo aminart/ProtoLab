@@ -251,7 +251,13 @@ Les maquettes de test (`tests/fixtures/*.json`) sont produites par `python tests
 
 ## Versions
 
-Le numéro vit uniquement dans `VERSION`. Publier : `python scripts/bump_version.py patch|minor|major`, fusionner, puis créer la release `vX.Y.Z` sur GitHub : le workflow joint `ProtoLab-X.Y.Z.exe`. Les builds Windows ne tournent que pour les releases (ou à la main).
+Le numéro vit uniquement dans `VERSION`. Pour publier :
+
+1. lancer `python scripts/bump_version.py patch|minor|major` ;
+2. relire le CHANGELOG ;
+3. fusionner la PR de version sur `main`.
+
+La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, et y joint `ProtoLab-X.Y.Z.exe` (`.github/workflows/release.yml`). Les builds Windows ne tournent que pour les releases (ou à la main).
 
 ## Limites
 
