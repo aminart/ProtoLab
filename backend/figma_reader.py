@@ -25,6 +25,9 @@ SHAPES = {"VECTOR", "BOOLEAN_OPERATION", "STAR", "POLYGON", "REGULAR_POLYGON", "
 SCREEN_TYPES = {"FRAME", "COMPONENT", "INSTANCE"}
 PROTOTYPE_PAGE_HINTS = ("prototype", "proto", "ecrans", "screens", "maquette", "mockup", "ui")
 CLICK_TRIGGERS = {"ON_CLICK", "ON_TAP", "ON_PRESS", "MOUSE_UP", "MOUSE_DOWN"}
+HOVER_TRIGGERS = {"ON_HOVER", "MOUSE_ENTER"}
+SCALE_MODES = {"FILL": "cover", "CROP": "cover", "FIT": "contain", "TILE": "tile"}
+SCROLL_DIRECTIONS = {"VERTICAL_SCROLLING": "vertical", "HORIZONTAL_SCROLLING": "horizontal", "HORIZONTAL_AND_VERTICAL_SCROLLING": "both"}
 
 ROLE_PATTERNS = [
     ("checkbox", re.compile(r"\b(checkbox|check box|case a cocher|case|toggle|switch|radio|interrupteur)\b")),
@@ -219,6 +222,24 @@ def fill_style(paints: list[dict[str, Any]] | None) -> tuple[dict[str, str], boo
     return ({"backgroundImage": ", ".join(layers)} if layers else {}), has_image
 
 
+def image_paint(paints: list[dict[str, Any]] | None) -> dict[str, str] | None:
+    """The image of a layer (top image fill): its reference in the Figma file and how it fills the box."""
+    for paint in reversed(_visible(paints)):
+        if paint.get("type") == "IMAGE":
+            return {"ref": str(paint.get("imageRef") or ""), "scale": SCALE_MODES.get(paint.get("scaleMode") or "FILL", "cover")}
+    return None
+
+
+def variant_props(name: str) -> dict[str, str]:
+    """« State=Open, Size=M » → {"State": "Open", "Size": "M"}."""
+    props = {}
+    for pair in str(name or "").split(","):
+        if "=" in pair:
+            key, value = pair.split("=", 1)
+            props[key.strip()] = value.strip()
+    return props
+
+
 def first_solid(paints: list[dict[str, Any]] | None) -> str | None:
     for paint in reversed(_visible(paints)):
         if paint.get("type") == "SOLID":
@@ -306,7 +327,61 @@ def text_style(node: dict[str, Any]) -> dict[str, str]:
     return css
 
 
+def _override_css(override: dict[str, Any]) -> dict[str, str]:
+    """The style of a run of characters that differs from the text's style (bold word, link…)."""
+    css: dict[str, str] = {}
+    color = first_solid(override.get("fills")) if override.get("fills") is not None else None
+    if color:
+        css["color"] = color
+    if override.get("fontFamily"):
+        css["fontFamily"] = f'"{override["fontFamily"]}", system-ui, sans-serif'
+    if override.get("fontSize"):
+        css["fontSize"] = _px(override["fontSize"])
+    if override.get("fontWeight"):
+        css["fontWeight"] = str(int(override["fontWeight"]))
+    if "italic" in override:
+        css["fontStyle"] = "italic" if override["italic"] else "normal"
+    if override.get("letterSpacing"):
+        css["letterSpacing"] = _px(override["letterSpacing"])
+    decoration = {"UNDERLINE": "underline", "STRIKETHROUGH": "line-through", "NONE": "none"}.get(override.get("textDecoration", ""))
+    if decoration:
+        css["textDecoration"] = decoration
+    transform = {"UPPER": "uppercase", "LOWER": "lowercase", "TITLE": "capitalize", "ORIGINAL": "none"}.get(override.get("textCase", ""))
+    if transform:
+        css["textTransform"] = transform
+    return css
+
+
+def text_spans(node: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Runs of a text with several styles. Figma indexes `characterStyleOverrides` in UTF-16 units."""
+    overrides = node.get("characterStyleOverrides") or []
+    table = node.get("styleOverrideTable") or {}
+    if not overrides or not table:
+        return None
+    text = str(node.get("characters") or "")
+    spans: list[dict[str, Any]] = []
+    unit = 0
+    for char in text:
+        style_id = overrides[unit] if unit < len(overrides) else 0
+        unit += 2 if ord(char) > 0xFFFF else 1
+        if spans and spans[-1]["sid"] == style_id:
+            spans[-1]["text"] += char
+        else:
+            spans.append({"sid": style_id, "text": char})
+    result = []
+    for span in spans:
+        css = _override_css(table.get(str(span["sid"])) or {}) if span["sid"] else {}
+        result.append({"text": span["text"], **({"style": css} if css else {})})
+    return result if any("style" in span for span in result) else None
+
+
 # --- Layout ---------------------------------------------------------------------
+
+
+def text_auto_resize(node: dict[str, Any]) -> str | None:
+    """WIDTH_AND_HEIGHT, HEIGHT, TRUNCATE or NONE. The REST API puts it in the text style;
+    older exports and plugins put it on the node."""
+    return node.get("textAutoResize") or (node.get("style") or {}).get("textAutoResize")
 
 
 def _is_auto_layout(node: dict[str, Any]) -> bool:
@@ -324,7 +399,7 @@ def _sizing(node: dict[str, Any], axis: str, parent_mode: str | None) -> str:
     if axis != parent_primary and node.get("layoutAlign") == "STRETCH":
         return "FILL"
     if node.get("type") == "TEXT":
-        resize = node.get("textAutoResize")
+        resize = text_auto_resize(node)
         if resize == "WIDTH_AND_HEIGHT" or (resize == "HEIGHT" and axis == "v"):
             return "HUG"
         return "FIXED"
@@ -368,10 +443,17 @@ def _size_style(node: dict[str, Any], parent: dict[str, Any] | None, box: dict[s
         css["position"] = "absolute"
         css["left"] = _px(box["x"] - (parent_box or box)["x"])
         css["top"] = _px(box["y"] - (parent_box or box)["y"])
-        if node.get("type") == "TEXT" and node.get("textAutoResize") == "WIDTH_AND_HEIGHT":
+        if node.get("type") == "LINE":
+            # A line's box has no height: draw its stroke centred on it (Figma's default).
+            weight = max(1.0, float(node.get("strokeWeight") or 1))
+            offset = {"CENTER": weight / 2, "OUTSIDE": weight, "INSIDE": 0.0}.get(node.get("strokeAlign") or "CENTER", weight / 2)
+            css["top"] = _px(box["y"] - (parent_box or box)["y"] - offset)
+            css["width"] = _px(box["width"])
+            return css
+        if node.get("type") == "TEXT" and text_auto_resize(node) == "WIDTH_AND_HEIGHT":
             return css
         css["width"] = _px(box["width"])
-        if not (node.get("type") == "TEXT" and node.get("textAutoResize") == "HEIGHT"):
+        if not (node.get("type") == "TEXT" and text_auto_resize(node) == "HEIGHT"):
             css["height"] = _px(box["height"])
         return css
     row = parent["layoutMode"] == "HORIZONTAL"
@@ -424,6 +506,7 @@ class Converter:
         self.figma = figma
         self.report = report or Report()
         self.screen_name = ""
+        self.root_box: dict[str, float] | None = None
 
     # Component behind an instance: name of its set ("Input"), its key, its variant properties.
     def component_info(self, node: dict[str, Any]) -> dict[str, Any] | None:
@@ -464,6 +547,28 @@ class Converter:
                 return kind
         return None
 
+    def _change(self, node: dict[str, Any]) -> dict[str, dict[str, str]] | None:
+        """Interactive components: « on click / on hover, change to » another variant of the set."""
+        change: dict[str, dict[str, str]] = {}
+        for interaction in node.get("interactions") or []:
+            trigger = (interaction.get("trigger") or {}).get("type")
+            when = "click" if trigger in CLICK_TRIGGERS else "hover" if trigger in HOVER_TRIGGERS else None
+            for action in interaction.get("actions") or []:
+                if when and isinstance(action, dict) and action.get("navigation") == "CHANGE_TO" and action.get("destinationId"):
+                    destination = self.figma.components.get(str(action["destinationId"])) or {}
+                    props = variant_props(destination.get("name", ""))
+                    if props:
+                        change.setdefault(when, props)
+        return change or None
+
+    @staticmethod
+    def _transition(action: dict[str, Any]) -> dict[str, Any] | None:
+        transition = action.get("transition") or {}
+        if not transition.get("type"):
+            return None
+        return {"type": str(transition["type"]), "direction": str(transition.get("direction") or ""),
+                "duration": round(float(transition.get("duration") or 0.3) * 1000)}
+
     def _navigation(self, node: dict[str, Any]) -> dict[str, Any] | None:
         for interaction in node.get("interactions") or []:
             trigger = (interaction.get("trigger") or {}).get("type")
@@ -473,9 +578,15 @@ class Converter:
                 if not isinstance(action, dict):
                     continue
                 kind = action.get("type")
-                if kind == "NODE" and action.get("destinationId") and action.get("navigation", "NAVIGATE") in ("NAVIGATE", "OVERLAY", "SWAP"):
+                if kind == "NODE" and action.get("destinationId") and action.get("navigation", "NAVIGATE") in ("NAVIGATE", "OVERLAY", "SWAP", "SCROLL_TO"):
+                    if action.get("navigation") == "SCROLL_TO":
+                        continue
                     self.report.interactions += 1
-                    return {"kind": "navigate", "frame": str(action["destinationId"]), "overlay": action.get("navigation") == "OVERLAY"}
+                    nav = {"kind": "navigate", "frame": str(action["destinationId"]), "overlay": action.get("navigation") in ("OVERLAY", "SWAP")}
+                    transition = self._transition(action)
+                    if transition:
+                        nav["transition"] = transition
+                    return nav
                 if kind in ("BACK", "CLOSE"):
                     self.report.interactions += 1
                     return {"kind": "back"}
@@ -528,12 +639,27 @@ class Converter:
         nav = self._navigation(node)
         if nav:
             out["nav"] = nav
+        change = self._change(node)
+        if change:
+            out["change"] = change
+        # Fixed while the screen scrolls (header, tab bar), or sticky.
+        behavior = node.get("scrollBehavior") or ("FIXED" if node.get("isFixed") else None)
+        if behavior == "FIXED" and parent is not None and self.root_box is not None:
+            out["fixed"] = {key: _px(value) for key, value in (("left", box["x"] - self.root_box["x"]), ("top", box["y"] - self.root_box["y"]),
+                                                               ("width", box["width"]), ("height", box["height"]))}
+        elif behavior == "STICKY_SCROLLS" and parent_box is not None:
+            style["position"] = "sticky"
+            style["top"] = _px(max(0.0, box["y"] - parent_box["y"]))
+            style["zIndex"] = "2"
 
         if kind == "TEXT":
             out["type"] = "text"
             out["text"] = str(node.get("characters") or "")
+            spans = text_spans(node)
+            if spans:
+                out["spans"] = spans
             style.update(text_style(node))
-            resize = node.get("textAutoResize")
+            resize = text_auto_resize(node)
             style["whiteSpace"] = "pre" if resize == "WIDTH_AND_HEIGHT" else "pre-wrap"
             style["overflowWrap"] = "break-word"
             if resize == "TRUNCATE" or (node.get("style") or {}).get("textTruncation") == "ENDING":
@@ -575,7 +701,7 @@ class Converter:
         background, has_image = fill_style(node.get("fills"))
         style.update(background)
         if has_image:
-            out["image"] = True
+            out["image"] = image_paint(node.get("fills")) or {"ref": "", "scale": "cover"}
             self.report.images += 1
         shadows, extra = _shadows(node)
         if shadows:
@@ -584,10 +710,19 @@ class Converter:
         style.update(_radius(node))
         if node.get("clipsContent") and parent is not None:
             style["overflow"] = "hidden"
+        scroll = SCROLL_DIRECTIONS.get(node.get("overflowDirection") or "")
+        if scroll and parent is not None:
+            style.pop("overflow", None)
+            if scroll in ("vertical", "both"):
+                style["overflowY"] = "auto"
+            if scroll in ("horizontal", "both"):
+                style["overflowX"] = "auto"
+        elif scroll:
+            out["scroll"] = scroll
 
         component = self.component_info(node) if kind == "INSTANCE" else None
         if component:
-            out["component"] = {key: component[key] for key in ("key", "name", "set", "props")}
+            out["component"] = {key: component[key] for key in ("key", "name", "set", "setKey", "props")}
             entry = self.report.instances.setdefault(
                 component["key"] or component["id"],
                 {"key": component["key"], "id": component["id"], "name": component["set"] or component["name"], "remote": component["remote"], "count": 0},
@@ -617,14 +752,41 @@ class Converter:
             style.pop("overflow", None)
         out["style"] = style
         converted = [self.convert(child, node, in_control or role in ("input", "checkbox")) for child in children]
+        if scroll in ("horizontal", "both"):
+            for child in converted:
+                if child:
+                    child["style"]["flexShrink"] = "0"
         out["children"] = [child for child in converted if child]
         return out
 
 
 def convert_screen(converter: Converter, frame: dict[str, Any]) -> dict[str, Any]:
     converter.screen_name = str(frame.get("name") or "")
+    converter.root_box = _box(frame)
     root = converter.convert(frame) or {"id": str(frame.get("id")), "type": "box", "style": {}, "children": []}
+    converter.root_box = None
+    overlay = _overlay_settings(frame)
+    if overlay:
+        root["overlay"] = overlay
     return root
+
+
+OVERLAY_POSITIONS = {"CENTER", "TOP_LEFT", "TOP_CENTER", "TOP_RIGHT", "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT", "MANUAL"}
+
+
+def _overlay_settings(frame: dict[str, Any]) -> dict[str, Any] | None:
+    """How a frame opens as an overlay in the Figma prototype: its position, the dimmed background,
+    and whether a click outside closes it."""
+    position = frame.get("overlayPositionType")
+    if position not in OVERLAY_POSITIONS:
+        return None
+    background = frame.get("overlayBackground") or {}
+    dim = css_color(background.get("color"), 1.0) if background.get("type") == "SOLID_COLOR" and background.get("color") else None
+    return {
+        "position": "CENTER" if position == "MANUAL" else position,
+        "background": dim,
+        "close_outside": frame.get("overlayBackgroundInteraction") == "CLOSE_ON_CLICK_OUTSIDE",
+    }
 
 
 # --- What the model needs: a compact outline of a screen, and its repeated groups ---

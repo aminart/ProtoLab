@@ -1,31 +1,122 @@
 # ProtoLab
 
-ProtoLab transforme les livrables d’un projet en **prototype dynamique** pour les premiers tests utilisateurs, avant le développement :
+ProtoLab transforme des écrans Figma en **prototype dynamique** pour les premiers tests utilisateurs, avant le développement, dans l’esprit de Figma Make mais avec le **modèle IA de l’entreprise** :
 
-- le **document de contexte** de SpecGen (Markdown) : son diagramme Mermaid donne l’arborescence et la navigation, son texte les objets métier ;
-- les **spécifications** de SpecGen (Markdown) : les règles des champs et l’effet des boutons ;
-- la **maquette Figma** (JSON de l’API REST) : l’apparence des écrans, la navigation de Figma ;
-- la **bibliothèque du projet** et le **design system global** (composants, variables ou tokens).
+1. on dépose le **JSON Figma** d’un écran, de plusieurs ou d’une page : les écrans s’affichent **tels quels**, sans IA ;
+2. on **clique un élément** de l’aperçu et on **décrit ce qu’il fait** dans le chat : « ce bouton mène à Confirmation », « le montant est obligatoire, max 500 € », « remplis la liste avec les données » ;
+3. on **teste**, on **fige** une version pour la session, on **exporte** un fichier HTML autonome.
 
-Le prototype est un modèle JSON lu par un lecteur unique : les champs se remplissent, les erreurs s’affichent, ce que le participant crée se retrouve sur les écrans suivants. On le **fige** avant une session pour que tous les participants voient la même version, et on l’**exporte** en un fichier HTML autonome.
+Les **états des composants** (erreur, survol, focus, désactivé, coché) viennent des variantes de la bibliothèque du projet et du design system. Les **données fictives** viennent d’un tableau (CSV, JSON) ou sont générées par le chat. Le document de contexte et les specs de SpecGen restent des sources facultatives qui aident le modèle.
 
 ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, DocAnalyser).
 
+## L’éditeur
+
+| Zone | Contenu |
+|---|---|
+| Gauche | **Vue d’ensemble**, les écrans (ajouter des exports Figma, masquer un écran), l’arborescence Mapline, les données, les sources facultatives (contexte, specs, bibliothèque du projet) |
+| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Tester** : le prototype fonctionne comme pour un participant |
+| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
+
+**Propriétés** (onglet de droite, ouvert dès qu’on sélectionne un élément) : régler sans écrire au chat. On y trouve :
+
+- où mène l’élément, et son changement d’état au clic ;
+- les règles d’un champ (obligatoire, format, minimum, maximum, message, où l’enregistrer) ;
+- ce qu’affiche un texte (champ de l’élément choisi, nombre, total) ;
+- une liste : ses données, le champ de chaque texte, l’écran ouvert au clic, le tri, la recherche ;
+- quand l’élément est visible (profils, condition sur une donnée).
+
+Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’annule comme une demande.
+
+**Relier en glissant** : en mode Éditer, glissez l’élément sélectionné sur un écran de la liste de gauche.
+
+**Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
+
+**Démarrage** (en haut à gauche) : les étapes d’un prototype prêt à tester, cochées au fur et à mesure, avec un bouton pour l’étape suivante. On peut le masquer.
+
+**Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
+
+- **Prêt pour un test ?** liste ce qui risque de gêner un participant, chaque point avec « Corriger » :
+  - les écrans qu’aucun parcours n’atteint ;
+  - les boutons sans effet ;
+  - les écrans sans sortie ;
+  - les formulaires sans règles ;
+  - les listes figées ;
+  - les écrans sans maquette ;
+  - les images manquantes.
+- **Tout rendre interactif** fait passer le modèle sur chaque écran, ou seulement sur ceux qui n’ont encore rien. Chaque écran garde sa demande dans son historique, annulable.
+
 ## Ce qui passe par le modèle IA
 
-Seulement des demandes courtes, qui renvoient du JSON vérifié :
+Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reçoit le plan de l’écran (calques, textes, composants), jamais une image : un modèle sans vision convient.
 
 | Étape | Sans IA | Avec le modèle |
 |---|---|---|
-| Structure, modules, navigation | Diagramme Mermaid du contexte | — |
 | Écrans | Frames Figma converties (auto-layout → flexbox) | — |
-| Rattachement écrans ↔ frames ↔ specs | Par le nom, corrigeable à la main | — |
-| Objets métier, données de départ | — | Texte du contexte (une requête) |
-| Règles des champs, boutons, listes, textes liés | Navigation Figma et du flow seulement | Un écran à la fois : son plan, sa spec, le flow autour |
+| États des composants | Variantes de la bibliothèque | — |
+| Données fictives | Tableau CSV ou JSON | « génère 15 demandes réalistes » |
+| Liens, règles des champs, listes, textes liés | Liens Figma s’il y en a | Le chat, élément par élément ou pour tout l’écran |
+| Structure du parcours (facultatif) | Diagramme Mermaid du contexte | — |
 
-Le modèle n’écrit jamais de code : toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée. Sans connexion au modèle, le prototype garde la navigation.
+Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat.
+
+## Modèle qui lit les images (facultatif)
+
+Avec un modèle multimodal (vision), cochez **Le modèle lit les images** dans Paramètres → Options avancées (ou `CUSTOM_VISION=1` dans le `.env`). « Tester la connexion » vérifie alors qu’il lit bien une image. Ensuite :
+
+- chaque demande du chat part avec une capture de l’écran tel qu’il s’affiche, l’élément sélectionné entouré : le modèle comprend « le bouton vert en bas » ou « la troisième carte » ;
+- dans la vue d’ensemble, **Proposer des rapprochements** montre au modèle les maquettes hors structure (12 au plus) et lui demande à quel écran prévu chacune correspond. Les propositions sont à accepter une par une. Sans vision, le bouton marche aussi, sur les textes des maquettes.
+
+Les captures sont faites dans le navigateur et envoyées seulement au service du modèle configuré. Sans l’option, rien ne change : le modèle ne reçoit que du texte.
 
 ## Préparer les sources
+
+### États des composants
+
+Pour qu’un champ en erreur ressemble à votre variante « Error », exportez la bibliothèque (pages des composants) avec le script et importez-la (bibliothèque du projet, ou design system global). ProtoLab remplace alors l’instance par la variante voulue en gardant ses textes, d’après le nom des calques, comme Figma :
+
+| Situation | Variante cherchée (propriété « State », « Etat »…) |
+|---|---|
+| Survol | Hover, Survol |
+| Champ actif | Focus, Focused |
+| Champ invalide | Error, Erreur, Invalid |
+| Bouton indisponible | Disabled, Désactivé |
+| Case cochée | Checked=True, On, Oui |
+
+Un texte de la variante nommé « Helper text », « Message », « Erreur »… affiche le message d’erreur. Sans variante, ProtoLab affiche un état générique aux couleurs des tokens.
+
+### Comportements réalistes
+
+À demander au chat, l’élément sélectionné :
+
+- **listes** : « le champ Rechercher filtre la liste », « la puce En attente filtre les demandes en attente » (un clic active ou désactive le filtre), « trie par montant décroissant » ;
+- **compteurs et totaux** : « ce texte affiche le nombre de demandes validées », « le total des montants » ;
+- **affichage conditionnel** : « le badge Urgent n’apparaît que si la priorité est Haute », « ce bouton n’est visible que pour le manager ». En mode Éditer, un élément masqué reste visible en transparence ;
+- **profils de test** (colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Tester, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
+- **scénarios** (mode Tester, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
+  - « Comme prévu » ;
+  - « Listes vides » (`empty`) ;
+  - « Chargement lent » (`loading`) : chaque écran affiche d’abord un squelette ;
+  - « Service en panne » (`error`) : les listes affichent une erreur et les envois échouent avec un message.
+
+Un texte relié par Figma ou par le chat (« Mot de passe oublié ? », « Annuler ») est cliquable comme un bouton.
+
+### Données fictives
+
+Un fichier par objet : `demandes.csv` (séparateur `;` ou `,`, une ligne par élément) ou `demandes.json` (liste d’objets) ; un JSON `{"demandes": [...], "clients": [...]}` en donne plusieurs. Le type des colonnes (nombre, date, oui/non, e-mail, texte) est deviné.
+
+### Arborescence Mapline
+
+Déposez le fichier `.mapline` du projet. Seules ses arborescences (sitemaps) et ses flows sont lus ; s’il a plusieurs arborescences, on choisit laquelle. Elle remplace le diagramme du document de contexte pour la structure :
+
+- chaque boîte est un écran prévu, rapproché d’une frame Figma par son nom ; sans frame, il devient un écran simple (son nom, son contenu attendu, ses liens) et la vue d’ensemble le signale ;
+- un écran mène à ses enfants, et un « autre chemin » (le trait pointillé de Mapline) à l’écran visé ; un élément de la maquette (bouton, composant) dont le texte est le nom de l’écran visé y mène d’office ;
+- les écrans globaux sont accessibles depuis tous les écrans ;
+- les modales et messages d’un écran sont attendus comme frames : présents dans la maquette, ils deviennent des écrans ; sinon, ils sont listés comme manquants ;
+- le contenu attendu d’un écran (sa note) est donné au modèle avec chaque demande du chat ;
+- le statut (existant, à faire, à refaire) s’affiche sur la carte de l’écran.
+
+Les flows sont facultatifs : cochez ceux à utiliser. Leurs flèches entre cartes liées à des écrans ajoutent le parcours ; un choix (« Montant > 500 € ? ») devient une condition, une activité sans écran une étape du système.
 
 ### Document de contexte (SpecGen)
 
@@ -50,7 +141,7 @@ Un bouton de la maquette sans lien Figma dont le texte est le libellé d’une f
 
 ### Maquette Figma
 
-Exporter avec le script habituel (proxy de l’entreprise) :
+Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois ou une page entière ; un export réimporté sous le même nom remplace l’ancien :
 
 - `GET /v1/files/:key` ou `GET /v1/files/:key/nodes?ids=<page>` ; un node seul est accepté aussi ;
 - ajouter `geometry=paths` pour récupérer le tracé des icônes ;
@@ -59,13 +150,59 @@ Exporter avec le script habituel (proxy de l’entreprise) :
 
 Les zones sans auto-layout sont affichées à taille fixe et signalées à l’import. Les images sont remplacées par un emplacement gris (le JSON ne contient que leurs références).
 
+### Exporter depuis Figma (script fourni)
+
+`scripts/export_figma.py` produit un seul fichier à déposer dans ProtoLab : les écrans (avec les icônes), les images des calques et le rendu de chaque écran pour la comparaison. Il marche avec Python 3.9 ou plus, sans rien à installer, et passe par le proxy de l’entreprise.
+
+1. **Jeton Figma** : Figma → Paramètres → Security → *Personal access tokens*, avec la lecture des fichiers. Ensuite, `setx FIGMA_TOKEN "figd_…"` sur Windows (rouvrir l’invite de commandes), ou `export FIGMA_TOKEN="figd_…"` sur Mac. Sinon, le script le demande à chaque fois.
+2. **Proxy et certificat**, une fois pour toutes : copier `export_figma.json` à côté du script :
+   ```json
+   {"proxy": "http://proxy.entreprise.fr:8080", "ca": "C:\\Users\\moi\\certificat-entreprise.crt", "dossier": "C:\\Users\\moi\\Exports Figma"}
+   ```
+   - Sans `proxy`, le script prend `HTTPS_PROXY` ou le proxy du système. Un fichier PAC (configuration automatique) n’est pas lu : donnez l’adresse du proxy.
+   - Sans `ca`, il utilise les certificats du système. Ajoutez `ca` si l’erreur « Certificat refusé » apparaît : c’est le même `.crt` que dans les paramètres de ProtoLab.
+   - Un proxy qui exige l’authentification Windows (NTLM) passe par un relais local comme *px*, avec `"proxy": "http://127.0.0.1:3128"`.
+3. **Vérifier** : `python export_figma.py --test` affiche « Connexion à Figma réussie ».
+4. **Exporter** : double-clic sur « Exporter depuis Figma.bat » (Windows) ou « Exporter depuis Figma.command » (Mac), puis coller le lien. Ou en ligne de commande :
+   ```bash
+   python export_figma.py "https://www.figma.com/design/AbC123/Portail?node-id=12-345"   # un écran ou une section
+   python export_figma.py "https://www.figma.com/design/AbC123/Portail" --page "Prototype" # une page entière
+   python export_figma.py "https://www.figma.com/design/AbC123/Portail" --pages            # lister les pages
+   python export_figma.py "https://www.figma.com/design/XyZ789/Bibliotheque" --bibliotheque --variables
+   ```
+   Options : `--sans-images`, `--sans-rendus`, `--echelle 2` (rendus plus nets), `--sortie fichier.json`, `--delai 300`.
+
+### Images et rendus Figma
+
+L’API Figma ne met pas les images dans le JSON des écrans. Deux façons de les donner à ProtoLab :
+
+- **des fichiers**, à déposer dans « Images » (un par un, un dossier ou un .zip) :
+  - une image de calque, nommée d’après sa référence Figma (`imageRef`) : `3f2a…9c.png`. Votre script les obtient avec `GET /v1/files/:key/images` (une adresse par référence), puis les télécharge ;
+  - le rendu d’une frame, nommé d’après son id (`1-2.png` ou `1_2.png` pour la frame `1:2`) ou son nom (`Connexion.png`). Votre script l’obtient avec `GET /v1/images/:key?ids=1:2,1:3&format=png&scale=2`. Il sert à **comparer** le prototype à la maquette ;
+- **dans le JSON de l’export**, ajoutés par le script : `"images": {"<imageRef>": "data:image/png;base64,…"}` et `"renders": {"1:2": "data:image/png;base64,…"}`.
+
+Les images vont dans l’export HTML ; les rendus restent dans ProtoLab.
+
+### Fidélité au prototype Figma
+
+Repris de la maquette, sans rien à refaire :
+
+- **défilement** : une frame qui défile dans Figma défile dans son cadre ; les calques fixes (en-tête, barre d’onglets) restent en place, les calques « sticky » collent en haut ; un carrousel horizontal défile ;
+- **superpositions** : un lien « Open overlay » ouvre l’écran par-dessus, à la position et avec le fond réglés dans Figma ; un clic à côté le ferme si Figma le prévoit. Les modales et messages Mapline s’ouvrent aussi par-dessus ;
+- **transitions** : fondu, glissement depuis un côté (Move in, Push, Slide in) ; Smart animate devient un fondu ;
+- **composants interactifs** : « au clic / au survol, changer pour » une autre variante (accordéon, interrupteur, onglet) marche dans le prototype. Ces interactions sont lues dans la maquette et dans la bibliothèque (réimportez la bibliothèque pour les obtenir). Le chat peut aussi en créer : « ce bloc s’ouvre et se ferme au clic » ;
+- **textes à plusieurs styles** : un mot en gras, un lien souligné ;
+- **comparer** (bouton calques dans la barre de l’éditeur, avec un rendu Figma) : superposition avec transparence, mode différence, ou mesure de l’écart (part des pixels qui diffèrent, affichés en rouge). Avec un modèle qui lit les images, « Décrire les écarts » les liste par importance.
+
 ### Bibliothèques
 
-Un seul champ d’import, le type est reconnu au contenu :
+Un seul champ d’import, autant de fichiers qu’il faut (un par un, en .zip ou un dossier entier) ; le type de chaque fichier est reconnu au contenu :
 
 - JSON d’un fichier de bibliothèque Figma (composants, variantes, styles de couleur) ;
 - variables d’un fichier (`GET /v1/files/:key/variables/local`, offres Enterprise) ;
-- export de design tokens (format W3C ou Tokens Studio).
+- fichiers de design tokens (format W3C ou Tokens Studio), par exemple les foundations et un fichier par composant.
+
+Les alias (`"{color.brand.primary}"`) sont résolus d’un fichier à l’autre, et de la bibliothèque projet vers le design system global ; ceux qui ne mènent à aucun token sont signalés. Un fichier réimporté sous le même nom remplace l’ancien ; un composant ou un token présent dans plusieurs fichiers vient du plus récent.
 
 Le **design system global** s’importe une fois (onglet « Design system ») et sert à tous les projets ; chaque projet ajoute sa bibliothèque. Les composants sont retrouvés par leur clé Figma ; les tokens donnent les couleurs des écrans sans maquette et des messages d’erreur.
 
@@ -82,17 +219,19 @@ python backend/launcher.py                          # http://127.0.0.1:8030
 
 Sous Windows : `install_windows.bat`, puis `start_app.bat`. L’exe se fabrique avec `build_exe.bat` (ou par la release GitHub).
 
+Sur Mac : `./install_mac.sh`, puis `./start_app_mac.sh` ou double-clic sur `Lancer ProtoLab.command`. Pas à pas : [README_MAC.md](README_MAC.md).
+
 Développement de l’interface : `python backend/launcher.py --no-browser` et `npm run dev` dans `frontend` (5173, relaie `/api` et `/health` vers 8030).
 
 `npm run build` produit aussi le **lecteur autonome** (`frontend/dist-player/protolab-player.js`) inséré dans les exports HTML.
 
 ### Connexion au modèle
 
-Écran Paramètres (comme SpecGen) : URL du service compatible OpenAI, clé API (chiffrée avec le compte Windows), certificat de l’entreprise, modèle (`mistral` par défaut). Un fichier `.env` à côté de l’exe est prioritaire (`CUSTOM_API_BASE`, `CUSTOM_API_KEY`, `CUSTOM_CA_BUNDLE`, `CUSTOM_MODEL`, `CUSTOM_TIMEOUT_SECONDS`, `CUSTOM_MAX_OUTPUT_TOKENS`).
+Écran Paramètres (comme SpecGen) : URL du service compatible OpenAI, clé API (chiffrée avec le compte Windows, ou rangée dans le trousseau sur Mac), certificat de l’entreprise, modèle (`mistral` par défaut). Un fichier `.env` à côté de l’exe est prioritaire (`CUSTOM_API_BASE`, `CUSTOM_API_KEY`, `CUSTOM_CA_BUNDLE`, `CUSTOM_MODEL`, `CUSTOM_TIMEOUT_SECONDS`, `CUSTOM_MAX_OUTPUT_TOKENS`, `CUSTOM_VISION`).
 
 ### Données
 
-Tout reste sur le poste, dans `%APPDATA%\ProtoLab` (Windows) : `projects/<id>/` (sources, réglages, versions figées) et `libraries/global.json`. `PROTOLAB_CONFIG_DIR` change ce dossier.
+Tout reste sur le poste, dans `%APPDATA%\ProtoLab` (Windows) ou `~/.config/protolab` (Mac) : `projects/<id>/` (sources, réglages, versions figées) et `libraries/global.json`. `PROTOLAB_CONFIG_DIR` change ce dossier.
 
 ## Contrat du portail
 
@@ -112,11 +251,18 @@ Les maquettes de test (`tests/fixtures/*.json`) sont produites par `python tests
 
 ## Versions
 
-Le numéro vit uniquement dans `VERSION`. Publier : `python scripts/bump_version.py patch|minor|major`, fusionner, puis créer la release `vX.Y.Z` sur GitHub : le workflow joint `ProtoLab-X.Y.Z.exe`. Les builds Windows ne tournent que pour les releases (ou à la main).
+Le numéro vit uniquement dans `VERSION`. Pour publier :
 
-## Limites de cette première version
+1. lancer `python scripts/bump_version.py patch|minor|major` ;
+2. relire le CHANGELOG ;
+3. fusionner la PR de version sur `main`.
+
+La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, et y joint `ProtoLab-X.Y.Z.exe` (`.github/workflows/release.yml`). Les builds Windows ne tournent que pour les releases (ou à la main).
+
+## Limites
 
 - Pas d’édition visuelle : on corrige la mise en page dans Figma et on réimporte.
-- Les variantes des composants (état « erreur » d’un champ, case cochée) ne sont pas encore utilisées : le lecteur affiche ses propres états, aux couleurs des tokens.
-- Les styles de texte mixtes dans un même calque prennent le style principal.
-- Les images ne sont pas récupérées.
+- Les interactions de variantes câblées dans la bibliothèque Figma (« au survol, passer à… ») ne sont pas encore lues : les états sont choisis d’après le nom des variantes.
+- Pas encore d’onglets ni de modales superposées : un écran par frame (une modale Mapline maquettée s’affiche comme un écran).
+- Les images ne sont pas récupérées par ProtoLab : votre script les ajoute (voir « Images et rendus Figma »).
+- Smart animate est approché par un fondu ; les polices de l’entreprise doivent être installées sur le poste.

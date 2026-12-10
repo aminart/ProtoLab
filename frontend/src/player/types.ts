@@ -11,11 +11,36 @@ export interface PNode {
   text?: string;
   viewBox?: string;
   paths?: { d: string; fill: string | null; rule: string }[];
-  image?: boolean;
-  component?: { key: string; name: string; set: string; props: Record<string, string> };
+  /** Image fill: its Figma reference and how it fills the box (older models: true). */
+  image?: boolean | { ref: string; scale: "cover" | "contain" | "tile" };
+  /** Runs of a text with several styles (a bold word, a link). */
+  spans?: { text: string; style?: Style }[];
+  /** Interactive component: on click / on hover, change to the variant with these props. */
+  change?: { click?: Record<string, string>; hover?: Record<string, string> };
+  /** Stays in place while the screen scrolls: its box in the screen. */
+  fixed?: { left: string; top: string; width: string; height: string };
+  /** Root of a screen that scrolls inside its frame. */
+  scroll?: "vertical" | "horizontal" | "both";
+  /** Root of a screen that opens over the current one. */
+  overlay?: OverlaySettings;
+  component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
-  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean };
+  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; transition?: Transition };
+}
+
+export interface Transition {
+  type: string;
+  direction: string;
+  duration: number;
+}
+
+export interface OverlaySettings {
+  position: "CENTER" | "TOP_LEFT" | "TOP_CENTER" | "TOP_RIGHT" | "BOTTOM_LEFT" | "BOTTOM_CENTER" | "BOTTOM_RIGHT";
+  background: string | null;
+  close_outside: boolean;
+  /** Messages (success, information): close by themselves after this many milliseconds. */
+  auto_close?: number;
 }
 
 export interface FieldRule {
@@ -38,11 +63,15 @@ export interface Branch {
 }
 
 export interface Action {
-  type: "navigate" | "submit" | "delete" | "back" | "set";
+  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select";
+  /** toggle / select: the variant properties the component takes. */
+  props?: Record<string, string>;
   target: string | null;
   entity: string | null;
   set?: Record<string, unknown>;
   branches?: Branch[];
+  /** The element stays disabled (variant Disabled) while the fields of the screen are not valid. */
+  disabled_until_valid?: boolean;
 }
 
 export interface ListBinding {
@@ -51,19 +80,55 @@ export interface ListBinding {
   items: string[];
   fields: Record<string, string>;
   target: string | null;
+  /** Input whose text filters the list. */
+  search?: string;
+  /** Elements that turn a filter on and off at each click. */
+  filters?: { node: string; field: string; op: Branch["op"]; value: unknown }[];
+  sort?: { field: string; order: "asc" | "desc" };
+}
+
+/** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */
+export interface Condition {
+  entity?: string;
+  field?: string;
+  op?: Branch["op"];
+  value?: unknown;
+  profiles?: string[];
+}
+
+export interface TextBinding {
+  entity: string;
+  field: string;
+  /** Number of items, or total of a numeric field. */
+  aggregate?: "count" | "sum";
+  where?: { field: string; op: Branch["op"]; value: unknown };
+}
+
+/** What the test shows: as designed, empty lists, a loading state, or a service that fails. */
+export type Scenario = "normal" | "empty" | "loading" | "error";
+
+export interface Profile {
+  id: string;
+  name: string;
+  start: string | null;
 }
 
 export interface Behaviors {
   fields?: Record<string, FieldRule>;
   actions?: Record<string, Action>;
   lists?: Record<string, ListBinding>;
-  bindings?: Record<string, { entity: string; field: string }>;
+  bindings?: Record<string, TextBinding>;
+  visibility?: Record<string, Condition>;
 }
+
+/** Where a planned link comes from: the Mermaid or Mapline flow, the Mapline tree, a global screen. */
+export type LinkSource = "flow" | "sitemap" | "global";
 
 export interface Link {
   target: string;
   label: string;
   conditions: { decision: string; answer: string }[];
+  source?: LinkSource;
 }
 
 export interface Screen {
@@ -76,6 +141,16 @@ export interface Screen {
   root: PNode | null;
   links: Link[];
   behaviors: Behaviors;
+  /** Expected content, from the Mapline sitemap. */
+  note?: string;
+  /** Mapline status: the screen exists, is to be made, or to be redone. */
+  status?: "existing" | "new" | "redo" | null;
+  /** Opens over the current screen (modal, message, menu). */
+  overlay?: OverlaySettings | null;
+  /** Containers whose children repeat (lists, cards): the first child is the template. */
+  groups?: { container: string; template: string; texts: string[] }[];
+  /** Render of the frame by Figma, for the comparison. */
+  reference?: string | null;
 }
 
 export interface Entity {
@@ -95,6 +170,12 @@ export interface Theme {
   font: string;
 }
 
+export interface Variant {
+  name: string;
+  props: Record<string, string>;
+  tree: PNode;
+}
+
 export interface Model {
   model_version: number;
   project: string;
@@ -105,5 +186,11 @@ export interface Model {
   entities: Entity[];
   seed: Record<string, DataRecord[]>;
   theme: Theme;
+  /** Test profiles (requester, manager…). */
+  profiles?: Profile[];
+  /** Images of the mockup, by Figma image reference. */
+  images?: Record<string, string>;
+  /** Variants of the component sets used by the screens, by component-set key. */
+  variants?: Record<string, Variant[]>;
   version?: { id: string; label: string; created_at: string; screens: number };
 }

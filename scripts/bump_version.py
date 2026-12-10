@@ -1,4 +1,4 @@
-"""Prépare une nouvelle version de SpecGen.
+"""Prépare une nouvelle version de ProtoLab.
 
     python scripts/bump_version.py 1.1.0        # numéro explicite
     python scripts/bump_version.py patch|minor|major
@@ -72,9 +72,8 @@ def main(argv: list[str]) -> None:
     update_changelog(version, dt.date.today())
     VERSION_FILE.write_text(version + "\n", encoding="utf-8")
     update_package_files(version)
-    print(f"SpecGen {current} → {version}")
-    print("Ensuite : relire CHANGELOG.md, committer, fusionner sur main, puis créer la release "
-          f"v{version} sur GitHub (l'exe y est joint automatiquement).")
+    print(f"ProtoLab {current} → {version}")
+    print("Ensuite : relire CHANGELOG.md, committer, puis fusionner la PR sur main : la release et l'exe sont créés automatiquement.")
 
 
 if __name__ == "__main__":

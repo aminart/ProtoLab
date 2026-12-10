@@ -1,13 +1,20 @@
 name: Build Windows exe
 
-# Fabrique ProtoLab.exe sur une machine Windows de GitHub, seulement pour une release publiée
-# (tag vX.Y.Z, qui doit correspondre au fichier VERSION) ou à la main (onglet Actions) :
+# Fabrique ProtoLab.exe sur une machine Windows de GitHub, seulement pour une release (créée par
+# release.yml à la fusion d'une PR de version, ou publiée à la main ; le tag vX.Y.Z doit
+# correspondre au fichier VERSION) ou à la main (onglet Actions) :
 # économise les minutes GitHub Actions. L'exe est joint à la release : ProtoLab-X.Y.Z.exe.
 
 on:
   workflow_dispatch:
   release:
     types: [published]
+  # Appelé par release.yml après la création automatique de la release.
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
 
 permissions:
   contents: write
@@ -27,8 +34,9 @@ jobs:
           version="$(tr -d '[:space:]' < VERSION)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "ProtoLab $version"
-          if [ "${{ github.event_name }}" = "release" ]; then
-            tag="${{ github.event.release.tag_name }}"
+          tag="${{ inputs.tag || github.event.release.tag_name }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ]; then
             if [ "$tag" != "v$version" ]; then
               echo "::error::Le tag $tag ne correspond pas au fichier VERSION ($version). Lancer scripts/bump_version.py avant la release."
               exit 1
@@ -68,7 +76,7 @@ jobs:
           curl -sf http://127.0.0.1:8597/health
           pid=$(curl -sf -H "Content-Type: application/json" -d '{"name":"CI"}' http://127.0.0.1:8597/api/projects | python -c "import json,sys;print(json.load(sys.stdin)['id'])")
           curl -sf -F "file=@tests/fixtures/contexte.md" "http://127.0.0.1:8597/api/projects/$pid/context" >/dev/null
-          curl -sf -F "file=@tests/fixtures/figma_mockup.json" "http://127.0.0.1:8597/api/projects/$pid/figma" >/dev/null
+          curl -sf -F "files=@tests/fixtures/figma_mockup.json" "http://127.0.0.1:8597/api/projects/$pid/figma" >/dev/null
           curl -sf "http://127.0.0.1:8597/api/projects/$pid/export" -o export.html
           grep -q "__PROTOLAB_MODEL__" export.html || { echo "::error::Export HTML sans modèle"; exit 1; }
           grep -q "pl-root" export.html || { echo "::error::Export HTML sans lecteur"; exit 1; }
@@ -81,10 +89,10 @@ jobs:
           if-no-files-found: error
 
       - name: Joindre l'exe à la release
-        if: github.event_name == 'release'
+        if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           name="ProtoLab-${{ steps.version.outputs.version }}.exe"
           cp dist/ProtoLab.exe "dist/$name"
-          gh release upload "${{ github.event.release.tag_name }}" "dist/$name" --clobber
+          gh release upload "${{ steps.version.outputs.tag }}" "dist/$name" --clobber --repo "${{ github.repository }}"

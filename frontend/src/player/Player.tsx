@@ -8,8 +8,9 @@
  * l'export HTML autonome.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { branchTarget, cloneSeed, coerce, formatValue, validate } from "./engine";
-import type { Action, DataRecord, Model, PNode, Screen } from "./types";
+import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
+import type { Action, Condition, DataRecord, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition } from "./types";
+import { adaptVariant, findVariant, sameProps, type InteractionState } from "./variants";
 
 export interface PlayerHandle {
   goTo: (screenId: string) => void;
@@ -23,30 +24,70 @@ interface PlayerState {
   current: Record<string, string>;
   forms: Record<string, Record<string, string | boolean>>;
   errors: Record<string, Record<string, string>>;
+  /** Screen open over the current one (modal, message, menu). */
+  overlay: string | null;
+  /** Variant chosen by a click on an interactive component, by "screen:node". */
+  variants: Record<string, Record<string, string>>;
+  /** How the last screen came in. */
+  transition: Transition | null;
 }
 
 interface RenderContext {
   key: string;
   record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean };
   input?: PNode;
+  /** The field is drawn with its own variant (Error, Focus): no generic error style. */
+  inputVariant?: boolean;
   inControl?: boolean;
+  /** Inside a layer that stays in place while the screen scrolls. */
+  inFixed?: boolean;
+  /** Edit mode: the element a click selects (nearest component, field, button, link). */
+  selectTarget?: PNode;
 }
 
-function initialState(model: Model, screen?: string | null): PlayerState {
+const SELECTED = "#4B5BEF";
+
+function initialState(model: Model, screen?: string | null, profile?: string | null): PlayerState {
+  const profileStart = model.profiles?.find((item) => item.id === profile)?.start;
   return {
-    screen: screen && model.screens.some((s) => s.id === screen) ? screen : model.start ?? model.screens[0]?.id ?? "",
+    screen: screen && model.screens.some((s) => s.id === screen) ? screen : profileStart ?? model.start ?? model.screens[0]?.id ?? "",
     history: [],
     data: cloneSeed(model.seed),
     current: {},
     forms: {},
     errors: {},
+    overlay: null,
+    variants: {},
+    transition: null,
   };
 }
+
+const IMAGE_PLACEHOLDER = "linear-gradient(#D0D5DD, #D0D5DD)";
+
+/** Figma transitions, approximated: dissolve, and the screen coming in from a side. */
+function animation(transition: Transition | null | undefined): CSSProperties | undefined {
+  if (!transition || transition.type === "INSTANT") return undefined;
+  const duration = Math.max(80, Math.min(transition.duration || 300, 1500));
+  const moving = /MOVE|PUSH|SLIDE/.test(transition.type) && !/OUT/.test(transition.type);
+  const name = moving ? { LEFT: "pl-in-left", RIGHT: "pl-in-right", TOP: "pl-in-up", BOTTOM: "pl-in-down" }[transition.direction] ?? "pl-fade" : "pl-fade";
+  return { animation: `${name} ${duration}ms cubic-bezier(.2,.7,.3,1) both` };
+}
+
+const OVERLAY_ALIGN: Record<OverlaySettings["position"], CSSProperties> = {
+  CENTER: { alignItems: "center", justifyContent: "center", padding: 16 },
+  TOP_LEFT: { alignItems: "flex-start", justifyContent: "flex-start" },
+  TOP_CENTER: { alignItems: "flex-start", justifyContent: "center", paddingTop: 12 },
+  TOP_RIGHT: { alignItems: "flex-start", justifyContent: "flex-end" },
+  BOTTOM_LEFT: { alignItems: "flex-end", justifyContent: "flex-start" },
+  BOTTOM_CENTER: { alignItems: "flex-end", justifyContent: "center" },
+  BOTTOM_RIGHT: { alignItems: "flex-end", justifyContent: "flex-end" },
+};
 
 function playerCss(primary: string): string {
   return `
 .pl-root{--pl-primary:${primary}}
-.pl-root *{box-sizing:border-box}
+.pl-root *{box-sizing:border-box;scrollbar-width:none}
+.pl-root *::-webkit-scrollbar{display:none}
 .pl-input{border:0;background:transparent;outline:none;padding:0;margin:0;font:inherit;letter-spacing:inherit;resize:none}
 .pl-input::placeholder{color:var(--pl-ph,#98A2B3);opacity:1}
 .pl-field:focus-within{box-shadow:0 0 0 2px var(--pl-primary) !important}
@@ -54,6 +95,18 @@ function playerCss(primary: string): string {
 .pl-click:hover{filter:brightness(0.96)}
 .pl-click:focus-visible{outline:2px solid var(--pl-primary);outline-offset:2px}
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
+.pl-edit,.pl-edit *{cursor:default}
+.pl-edit .pl-input{pointer-events:none}
+.pl-loading .pl-text{color:transparent !important;background:#EAECF0;border-radius:6px;animation:pl-pulse 1s ease-in-out infinite}
+.pl-loading .pl-text *{color:transparent !important;text-decoration:none !important}
+.pl-loading .pl-img{background:#EAECF0 !important;animation:pl-pulse 1s ease-in-out infinite}
+@keyframes pl-pulse{50%{opacity:.55}}
+@keyframes pl-fade{from{opacity:0}to{opacity:1}}
+@keyframes pl-in-left{from{transform:translateX(100%)}to{transform:none}}
+@keyframes pl-in-right{from{transform:translateX(-100%)}to{transform:none}}
+@keyframes pl-in-up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes pl-in-down{from{transform:translateY(-100%)}to{transform:none}}
+@media (prefers-reduced-motion: reduce){.pl-anim{animation:none !important}}
 `;
 }
 
@@ -62,8 +115,22 @@ export const Player = forwardRef<PlayerHandle, {
   initialScreen?: string | null;
   showHotspots?: boolean;
   onScreenChange?: (screenId: string) => void;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange }, ref) {
-  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen));
+  /** « edit » : un clic sélectionne l'élément au lieu de l'activer. */
+  mode?: "test" | "edit";
+  selected?: string | null;
+  onSelect?: (node: PNode | null) => void;
+  /** Test scenario: as designed, empty lists, loading, or a failing service. */
+  scenario?: Scenario;
+  /** Test profile: its start screen, and the elements shown to it only. */
+  profile?: string | null;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null }, ref) {
+  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
+  const [loading, setLoading] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [editHover, setEditHover] = useState<string | null>(null);
+  const editing = mode === "edit";
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -79,13 +146,20 @@ export const Player = forwardRef<PlayerHandle, {
     onScreenChange?.(state.screen);
   }, [state.screen, onScreenChange]);
 
-  const go = useCallback((target: string | null | undefined) => {
-    if (!target || !screens.has(target)) return;
-    setState((current) => (current.screen === target ? current : { ...current, screen: target, history: [...current.history, current.screen] }));
+  const go = useCallback((target: string | null | undefined, options: { overlay?: boolean; transition?: Transition } = {}) => {
+    const next = target ? screens.get(target) : undefined;
+    if (!target || !next) return;
+    const asOverlay = Boolean(options.overlay || next.overlay);
+    setState((current) => {
+      if (asOverlay) return current.overlay === target ? current : { ...current, overlay: target, transition: options.transition ?? null };
+      if (current.screen === target) return current.overlay ? { ...current, overlay: null } : current;
+      return { ...current, screen: target, overlay: null, history: [...current.history, current.screen], transition: options.transition ?? null };
+    });
   }, [screens]);
 
   const back = useCallback(() => {
     setState((current) => {
+      if (current.overlay) return { ...current, overlay: null };
       if (!current.history.length) return current;
       const history = current.history.slice(0, -1);
       return { ...current, screen: current.history[current.history.length - 1], history };
@@ -93,11 +167,51 @@ export const Player = forwardRef<PlayerHandle, {
   }, []);
 
   useImperativeHandle(ref, () => ({
-    goTo: (screenId: string) => setState((current) => ({ ...current, screen: screenId, history: [...current.history, current.screen] })),
-    reset: () => setState(initialState(model)),
-  }), [model]);
+    goTo: (screenId: string) => setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] })),
+    reset: () => setState(initialState(model, null, profile)),
+  }), [model, profile]);
 
-  const screen = screens.get(state.screen);
+  // Loading scenario: every screen shows its skeleton for a moment.
+  useEffect(() => {
+    if (scenario !== "loading" || editing) return setLoading(false);
+    setLoading(true);
+    const timer = window.setTimeout(() => setLoading(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [scenario, editing, state.screen, state.overlay]);
+
+  useEffect(() => {
+    if (!alert) return;
+    const timer = window.setTimeout(() => setAlert(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [alert]);
+
+  const mainScreen = screens.get(state.screen);
+  const overlayScreen = state.overlay ? screens.get(state.overlay) : undefined;
+
+  useEffect(() => {
+    const delay = overlayScreen?.overlay?.auto_close;
+    if (!delay || editing) return;
+    const timer = window.setTimeout(() => setState((current) => (current.overlay === overlayScreen?.id ? { ...current, overlay: null } : current)), delay);
+    return () => window.clearTimeout(timer);
+  }, [overlayScreen, editing]);
+
+  /** Everything that draws and runs one screen: the current one, or the one open over it. */
+  const makeRenderer = (screen: Screen) => {
+  const fixedLayer: ReactNode[] = [];
+  const nodesById = new Map<string, { node: PNode; parent: PNode | null }>();
+  const indexNodes = (node: PNode | null | undefined, parent: PNode | null) => {
+    if (!node) return;
+    nodesById.set(node.id, { node, parent });
+    for (const child of node.children ?? []) indexNodes(child, node);
+  };
+  indexNodes(screen.root, null);
+  const variantKey = (nodeId: string) => `${screen.id}:${nodeId}`;
+  const filterNodes = new Set(Object.values(screen.behaviors.lists ?? {}).flatMap((list) => (list.filters ?? []).map((filter) => filter.node)));
+  const failing = scenario === "error" && !editing;
+  const emptyData = scenario === "empty" && !editing;
+  const propsOf = (nodeId: string): Record<string, string> => state.variants[variantKey(nodeId)] ?? nodesById.get(nodeId)?.node.component?.props ?? {};
+  const chooseVariants = (changes: Record<string, Record<string, string>>) =>
+    setState((current) => ({ ...current, variants: { ...current.variants, ...Object.fromEntries(Object.entries(changes).map(([id, props]) => [variantKey(id), props])) } }));
 
   // --- Actions -----------------------------------------------------------------------------
 
@@ -111,14 +225,32 @@ export const Player = forwardRef<PlayerHandle, {
     return errors;
   };
 
-  const runAction = (action: Action, record?: DataRecord) => {
-    if (!screen) return;
+  const runAction = (action: Action, record?: DataRecord, nodeId?: string) => {
     const snapshot = stateRef.current;
     const entity = action.entity;
+    if ((action.type === "toggle" || action.type === "select") && nodeId && action.props) {
+      const original = nodesById.get(nodeId)?.node.component?.props ?? {};
+      const current = propsOf(nodeId);
+      const wanted = { ...current, ...action.props };
+      if (action.type === "toggle") return chooseVariants({ [nodeId]: sameProps(current, wanted) ? original : wanted });
+      const changes: Record<string, Record<string, string>> = { [nodeId]: wanted };
+      const parent = nodesById.get(nodeId)?.parent;
+      const setKey = nodesById.get(nodeId)?.node.component?.setKey;
+      for (const sibling of parent?.children ?? []) {
+        if (sibling.id !== nodeId && sibling.component?.setKey === setKey && sameProps(propsOf(sibling.id), { ...propsOf(sibling.id), ...action.props })) {
+          changes[sibling.id] = { ...propsOf(sibling.id), ...Object.fromEntries(Object.keys(action.props).map((key) => [key, original[key] ?? propsOf(sibling.id)[key]])) };
+        }
+      }
+      return chooseVariants(changes);
+    }
     if (action.type === "navigate") return go(action.target);
     if (action.type === "back") return back();
     if (action.type === "submit") {
       const errors = validateScreen(screen);
+      if (failing && !Object.keys(errors).length) {
+        setAlert("Le service ne répond pas. Réessayez dans un instant.");
+        return;
+      }
       if (Object.keys(errors).length) {
         setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: errors } }));
         return;
@@ -168,12 +300,21 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const onClickNode = (node: PNode, ctx: RenderContext) => {
-    if (!screen) return;
     const action = screen.behaviors.actions?.[node.id];
     if (ctx.record) {
       setState((current) => ({ ...current, current: { ...current.current, [ctx.record!.entity]: ctx.record!.record.id } }));
     }
-    if (action) return runAction(action, ctx.record?.record);
+    if (action) return runAction(action, ctx.record?.record, node.id);
+    if (filterNodes.has(node.id)) {
+      setState((current) => {
+        const form = current.forms[screen.id] ?? {};
+        return { ...current, forms: { ...current.forms, [screen.id]: { ...form, [node.id]: !form[node.id] } } };
+      });
+      return;
+    }
+    if (node.change?.click && node.component && !node.nav) {
+      return chooseVariants({ [node.id]: { ...propsOf(node.id), ...node.change.click } });
+    }
     if (node.role === "checkbox") {
       setState((current) => {
         const form = current.forms[screen.id] ?? {};
@@ -189,11 +330,10 @@ export const Player = forwardRef<PlayerHandle, {
       window.open(nav.url, "_blank", "noopener");
       return;
     }
-    go(nav.screen);
+    go(nav.screen, { overlay: nav.overlay, transition: nav.transition });
   };
 
   const setValue = (nodeId: string, value: string) => {
-    if (!screen) return;
     setState((current) => {
       const form = current.forms[screen.id] ?? {};
       const errors = { ...(current.errors[screen.id] ?? {}) };
@@ -203,7 +343,6 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const checkOnBlur = (nodeId: string) => {
-    if (!screen) return;
     const rule = screen.behaviors.fields?.[nodeId];
     const value = String(stateRef.current.forms[screen.id]?.[nodeId] ?? "");
     if (!rule || !value.trim()) return;
@@ -212,10 +351,6 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   // --- Rendering ---------------------------------------------------------------------------------
-
-  if (!screen) {
-    return <div style={{ padding: 24, fontFamily: "system-ui, sans-serif", color: "#475467" }}>Aucun écran à afficher.</div>;
-  }
 
   const behaviors = screen.behaviors;
   const values = state.forms[screen.id] ?? {};
@@ -228,14 +363,94 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
-    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || (ctx.record?.isRoot && ctx.record.target));
+    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || filterNodes.has(node.id) || (node.change?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
+
+  const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
+    if (!condition) return true;
+    if (condition.profiles?.length && !(profile && condition.profiles.includes(profile))) return false;
+    if (condition.entity && condition.field && condition.op) {
+      const record = ctx.record?.entity === condition.entity ? ctx.record.record : currentRecord(condition.entity);
+      if (!compare(record?.[condition.field], condition.op, condition.value)) return false;
+    }
+    return true;
+  };
+
+  /** The records a list shows: searched, filtered, sorted — or none in the "empty" scenario. */
+  const listRecords = (list: ListBinding): DataRecord[] => {
+    if (emptyData) return [];
+    let records = state.data[list.entity] ?? [];
+    const query = list.search ? String(values[list.search] ?? "").trim() : "";
+    if (query) {
+      const wanted = query.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      records = records.filter((record) =>
+        Object.entries(record).some(([key, value]) => key !== "id" && String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(wanted)),
+      );
+    }
+    for (const filter of list.filters ?? []) {
+      if (values[filter.node]) records = records.filter((record) => compare(record[filter.field], filter.op, filter.value));
+    }
+    if (list.sort) {
+      const { field, order } = list.sort;
+      records = [...records].sort((a, b) => {
+        const x = a[field];
+        const y = b[field];
+        const result = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), "fr", { numeric: true });
+        return order === "desc" ? -result : result;
+      });
+    }
+    return records;
+  };
+
+  const aggregate = (binding: TextBinding): string => {
+    let records = emptyData ? [] : state.data[binding.entity] ?? [];
+    if (binding.where) records = records.filter((record) => compare(record[binding.where!.field], binding.where!.op, binding.where!.value));
+    if (binding.aggregate === "count") return records.length.toLocaleString("fr-FR");
+    const total = records.reduce((sum, record) => sum + (typeof record[binding.field] === "number" ? (record[binding.field] as number) : Number(record[binding.field]) || 0), 0);
+    return formatValue(total, entities.get(binding.entity), binding.field);
+  };
+
+  const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(String(values[nodeId] ?? ""), rule) !== null);
+
+  const editOutline = (id: string): CSSProperties =>
+    selected === id
+      ? { outline: `2px solid ${SELECTED}`, outlineOffset: 2 }
+      : editHover === id
+        ? { outline: `1px dashed ${SELECTED}`, outlineOffset: 2 }
+        : {};
+
+  const editHandlers = (target: PNode) => ({
+    // The selected element can be dragged onto a screen of the editor's list to lead there.
+    draggable: selected === target.id,
+    onDragStart: (event: { dataTransfer: DataTransfer; stopPropagation: () => void }) => {
+      event.stopPropagation();
+      event.dataTransfer.setData("application/x-protolab-node", target.id);
+      event.dataTransfer.effectAllowed = "link";
+    },
+    onClick: (event: { stopPropagation: () => void }) => {
+      event.stopPropagation();
+      onSelect?.(target);
+    },
+    onMouseOver: (event: { stopPropagation: () => void }) => {
+      event.stopPropagation();
+      setEditHover(target.id);
+    },
+  });
+
+  const editRootHandlers = {
+    onClick: () => onSelect?.(null),
+    onMouseOver: () => setEditHover(null),
+  };
 
   const renderText = (node: PNode, ctx: RenderContext): ReactNode => {
+    const shown = visible(behaviors.visibility?.[node.id], ctx);
+    if (!shown && !editing) return null;
     let text = node.text ?? "";
     const listField = ctx.record?.fields[node.id];
     const binding = behaviors.bindings?.[node.id];
     if (ctx.record && listField) {
       text = formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
+    } else if (binding?.aggregate) {
+      text = aggregate(binding);
     } else if (binding) {
       const record = currentRecord(binding.entity);
       if (record) text = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
@@ -253,24 +468,124 @@ export const Player = forwardRef<PlayerHandle, {
         "aria-label": inputNode.input?.label || inputNode.name,
         "aria-invalid": Boolean(errors[inputNode.id]),
         onChange: (event: { target: { value: string } }) => setValue(inputNode.id, event.target.value),
-        onBlur: () => checkOnBlur(inputNode.id),
+        onFocus: () => setFocused(inputNode.id),
+        onBlur: () => {
+          setFocused((current) => (current === inputNode.id ? null : current));
+          checkOnBlur(inputNode.id);
+        },
+        readOnly: editing,
+        tabIndex: editing ? -1 : undefined,
       };
       if (inputNode.input?.multiline || rule?.format === "long_text") return <textarea key={ctx.key + node.id} rows={3} {...common} />;
       const secret = /mot de passe|password|mdp/i.test(`${inputNode.input?.label ?? ""} ${inputNode.name}`);
       const type = secret ? "password" : rule?.format === "email" ? "email" : rule?.format === "date" ? "date" : rule?.format === "phone" ? "tel" : "text";
       return <input key={ctx.key + node.id} type={type} inputMode={rule?.format === "number" ? "decimal" : undefined} {...common} />;
     }
+    const content: ReactNode =
+      node.spans && text === node.text
+        ? node.spans.map((span, index) => (span.style ? <span key={index} style={span.style as CSSProperties}>{span.text}</span> : span.text))
+        : text;
+    if (editing) {
+      const target = ctx.selectTarget ?? node;
+      return (
+        <div key={ctx.key + node.id} className="pl-text" style={{ ...(node.style as CSSProperties), ...editOutline(node.id), ...(shown ? {} : { opacity: 0.35 }) }} {...editHandlers(target)}>
+          {content}
+        </div>
+      );
+    }
+    if (isClickable(node, ctx) && !ctx.inControl) {
+      // A text link (« Mot de passe oublié ? », « Annuler »), a filter written as text.
+      const active = filterNodes.has(node.id) && values[node.id];
+      return (
+        <div
+          key={ctx.key + node.id}
+          className="pl-text pl-click"
+          style={{ ...(node.style as CSSProperties), ...(active ? { textDecoration: "underline", textUnderlineOffset: 4 } : {}) }}
+          role="button"
+          tabIndex={0}
+          aria-pressed={filterNodes.has(node.id) ? Boolean(values[node.id]) : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClickNode(node, ctx);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              event.stopPropagation();
+              onClickNode(node, ctx);
+            }
+          }}
+        >
+          {content}
+        </div>
+      );
+    }
     return (
-      <div key={ctx.key + node.id} style={node.style as CSSProperties}>
-        {text}
+      <div key={ctx.key + node.id} className="pl-text" style={node.style as CSSProperties}>
+        {content}
       </div>
     );
   };
 
-  const renderNode = (node: PNode, ctx: RenderContext): ReactNode => {
-    if (node.type === "text") return renderText(node, ctx);
+  const renderNode = (original: PNode, ctx: RenderContext): ReactNode => {
+    // A layer fixed while the screen scrolls: a hidden copy keeps its place, the layer is drawn above.
+    if (original.fixed && screen.root?.scroll && !ctx.inFixed && !ctx.record) {
+      const key = ctx.key + original.id;
+      const placed: PNode = { ...original, style: { ...original.style, position: "relative", width: "100%", height: "100%", margin: "0" } };
+      delete placed.style.left;
+      delete placed.style.top;
+      delete placed.style.right;
+      delete placed.style.bottom;
+      fixedLayer.push(
+        <div key={key + ":fixed"} style={{ position: "absolute", zIndex: 5, ...original.fixed }}>
+          {renderNode(placed, { ...ctx, inFixed: true })}
+        </div>,
+      );
+      return <div key={key + ":spacer"} aria-hidden style={{ ...(original.style as CSSProperties), visibility: "hidden" }} />;
+    }
+    if (original.type === "text") return renderText(original, ctx);
+    const shown = visible(behaviors.visibility?.[original.id], ctx);
+    if (!shown && !editing) return null;
+    let node = original;
+    // Component states: the instance is drawn with another variant of its set when there is one.
+    const setKey = node.component?.setKey;
+    const setVariants = setKey ? model.variants?.[setKey] : undefined;
+    const action = behaviors.actions?.[node.id];
+    const disabled = Boolean(!editing && action?.disabled_until_valid && screenInvalid);
+    const fieldError = node.role === "input" && !ctx.record ? errors[node.id] ?? null : null;
+    let variantUsed = false;
+    let usedMessage = false;
+    // A variant chosen by a click (accordion, tab, switch).
+    const chosen = setVariants && !ctx.record ? state.variants[variantKey(node.id)] : undefined;
+    if (setVariants && chosen && node.component && !sameProps(chosen, node.component.props)) {
+      const variant = setVariants.find((item) => sameProps(item.props, chosen));
+      if (variant) {
+        node = adaptVariant(variant, node, null, { variantHeight: true }).node;
+        variantUsed = true;
+      }
+    }
+    const hoverChange = node.change?.hover;
+    if (setVariants && hoverChange && hovered === node.id && !editing) {
+      const variant = setVariants.find((item) => sameProps(item.props, hoverChange));
+      if (variant) {
+        node = adaptVariant(variant, node, null).node;
+        variantUsed = true;
+      }
+    } else if (setVariants && node.type === "box") {
+      const interaction: InteractionState | null = disabled ? "disabled" : fieldError ? "error" : focused === node.id ? "focus" : hovered === node.id && !editing && !node.change?.hover ? "hover" : null;
+      const checked = node.role === "checkbox" || filterNodes.has(node.id) ? Boolean(values[node.id]) : null;
+      const variant = interaction || checked !== null ? findVariant(setVariants, node.component?.props ?? {}, interaction, checked) : null;
+      if (variant) {
+        const adapted = adaptVariant(variant, node, fieldError);
+        node = adapted.node;
+        usedMessage = adapted.usedMessage;
+        variantUsed = true;
+      }
+    }
     let style: CSSProperties = { ...(node.style as CSSProperties) };
     const key = ctx.key + node.id;
+    if (!shown) style.opacity = 0.35;
+    if (filterNodes.has(node.id) && values[node.id] && !variantUsed) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
 
     if (node.type === "svg") {
       return (
@@ -283,12 +598,15 @@ export const Player = forwardRef<PlayerHandle, {
     }
 
     let childCtx: RenderContext = ctx.record?.isRoot ? { ...ctx, record: { ...ctx.record, isRoot: false } } : ctx;
-    let className: string | undefined;
+    const selectable = node.component || node.role || node.nav || action || behaviors.lists?.[node.id] || behaviors.visibility?.[node.id] ? node : undefined;
+    const selectTarget = selectable ?? ctx.selectTarget ?? node;
+    if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
+    let className: string | undefined = node.image ? "pl-img" : undefined;
     const extra: ReactNode[] = [];
 
     if (node.role === "input" && !ctx.inControl && !ctx.record) {
-      childCtx = { ...childCtx, input: node, inControl: true };
-      const error = errors[node.id];
+      childCtx = { ...childCtx, input: node, inputVariant: variantUsed, inControl: true };
+      const error = usedMessage ? null : errors[node.id];
       if (error) {
         if (style.height) {
           style.minHeight = style.height;
@@ -303,9 +621,9 @@ export const Player = forwardRef<PlayerHandle, {
     }
     if (ctx.input && ctx.input.input?.box === node.id) {
       className = "pl-field";
-      if (errors[ctx.input.id]) style = { ...style, boxShadow: `inset 0 0 0 1.5px ${theme.danger}` };
+      if (errors[ctx.input.id] && !ctx.inputVariant) style = { ...style, boxShadow: `inset 0 0 0 1.5px ${theme.danger}` };
     }
-    if (node.role === "checkbox" && values[node.id]) {
+    if (node.role === "checkbox" && values[node.id] && !variantUsed) {
       if (!style.position) style.position = "relative";
       extra.push(
         <svg key={key + ":check"} viewBox="0 0 24 24" aria-hidden style={{ position: "absolute", left: 2, top: "50%", width: 18, height: 18, transform: "translateY(-50%)" }}>
@@ -314,7 +632,16 @@ export const Player = forwardRef<PlayerHandle, {
         </svg>,
       );
     }
-    if (node.image) {
+    const image = typeof node.image === "object" ? node.image : null;
+    const imageUrl = image?.ref ? model.images?.[image.ref] : undefined;
+    if (imageUrl) {
+      const layer = `url("${imageUrl}")`;
+      style.backgroundImage = typeof style.backgroundImage === "string" && style.backgroundImage.includes(IMAGE_PLACEHOLDER) ? style.backgroundImage.replace(IMAGE_PLACEHOLDER, layer) : layer;
+      if (style.backgroundColor === "#D0D5DD") delete style.backgroundColor;
+      style.backgroundSize = image!.scale === "tile" ? "auto" : image!.scale;
+      style.backgroundPosition = "center";
+      style.backgroundRepeat = image!.scale === "tile" ? "repeat" : "no-repeat";
+    } else if (node.image) {
       if (!style.position) style.position = "relative";
       extra.push(
         <svg key={key + ":image"} viewBox="0 0 24 24" aria-hidden style={{ position: "absolute", left: "50%", top: "50%", width: 28, height: 28, transform: "translate(-50%, -50%)", opacity: 0.55 }}>
@@ -330,10 +657,20 @@ export const Player = forwardRef<PlayerHandle, {
     let children: ReactNode[];
     if (list) {
       const template = node.children?.find((child) => child.id === list.template);
-      const records = state.data[list.entity] ?? [];
+      const records = listRecords(list);
       children = [];
       for (const child of node.children ?? []) {
-        if (child.id === list.template && template) {
+        if (child.id === list.template && template && (loading || failing)) {
+          if (failing) {
+            children.push(
+              <div key={key + ":failed"} role="alert" style={{ color: theme.danger, fontSize: 14, fontFamily: theme.font, padding: "8px 0" }}>
+                Impossible de charger les données. Réessayez plus tard.
+              </div>,
+            );
+          } else {
+            for (let index = 0; index < 3; index++) children.push(renderNode(template, { ...childCtx, key: `${key}/skeleton${index}/` }));
+          }
+        } else if (child.id === list.template && template) {
           if (!records.length) {
             children.push(
               <div key={key + ":empty"} style={{ color: "#667085", fontStyle: "italic", fontSize: 14, fontFamily: theme.font, padding: "8px 0" }}>
@@ -352,6 +689,21 @@ export const Player = forwardRef<PlayerHandle, {
       children = (node.children ?? []).map((child) => renderNode(child, childCtx));
     }
 
+    if (disabled && !variantUsed) style = { ...style, opacity: 0.45 };
+    const hoverHandlers = setVariants && !editing
+      ? { onMouseEnter: () => setHovered(node.id), onMouseLeave: () => setHovered((current) => (current === node.id ? null : current)) }
+      : {};
+
+    if (editing) {
+      const isRoot = node.id === screen.root?.id;
+      return (
+        <div key={key} className={className} style={{ ...style, ...editOutline(node.id) }} {...(isRoot ? editRootHandlers : editHandlers(selectTarget))}>
+          {children}
+          {extra}
+        </div>
+      );
+    }
+
     const clickable = isClickable(node, ctx) && !(ctx.inControl && node.role !== "checkbox");
     if (clickable) {
       className = className ? `${className} pl-click` : "pl-click";
@@ -364,15 +716,17 @@ export const Player = forwardRef<PlayerHandle, {
           tabIndex={0}
           aria-label={node.role === "checkbox" ? node.name : undefined}
           aria-pressed={node.role === "checkbox" ? Boolean(values[node.id]) : undefined}
+          aria-disabled={disabled || undefined}
+          {...hoverHandlers}
           onClick={(event) => {
             event.stopPropagation();
-            onClickNode(node, ctx);
+            if (!disabled) onClickNode(node, ctx);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               event.stopPropagation();
-              onClickNode(node, ctx);
+              if (!disabled) onClickNode(node, ctx);
             }
           }}
         >
@@ -382,22 +736,67 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={key} className={className} style={style}>
+      <div key={key} className={className} style={style} {...hoverHandlers}>
         {children}
         {extra}
       </div>
     );
   };
 
+  const draw = (): ReactNode => {
+    if (!screen.root) return <DeducedScreen screen={screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />;
+    const content = renderNode(screen.root, { key: "" });
+    const scroll = screen.root.scroll;
+    if (!scroll) return content;
+    return (
+      <div style={{ position: "relative", width: screen.width, height: screen.height, overflow: "hidden" }}>
+        <div style={{ width: "100%", height: "100%", overflowY: scroll === "horizontal" ? "hidden" : "auto", overflowX: scroll === "vertical" ? "hidden" : "auto" }}>{content}</div>
+        {fixedLayer}
+      </div>
+    );
+  };
+  return draw;
+  };
+
+  if (!mainScreen) {
+    return <div style={{ padding: 24, fontFamily: "system-ui, sans-serif", color: "#475467" }}>Aucun écran à afficher.</div>;
+  }
+  const settings = overlayScreen?.overlay ?? { position: "CENTER" as const, background: "rgba(16, 24, 40, 0.45)", close_outside: true };
+  const closeOverlay = () => setState((current) => ({ ...current, overlay: null }));
+
   return (
-    <div className={`pl-root${showHotspots ? " pl-hotspots" : ""}`} data-screen={screen.id}>
-      <style>{playerCss(theme.primary)}</style>
-      {screen.root ? renderNode(screen.root, { key: "" }) : <DeducedScreen screen={screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />}
+    <div
+      className={`pl-root${showHotspots && !editing ? " pl-hotspots" : ""}${editing ? " pl-edit" : ""}`}
+      data-screen={mainScreen.id}
+      style={{ position: "relative", overflow: "hidden" }}
+      onMouseLeave={() => setEditHover(null)}
+    >
+      <style>{playerCss(model.theme.primary)}</style>
+      <div key={`screen:${mainScreen.id}`} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
+        {makeRenderer(mainScreen)()}
+      </div>
+      {alert && (
+        <div role="alert" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "calc(100% - 24px)",
+          background: "#B42318", color: "#FFFFFF", borderRadius: 10, padding: "10px 14px", font: `500 14px ${model.theme.font}`, boxShadow: "0 8px 24px rgba(16,24,40,.2)" }}>
+          {alert}
+        </div>
+      )}
+      {overlayScreen && (
+        <div
+          style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", background: settings.background ?? "transparent", ...OVERLAY_ALIGN[settings.position] }}
+          onClick={settings.close_outside && !editing ? closeOverlay : undefined}
+          data-overlay={overlayScreen.id}
+        >
+          <div className="pl-anim" style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
+            {makeRenderer(overlayScreen)()}
+          </div>
+        </div>
+      )}
     </div>
   );
 });
 
-/** Écran prévu par le flow mais absent de la maquette : version simple, aux couleurs du design system. */
+/** Écran prévu (flow, arborescence) mais absent de la maquette : version simple, aux couleurs du design system. */
 function DeducedScreen({ screen, model, onGo, onBack, canGoBack }: { screen: Screen; model: Model; onGo: (id: string) => void; onBack: () => void; canGoBack: boolean }) {
   const theme = model.theme;
   const names = new Map(model.screens.map((item) => [item.id, item.name]));
@@ -405,17 +804,23 @@ function DeducedScreen({ screen, model, onGo, onBack, canGoBack }: { screen: Scr
     minHeight: 44, padding: "0 18px", borderRadius: 8, border: 0, background: theme.primary, color: "#FFFFFF",
     font: `600 15px ${theme.font}`, cursor: "pointer", textAlign: "left",
   };
+  const textLink: CSSProperties = { border: 0, background: "transparent", color: theme.primary, padding: "4px 0", font: `500 14px ${theme.font}`, cursor: "pointer" };
+  const main = screen.links.filter((link) => link.source !== "global");
+  const globals = screen.links.filter((link) => link.source === "global");
+  const status = { existing: "Écran existant, sans maquette", new: "Écran à faire", redo: "Écran à refaire" }[screen.status ?? "new"] ?? "Écran sans maquette";
   return (
     <div style={{ width: screen.width, minHeight: screen.height, background: theme.background, color: theme.text, fontFamily: theme.font, padding: 32, display: "flex", flexDirection: "column", gap: 20 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <span style={{ alignSelf: "flex-start", fontSize: 12, fontWeight: 600, letterSpacing: ".04em", textTransform: "uppercase", padding: "3px 10px", borderRadius: 999, background: "rgba(16,24,40,.06)", color: "#475467" }}>
-          Écran sans maquette
+          {screen.status ? status : "Écran sans maquette"}
         </span>
         <h1 style={{ margin: 0, fontSize: 26, lineHeight: 1.2 }}>{screen.name}</h1>
-        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "#475467" }}>Cet écran est prévu par le parcours ; sa maquette reste à faire.</p>
+        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "#475467", whiteSpace: "pre-line" }}>
+          {screen.note || "Cet écran est prévu par le parcours ; sa maquette reste à faire."}
+        </p>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 420 }}>
-        {screen.links.map((link, index) => (
+        {main.map((link, index) => (
           <button key={index} type="button" style={button} onClick={() => onGo(link.target)}>
             {link.label || names.get(link.target) || link.target}
             {link.conditions.length > 0 && (
@@ -431,6 +836,15 @@ function DeducedScreen({ screen, model, onGo, onBack, canGoBack }: { screen: Scr
           </button>
         )}
       </div>
+      {globals.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 18px", marginTop: "auto", paddingTop: 16, borderTop: "1px solid rgba(16,24,40,.08)" }}>
+          {globals.map((link, index) => (
+            <button key={index} type="button" style={textLink} onClick={() => onGo(link.target)}>
+              {link.label || names.get(link.target)}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

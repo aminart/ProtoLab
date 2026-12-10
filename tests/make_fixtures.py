@@ -163,13 +163,29 @@ def global_variables() -> dict:
     }}
 
 
+def _input_variant(component_id: str, state: str, y: float) -> dict:
+    error = state == "Error"
+    red = {"r": 0.71, "g": 0.14, "b": 0.09, "a": 1}
+    children = [
+        text("Label", "Libellé", 0, y, 342, 20, size=14, weight=500),
+        frame("Field", 0, y + 24, 342, 44, [text("Placeholder", "Exemple", 12, y + 36, 318, 20)],
+              mode="HORIZONTAL", paddingLeft=12, paddingRight=12, paddingTop=12, paddingBottom=12, cornerRadius=6,
+              fills=[{"type": "SOLID", "color": WHITE}], strokes=[{"type": "SOLID", "color": red if error else LINE}],
+              strokeWeight=2 if error else 1, strokeAlign="INSIDE", layoutAlign="STRETCH", primaryAxisSizingMode="FIXED", counterAxisSizingMode="AUTO"),
+    ]
+    if error:
+        children.append(text("Helper text", "Message d’erreur", 0, y + 72, 342, 18, size=13, color=red))
+    node = frame(f"State={state}", 0, y, 342, 92 if error else 72, children, id=component_id, type="COMPONENT", itemSpacing=4)
+    return node
+
+
 def global_components() -> dict:
     return {
         "name": "Design system",
         "document": {"id": "0:0", "type": "DOCUMENT", "children": [{"id": "0:1", "name": "Composants", "type": "CANVAS", "children": [
-            {"id": "7:1", "name": "Input", "type": "COMPONENT_SET", "absoluteBoundingBox": box(0, 0, 342, 72), "children": [
-                {"id": "7:2", "name": "State=Default", "type": "COMPONENT", "absoluteBoundingBox": box(0, 0, 342, 72), "children": []},
-                {"id": "7:3", "name": "State=Error", "type": "COMPONENT", "absoluteBoundingBox": box(0, 80, 342, 72), "children": []},
+            {"id": "7:1", "name": "Input", "type": "COMPONENT_SET", "absoluteBoundingBox": box(0, 0, 342, 180), "children": [
+                _input_variant("7:2", "Default", 0),
+                _input_variant("7:3", "Error", 80),
             ]},
         ]}]},
         "components": {"7:2": {"key": "key-input", "name": "State=Default", "componentSetId": "7:1"}, "7:3": {"key": "key-input-error", "name": "State=Error", "componentSetId": "7:1"}},
@@ -177,9 +193,57 @@ def global_components() -> dict:
     }
 
 
+def mapline_project() -> dict:
+    """A Mapline project: a sitemap (tree, global screen, modal and message, second path), a flow whose
+    cards are linked to screens, and documents ProtoLab ignores (a persona with its photo)."""
+    flow = {
+        "nodes": [
+            {"id": "n0", "kind": "start", "col": 0, "row": 0, "text": "Début"},
+            {"id": "n1", "kind": "activity", "col": 1, "row": 0, "text": "Remplir la demande"},
+            {"id": "n2", "kind": "choice", "col": 2, "row": 0, "text": "Montant > 500 € ?"},
+            {"id": "n3", "kind": "activity", "col": 3, "row": 0, "text": "Validation du manager"},
+            {"id": "n4", "kind": "activity", "col": 4, "row": 0, "text": "Consulter la demande"},
+            {"id": "n5", "kind": "end", "col": 5, "row": 0, "text": "Fin"},
+        ],
+        "links": [
+            {"id": "l0", "from": "n0", "to": "n1"}, {"id": "l1", "from": "n1", "to": "n2"},
+            {"id": "l2", "from": "n2", "to": "n3", "label": "Oui"}, {"id": "l3", "from": "n3", "to": "n4"},
+            {"id": "l4", "from": "n2", "to": "n4", "label": "Non"}, {"id": "l5", "from": "n4", "to": "n5"},
+        ],
+        "styles": {},
+    }
+    sitemap = {
+        "roots": [{
+            "id": "cnx", "name": "Connexion", "status": "existing", "children": [{
+                "id": "liste", "name": "Mes demandes", "status": "redo", "note": "Les demandes de l'utilisateur, les plus récentes d'abord.",
+                "children": [
+                    {"id": "new", "name": "Nouvelle demande", "status": "new", "children": [],
+                     "note": "Objet et montant ; au-delà de 500 € la demande part en validation.",
+                     "links": [{"kind": "node", "docId": "flow1", "id": "n1"}],
+                     "extras": [{"id": "x1", "kind": "error", "name": "Montant invalide"}]},
+                    {"id": "detail", "name": "Détail d'une demande", "status": "new", "children": [], "also": ["new"],
+                     "links": [{"kind": "node", "docId": "flow1", "id": "n4"}],
+                     "extras": [{"id": "x2", "kind": "modal", "name": "Annuler la demande ?"}]},
+                ],
+            }],
+        }],
+        "globals": [{"id": "compte", "name": "Mon compte", "status": "existing", "children": []}],
+    }
+    return {
+        "version": 2,
+        "title": "Portail des demandes",
+        "docs": [
+            {"id": "persona1", "kind": "persona", "name": "Claire", "sheet": {"photo": "data:image/png;base64,AAAA", "blocks": []}},
+            {"id": "flow1", "kind": "flow", "name": "Faire une demande", "flow": flow},
+            {"id": "plan", "kind": "sitemap", "name": "Arborescence", "sitemap": sitemap},
+        ],
+    }
+
+
 if __name__ == "__main__":
     FIXTURES.mkdir(exist_ok=True)
     for name, data in (("figma_mockup.json", mockup()), ("project_library.json", project_library()),
-                       ("global_variables.json", global_variables()), ("global_components.json", global_components())):
+                       ("global_variables.json", global_variables()), ("global_components.json", global_components()),
+                       ("projet.mapline", mapline_project())):
         (FIXTURES / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         print("écrit", name)

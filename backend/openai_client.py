@@ -124,11 +124,19 @@ def extract_json_object(text: str) -> dict[str, Any]:
     return value
 
 
-def complete_json(system: str, user: str, *, retries: int = 1) -> dict[str, Any]:
+def vision_enabled() -> bool:
+    return get_effective_settings().vision
+
+
+def complete_json(system: str, user: str, *, retries: int = 1, images: list[str] | None = None) -> dict[str, Any]:
     """Asks for a JSON object (temperature 0, JSON mode when the service has it). An answer
-    that does not parse is asked again once, with the parsing error."""
+    that does not parse is asked again once, with the parsing error. `images` (data URLs) are
+    joined to the request when the model reads images (setting « vision »), ignored otherwise."""
     client = get_openai_client()
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    content: Any = user
+    if images and vision_enabled():
+        content = [{"type": "text", "text": user}] + [{"type": "image_url", "image_url": {"url": url}} for url in images]
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
     last_error: ModelAnswerError | None = None
     for _ in range(retries + 1):
         text = complete(client, messages, temperature=0, json_mode=True)

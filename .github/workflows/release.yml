@@ -1,0 +1,51 @@
+name: Release
+
+# À la fusion sur main d'une PR qui change VERSION (préparée par scripts/bump_version.py) :
+# crée la release vX.Y.Z, avec les notes de sa section du CHANGELOG, puis y joint l'exe Windows.
+# Une release qui existe déjà n'est pas recréée.
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.create.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Créer la release
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "La release $tag existe déjà."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 - "$version" > notes.md <<'PY'
+          import re, sys
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          match = re.search(r"^## \[" + re.escape(sys.argv[1]) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
+          print(match.group(1).strip() if match else f"ProtoLab {sys.argv[1]}")
+          PY
+          gh release create "$tag" --target "$GITHUB_SHA" --title "ProtoLab $version" --notes-file notes.md
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  exe:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    uses: ./.github/workflows/build-windows-exe.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    permissions:
+      contents: write

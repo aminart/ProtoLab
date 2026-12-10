@@ -12,8 +12,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from context_reader import ContextDocument, normalize, read_context
+from figma_reader import repeat_groups
 from figma_reader import Converter, FigmaError, Report, convert_screen, default_page_id, iter_nodes, list_pages, load_figma
+from library_reader import merged_components
 from library_reader import inventory, theme_from
+from mapline_reader import sitemap_structure
 from mermaid_reader import MermaidError, read_mermaid
 from structure_builder import OTHER_MODULE, build_structure
 
@@ -46,17 +49,22 @@ def _similarity(a: str, b: str) -> int:
 
 def _match(left: list[tuple[str, list[str]]], right: list[tuple[str, list[str]]]) -> dict[str, str]:
     """Best one-to-one matches between two lists of (id, names)."""
+    return {key: value for key, (value, _) in _match_scored(left, right).items()}
+
+
+def _match_scored(left: list[tuple[str, list[str]]], right: list[tuple[str, list[str]]]) -> dict[str, tuple[str, int]]:
+    """Best one-to-one matches, with their score: 3 same name, 2 one name inside the other, 1 most words in common."""
     candidates = []
     for left_id, left_names in left:
         for right_id, right_names in right:
             score = max((_similarity(_key(a), _key(b)) for a in left_names for b in right_names), default=0)
             if score:
                 candidates.append((score, left_id, right_id))
-    matches: dict[str, str] = {}
+    matches: dict[str, tuple[str, int]] = {}
     used: set[str] = set()
-    for _, left_id, right_id in sorted(candidates, key=lambda item: -item[0]):
+    for score, left_id, right_id in sorted(candidates, key=lambda item: -item[0]):
         if left_id not in matches and right_id not in used:
-            matches[left_id] = right_id
+            matches[left_id] = (right_id, score)
             used.add(right_id)
     return matches
 
@@ -71,8 +79,7 @@ class Assembly:
     context: ContextDocument | None = None
     structure: dict[str, Any] = field(default_factory=lambda: {"screens": [], "modules": [], "start": None, "decisions": [], "actions": []})
     mermaid_error: str | None = None
-    pages: list[dict[str, Any]] = field(default_factory=list)
-    page_id: str | None = None
+    files: list[dict[str, Any]] = field(default_factory=list)
     frames: dict[str, dict[str, Any]] = field(default_factory=dict)
     roots: dict[str, dict[str, Any]] = field(default_factory=dict)
     report: Report = field(default_factory=Report)
@@ -83,52 +90,73 @@ class Assembly:
     start: str | None = None
     warnings: list[dict[str, str]] = field(default_factory=list)
     inventory: dict[str, Any] = field(default_factory=dict)
+    # Where the structure comes from: "mapline" (sitemap), "mermaid" (context document) or None.
+    source: str | None = None
+    # Modals and messages of the sitemap that no frame of the mockup matches.
+    missing_extras: list[dict[str, Any]] = field(default_factory=list)
 
 
-def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str], figma_payload: Any,
-             global_library: dict[str, Any] | None) -> Assembly:
+def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str],
+             figma_files: list[tuple[dict[str, Any], Any]], global_library: dict[str, Any] | None,
+             mapline: dict[str, Any] | None = None) -> Assembly:
     result = Assembly()
     overrides = (project.get("overrides") or {}).get("screens") or {}
 
-    # Structure: the Mermaid flow of the context document.
+    # Structure: the Mapline sitemap when there is one, else the Mermaid flow of the context document.
+    sitemap, flows = _chosen_mapline(project, mapline)
+    if sitemap:
+        result.structure = sitemap_structure(sitemap, flows)
+        result.source = "mapline"
     if context_markdown:
         result.context = read_context(context_markdown)
         diagram = result.context.main_diagram()
-        if diagram is None:
+        if sitemap:
+            pass  # the sitemap gives the structure; the document still feeds the data and the chat
+        elif diagram is None:
             result.mermaid_error = "Le document de contexte ne contient pas de diagramme Mermaid « flowchart »."
         else:
             try:
                 graph = read_mermaid(diagram.code)
                 result.structure = build_structure(graph)
+                result.source = "mermaid"
                 for warning in graph.warnings:
                     result.warnings.append({"level": "info", "message": f"Diagramme : {warning}"})
             except MermaidError as exc:
                 result.mermaid_error = str(exc)
 
-    # Screens of the mockup: the frames of the chosen page.
-    if figma_payload is not None:
+    # Screens of the mockup: the frames of each Figma export (one screen, several, or a page).
+    # A frame exported again in a later file replaces the earlier one.
+    for meta, payload in figma_files:
+        summary: dict[str, Any] = {"id": meta["id"], "name": meta.get("name", ""), "imported_at": meta.get("imported_at", ""),
+                                   "pages": [], "page_id": None, "frames": [], "error": None}
         try:
-            figma = load_figma(figma_payload)
-            result.pages = list_pages(figma)
-            wanted = (project.get("figma") or {}).get("page_id")
-            result.page_id = wanted if any(page["id"] == wanted for page in result.pages) else default_page_id(result.pages)
-            page = next((page for page in result.pages if page["id"] == result.page_id), None)
+            figma = load_figma(payload)
+            pages = list_pages(figma)
+            wanted = meta.get("page_id")
+            summary["page_id"] = wanted if any(page["id"] == wanted for page in pages) else default_page_id(pages)
+            summary["pages"] = [{"id": page["id"], "name": page["name"], "frames": len(page["frames"])} for page in pages]
+            page = next((page for page in pages if page["id"] == summary["page_id"]), None)
             converter = Converter(figma, result.report)
             for frame in (page or {}).get("_frames", []):
                 frame_id = str(frame.get("id"))
                 info = next(item for item in page["frames"] if item["id"] == frame_id)
-                result.frames[frame_id] = info
+                result.frames.pop(frame_id, None)
+                result.frames[frame_id] = {**info, "file": meta["id"]}
                 result.roots[frame_id] = convert_screen(converter, frame)
-            result.local_component_keys = {meta.get("key") for meta in figma.components.values() if meta.get("key") and not meta.get("remote")}
+                summary["frames"].append(info["name"])
+            result.local_component_keys |= {m.get("key") for m in figma.components.values() if m.get("key") and not m.get("remote")}
         except FigmaError as exc:
+            summary["error"] = str(exc)
             result.figma_error = str(exc)
+        result.files.append(summary)
 
     # Frames ↔ screens of the flow: by name, unless the user chose.
     flow_screens = result.structure["screens"]
-    automatic = _match(
-        [(screen["id"], [screen["name"], screen["id"].replace("_", " ")]) for screen in flow_screens],
+    automatic_scored = _match_scored(
+        [(screen["id"], [screen["name"]] + ([] if result.source == "mapline" else [screen["id"].replace("_", " ")])) for screen in flow_screens],
         [(frame_id, [frame["name"]]) for frame_id, frame in result.frames.items()],
     )
+    automatic = {key: value for key, (value, _) in automatic_scored.items()}
     spec_names = [(spec_id, [spec_title(markdown, spec_id)]) for spec_id, markdown in specs.items()]
     spec_meta = {spec["id"]: spec for spec in project.get("specs") or []}
     spec_names = [(spec_id, names + [spec_meta.get(spec_id, {}).get("name", "").rsplit(".", 1)[0]]) for spec_id, names in spec_names]
@@ -138,8 +166,12 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     names = {screen["id"]: screen["name"] for screen in flow_screens}
     for screen in flow_screens:
         override = overrides.get(screen["id"]) or {}
-        frame_id = override.get("frame") if override.get("frame") is not None else automatic.get(screen["id"])
+        manual = override.get("frame") is not None
+        frame_id = override.get("frame") if manual else automatic.get(screen["id"])
         frame_id = frame_id if frame_id in result.frames else None
+        if screen.get("optional") and not frame_id:
+            result.missing_extras.append({"id": screen["id"], "name": screen["name"], **(screen.get("mapline") or {})})
+            continue
         if frame_id:
             used_frames.add(frame_id)
         spec_id = override.get("spec") if override.get("spec") is not None else automatic_specs.get(screen["id"])
@@ -153,8 +185,14 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             "kind": "figma" if frame_id else "deduced",
             "excluded": bool(override.get("excluded")),
             "links": [{**link, "target_name": names.get(link["target"], link["target"])} for link in screen["links"]],
+            "match": ("manual" if manual else "auto") if frame_id else None,
+            "match_score": None if manual or not frame_id else automatic_scored[screen["id"]][1],
+            "mapline": screen.get("mapline"),
         })
-    result.modules = [dict(module) for module in result.structure["modules"]]
+    kept = {screen["id"] for screen in result.screens}
+    for screen in result.screens:
+        screen["links"] = [link for link in screen["links"] if link["target"] in kept]
+    result.modules = [{**module, "screens": [sid for sid in module["screens"] if sid in kept]} for module in result.structure["modules"]]
 
     # Frames that are not in the flow still become screens: the Figma links may lead to them.
     leftovers = [frame_id for frame_id in result.frames if frame_id not in used_frames]
@@ -179,6 +217,9 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
                 "kind": "figma_only" if flow_screens else "figma",
                 "excluded": bool(override.get("excluded")),
                 "links": [],
+                "match": None,
+                "match_score": None,
+                "mapline": None,
             })
 
     start_override = (project.get("overrides") or {}).get("start")
@@ -198,6 +239,17 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     return result
 
 
+def _chosen_mapline(project: dict[str, Any], mapline: dict[str, Any] | None) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """The sitemap and the flows the user chose in the imported Mapline project."""
+    choice = project.get("mapline") or {}
+    if not mapline or not choice:
+        return None, []
+    sitemaps = mapline.get("sitemaps") or []
+    doc = next((item for item in sitemaps if item["id"] == choice.get("sitemap_id")), sitemaps[0] if sitemaps else None)
+    flows = [item for item in mapline.get("flows") or [] if item["id"] in (choice.get("flows") or [])]
+    return (doc["sitemap"] if doc else None), flows
+
+
 def _frame_to_screen(result: Assembly) -> dict[str, str]:
     return {screen["frame"]: screen["id"] for screen in result.screens if screen["frame"] and not screen["excluded"]}
 
@@ -208,8 +260,11 @@ def _coherence(result: Assembly) -> None:
     if deduced:
         result.warnings.append({"level": "info", "message": f"Sans maquette, générés en version simple : {', '.join(deduced)}."})
     outside = [screen["name"] for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]]
+    where = "de l’arborescence" if result.source == "mapline" else "du diagramme"
     if outside:
-        result.warnings.append({"level": "warning", "message": f"Frames Figma absentes du diagramme : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
+        result.warnings.append({"level": "warning", "message": f"Maquettes absentes {where} : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
+    if result.missing_extras:
+        result.warnings.append({"level": "info", "message": f"Modales et messages prévus sans maquette : {', '.join(item['name'] for item in result.missing_extras)}."})
     frame_to_screen = _frame_to_screen(result)
     flow_links = {(screen["id"], link["target"]) for screen in result.screens for link in screen["links"]}
     names = {screen["id"]: screen["name"] for screen in result.screens}
@@ -226,8 +281,8 @@ def _coherence(result: Assembly) -> None:
             if target is None:
                 if (screen["id"], nav.get("frame")) not in reported:
                     reported.add((screen["id"], nav.get("frame")))
-                    result.warnings.append({"level": "warning", "message": f"« {screen['name']} » : un lien Figma mène à une frame hors de la page importée (ignoré)."})
-            elif flow_links and (screen["id"], target) not in flow_links and target != screen["id"] and (screen["id"], target) not in reported:
+                    result.warnings.append({"level": "warning", "message": f"« {screen['name']} » : un lien Figma mène à un écran qui n’a pas été importé (ignoré)."})
+            elif result.source == "mermaid" and flow_links and (screen["id"], target) not in flow_links and target != screen["id"] and (screen["id"], target) not in reported:
                 reported.add((screen["id"], target))
                 result.warnings.append({"level": "info", "message": f"Lien Figma « {screen['name']} » → « {names.get(target)} » absent du diagramme."})
     by_screen: dict[str, int] = {}
@@ -244,10 +299,10 @@ def _texts(node: dict[str, Any]) -> str:
 def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_screen: dict[str, str]) -> dict[str, Any]:
     """Figma links point to frames: point them to screens. A button without a Figma link whose
     text is the label of a link of the flow ("Envoyer") leads where the flow says."""
-    by_label: dict[str, str] = {}
+    by_label: dict[str, dict[str, Any]] = {}
     for link in screen["links"]:
-        if link["label"]:
-            by_label.setdefault(normalize(link["label"]), link["target"])
+        if link["label"] and not link.get("conditions"):
+            by_label.setdefault(normalize(link["label"]), link)
 
     def visit(node: dict[str, Any]) -> dict[str, Any]:
         node = dict(node)
@@ -257,10 +312,12 @@ def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_s
             node["nav"] = {**nav, "screen": target} if target else None
             if not target:
                 node.pop("nav")
-        elif not nav and node.get("role") == "button" and by_label:
-            target = by_label.get(normalize(_texts(node)))
-            if target:
-                node["nav"] = {"kind": "navigate", "screen": target, "from_flow": True}
+        elif not nav and by_label and (node.get("role") == "button" or (node.get("component") and node.get("role") != "input")):
+            link = by_label.get(normalize(_texts(node)))
+            if link:
+                # The outermost element whose text is the name of a planned link leads there.
+                node["nav"] = {"kind": "navigate", "screen": link["target"], "from_flow": True, "source": link.get("source") or "flow"}
+                return node
         if node.get("children"):
             node["children"] = [visit(child) for child in node["children"]]
         return node
@@ -287,8 +344,13 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "width": frame.get("width") or 390,
             "height": frame.get("height") or 844,
             "root": _resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen) if root else None,
-            "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"]} for link in active_links],
-            "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings")},
+            "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"], "source": link.get("source") or "flow"} for link in active_links],
+            "note": (screen.get("mapline") or {}).get("note") or "",
+            "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}
+                       for group in repeat_groups(root) if not _is_control_row(root, group)] if root else [],
+            "overlay": _overlay(root, screen.get("mapline") or {}),
+            "status": (screen.get("mapline") or {}).get("status"),
+            "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
         })
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
@@ -302,7 +364,17 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     for screen in screens:
         if screen["kind"] == "deduced":
             screen["width"], screen["height"] = reference
+    images = project.get("images") or {}
+    base = f"/api/projects/{project.get('id', '')}/images/"
+    renders = images.get("renders") or {}
+    for screen, source in zip(screens, [item for item in result.screens if not item["excluded"]]):
+        render = renders.get(source["frame"] or "")
+        screen["reference"] = base + render if render else None
     return {
+        "images": {ref: base + name for ref, name in (images.get("fills") or {}).items()},
+        "variants": _variants(screens, [project.get("library"), global_library]),
+        "profiles": [{"id": item["id"], "name": item["name"], "start": item.get("start") if item.get("start") in {s["id"] for s in screens} else None}
+                     for item in project.get("profiles") or []],
         "model_version": MODEL_VERSION,
         "project": project.get("name", ""),
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -315,13 +387,49 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     }
 
 
-def figma_summary(result: Assembly) -> dict[str, Any]:
-    from figma_reader import public_pages
+def _is_control_row(root: dict[str, Any], group: dict[str, Any]) -> bool:
+    """Fields, buttons or checkboxes one after the other are a form, not a list of data."""
+    template = next((node for node in iter_nodes(root) if node["id"] == group["template"]), {})
+    return template.get("role") in ("input", "checkbox", "button")
 
+
+def _overlay(root: dict[str, Any] | None, place: dict[str, Any]) -> dict[str, Any] | None:
+    """How a screen opens over the current one: the overlay settings of its Figma frame, else a
+    modal or a message of the Mapline sitemap."""
+    if root and root.get("overlay"):
+        return root["overlay"]
+    kind = place.get("extra_kind")
+    if kind in ("error", "success", "info"):
+        return {"position": "TOP_CENTER", "background": None, "close_outside": True, **({"auto_close": 4000} if kind != "error" else {})}
+    if kind == "modal" or place.get("modal"):
+        return {"position": "CENTER", "background": "rgba(16, 24, 40, 0.45)", "close_outside": True}
+    return None
+
+
+def _variants(screens: list[dict[str, Any]], libraries: list[dict[str, Any] | None]) -> dict[str, list[dict[str, Any]]]:
+    """Every variant of the component sets the screens use, taken from the libraries (project first):
+    the player swaps an instance for its Hover, Error, Disabled or Checked variant."""
+    used: set[str] = set()
+    for screen in screens:
+        for node in iter_nodes(screen["root"] or {}):
+            set_key = (node.get("component") or {}).get("setKey")
+            if set_key:
+                used.add(set_key)
+    variants: dict[str, list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    for library in libraries:
+        for component in merged_components(library):
+            set_key, key = component.get("setKey"), component.get("key") or component.get("id")
+            if set_key in used and component.get("tree") and key not in seen:
+                seen.add(key)
+                variants.setdefault(set_key, []).append({"name": component.get("name", ""), "props": component.get("props") or {}, "tree": component["tree"]})
+    return variants
+
+
+def figma_summary(result: Assembly) -> dict[str, Any]:
     report = result.report.as_dict()
     return {
-        "pages": public_pages(result.pages),
-        "page_id": result.page_id,
+        "files": result.files,
         "frames": len(result.frames),
         "interactions": report["interactions"],
         "instances": sum(item["count"] for item in report["instances"]),

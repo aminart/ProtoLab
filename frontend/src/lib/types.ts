@@ -1,14 +1,16 @@
-export type Page = "projects" | "sources" | "structure" | "prototype" | "libraries" | "settings";
+export type Page = "projects" | "editor" | "libraries" | "settings";
 
 export interface Health {
   configured: boolean;
   missing: string[];
   model: string;
   version: string;
+  /** The model reads images: captures go with the requests. */
+  vision: boolean;
 }
 
 // --- Paramètres de connexion (repris de SpecGen) -------------------------------------
-export type SettingsField = "api_base" | "api_key" | "ca_bundle" | "model" | "timeout";
+export type SettingsField = "api_base" | "api_key" | "ca_bundle" | "model" | "timeout" | "vision";
 
 export interface ConnectionTest {
   ok: boolean;
@@ -32,6 +34,7 @@ export interface ConnectionSettings {
   certificate: { name: string; imported_at?: string; expires_at?: string } | null;
   model: string;
   timeout: number;
+  vision: boolean;
   last_test: ConnectionTest | null;
 }
 
@@ -40,6 +43,7 @@ export interface SettingsForm {
   api_key: string | null;
   model: string;
   timeout: number;
+  vision: boolean;
 }
 
 // --- Projets -------------------------------------------------------------------------
@@ -50,12 +54,26 @@ export interface ProjectListItem {
   updated_at: string;
 }
 
-export interface LibrarySummary {
+export interface LibraryFile {
+  id: string;
+  name: string;
+  kind: "components" | "tokens";
+  imported_at: string;
   components: number;
   tokens: number;
-  components_source: string | null;
-  tokens_source: string | null;
-  tokens_from_styles: boolean;
+}
+
+export interface LibrarySummary {
+  files: LibraryFile[];
+  components: number;
+  tokens: number;
+  /** Alias tokens ("{color.brand.primary}") that point to no imported token. */
+  unresolved: string[];
+}
+
+export interface ImportError {
+  file: string;
+  message: string;
 }
 
 export interface AnalysisSummary {
@@ -72,10 +90,31 @@ export interface VersionInfo {
   screens: number;
 }
 
-export interface FigmaPage {
+export interface FigmaFile {
   id: string;
   name: string;
-  frames: { id: string; name: string; width: number; height: number }[];
+  imported_at: string;
+  pages: { id: string; name: string; frames: number }[];
+  page_id: string | null;
+  frames: string[];
+  error: string | null;
+}
+
+export interface ChatChange {
+  kind: "fields" | "actions" | "lists" | "bindings" | "data";
+  key: string;
+  label: string;
+}
+
+export interface ChatEntry {
+  id: string;
+  at: string;
+  message: string;
+  selection: string | null;
+  reply: string;
+  changes: ChatChange[];
+  dropped: string[];
+  undone: boolean;
 }
 
 export interface ProjectOverview {
@@ -94,10 +133,7 @@ export interface ProjectOverview {
   } | null;
   specs: { id: string; name: string; title: string; imported_at: string; screen: string | null }[];
   figma: {
-    name: string;
-    imported_at: string;
-    page_id: string | null;
-    pages: FigmaPage[];
+    files: FigmaFile[];
     frames: number;
     interactions: number;
     instances: number;
@@ -110,6 +146,12 @@ export interface ProjectOverview {
   global_library: LibrarySummary | null;
   analysis: AnalysisSummary | null;
   versions: VersionInfo[];
+  mapline: MaplineSummary | null;
+  profiles: { id: string; name: string; start: string | null }[];
+  suggested_profiles: string[];
+  images: { fills: number; renders: number; used: number; missing: string[]; missing_count: number };
+  imported?: number;
+  import_errors?: ImportError[];
 }
 
 export interface FlowLink {
@@ -118,6 +160,32 @@ export interface FlowLink {
   label: string;
   conditions: { decision: string; answer: string }[];
   via?: string[];
+  source?: "flow" | "sitemap" | "global";
+}
+
+/** Where a screen sits in the Mapline sitemap. */
+export interface MaplinePlace {
+  parent: string | null;
+  depth: number;
+  global: boolean;
+  status: "existing" | "new" | "redo";
+  modal: boolean;
+  note: string;
+  extras: { id: string; kind: "modal" | "error" | "success" | "info"; name: string }[];
+  extra_kind?: "modal" | "error" | "success" | "info";
+}
+
+export interface MaplineSummary {
+  name: string;
+  imported_at: string;
+  title: string;
+  sitemap_id: string | null;
+  sitemaps: { id: string; name: string; screens: number }[];
+  flows: { id: string; name: string; linked: number; used: boolean }[];
+  screens: number;
+  with_mockup: number;
+  missing_extras: number;
+  outside: number;
 }
 
 export interface StructureScreen {
@@ -132,6 +200,10 @@ export interface StructureScreen {
   links: FlowLink[];
   enriched: string | null;
   behavior_counts: Record<"fields" | "actions" | "lists" | "bindings", number>;
+  /** How the frame was found: by name ("auto", with a score from 1 to 3) or chosen ("manual"). */
+  match: "auto" | "manual" | null;
+  match_score: number | null;
+  mapline: MaplinePlace | null;
 }
 
 export interface Structure {
@@ -150,9 +222,26 @@ export interface Structure {
   has_figma: boolean;
   analysis: AnalysisSummary | null;
   decisions: string[];
+  source: "mapline" | "mermaid" | null;
+  missing_extras: (MaplinePlace & { id: string; name: string })[];
 }
 
 export interface GlobalLibrary extends LibrarySummary {
   components_list: { name: string; key: string }[];
   tokens_list: { name: string; type: string; value: string | number; collection: string }[];
+}
+
+export interface MatchProposal {
+  frame: string;
+  frame_name: string;
+  frame_id: string;
+  screen: string;
+  screen_name: string;
+  reason: string;
+}
+
+export interface MatchResult {
+  proposals: MatchProposal[];
+  with_images: boolean;
+  candidates: number;
 }

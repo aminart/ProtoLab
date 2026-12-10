@@ -1,7 +1,18 @@
 import type { Model } from "../player/types";
 import type {
-  ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo,
-} from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult } from "./types";
+
+const UNREACHABLE =
+  "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
+
+/** fetch, with a readable message when the server cannot be reached (instead of « Failed to fetch »). */
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch {
+    throw new Error(UNREACHABLE);
+  }
+}
 
 async function parseError(response: Response): Promise<Error> {
   let detail = `Erreur ${response.status}`;
@@ -15,7 +26,7 @@ async function parseError(response: Response): Promise<Error> {
 }
 
 async function request<T>(path: string, body?: unknown, method?: string): Promise<T> {
-  const response = await fetch(path, {
+  const response = await call(path, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -24,10 +35,23 @@ async function request<T>(path: string, body?: unknown, method?: string): Promis
   return response.json() as Promise<T>;
 }
 
+/** Name sent with a file: its path inside the chosen folder when there is one ("tokens/button.json"). */
+export function fileLabel(file: File): string {
+  return (file as File & { webkitRelativePath?: string }).webkitRelativePath || (file as File & { relativePath?: string }).relativePath || file.name;
+}
+
+async function uploadMany<T>(path: string, files: File[]): Promise<T> {
+  const form = new FormData();
+  for (const file of files) form.append("files", file, fileLabel(file));
+  const response = await call(path, { method: "POST", body: form });
+  if (!response.ok) throw await parseError(response);
+  return response.json() as Promise<T>;
+}
+
 async function upload<T>(path: string, file: File): Promise<T> {
   const form = new FormData();
   form.append("file", file);
-  const response = await fetch(path, { method: "POST", body: form });
+  const response = await call(path, { method: "POST", body: form });
   if (!response.ok) throw await parseError(response);
   return response.json() as Promise<T>;
 }
@@ -59,14 +83,39 @@ export const api = {
   deleteContext: (id: string) => request<ProjectOverview>(`${project(id)}/context`, undefined, "DELETE"),
   uploadSpec: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/specs`, file),
   deleteSpec: (id: string, specId: string) => request<ProjectOverview>(`${project(id)}/specs/${specId}`, undefined, "DELETE"),
-  uploadFigma: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/figma`, file),
-  choosePage: (id: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/page`, { page_id: pageId }, "PUT"),
-  deleteFigma: (id: string) => request<ProjectOverview>(`${project(id)}/figma`, undefined, "DELETE"),
-  uploadLibrary: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/library`, file),
+  uploadFigma: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files),
+  choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
+  deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
+
+  updateProfiles: (id: string, profiles: { id?: string; name: string; start: string | null }[]) => request<ProjectOverview>(`${project(id)}/profiles`, { profiles }, "PUT"),
+  uploadImages: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/images`, files),
+  deleteImages: (id: string) => request<ProjectOverview>(`${project(id)}/images`, undefined, "DELETE"),
+  uploadMapline: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/mapline`, file),
+  chooseMapline: (id: string, choice: { sitemap_id?: string; flows?: string[] }) => request<ProjectOverview>(`${project(id)}/mapline`, choice, "PUT"),
+  deleteMapline: (id: string) => request<ProjectOverview>(`${project(id)}/mapline`, undefined, "DELETE"),
+  setBehavior: (id: string, screenId: string, kind: string, key: string, value: Record<string, unknown> | null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors`, { kind, key, value }),
+  setLink: (id: string, screenId: string, node: string, target: string | null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/links`, { node, target }),
+
+  chatHistory: (id: string, screenId: string) => request<ChatEntry[]>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`),
+  chat: (id: string, screenId: string, message: string, selection: string | null, image: string | null = null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection, image }),
+  describeFidelity: (id: string, screenId: string, image: string) =>
+    request<{ differences: { zone: string; description: string; importance: string }[] }>(`${project(id)}/screens/${encodeURIComponent(screenId)}/fidelity`, { image }),
+  matchScreens: (id: string, images: Record<string, string>) => request<MatchResult>(`${project(id)}/match`, { images }),
+  undo: (id: string, screenId: string, entryId: string) => request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat/${entryId}/undo`, {}),
+  removeBehavior: (id: string, screenId: string, kind: string, key: string) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors/${kind}/${encodeURIComponent(key)}`, undefined, "DELETE"),
+  uploadData: (id: string, files: File[]) => uploadMany<{ analysis: AnalysisSummary | null; import_errors: ImportError[] }>(`${project(id)}/data`, files),
+  deleteData: (id: string, entity: string) => request<{ analysis: AnalysisSummary | null }>(`${project(id)}/data/${encodeURIComponent(entity)}`, undefined, "DELETE"),
+  uploadLibrary: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/library`, files),
+  deleteLibraryFile: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/library/files/${fileId}`, undefined, "DELETE"),
   deleteLibrary: (id: string) => request<ProjectOverview>(`${project(id)}/library`, undefined, "DELETE"),
 
   globalLibrary: () => request<GlobalLibrary | null>("/api/libraries/global"),
-  uploadGlobalLibrary: (file: File) => upload<GlobalLibrary>("/api/libraries/global", file),
+  uploadGlobalLibrary: (files: File[]) => uploadMany<{ library: GlobalLibrary; imported: number; import_errors: ImportError[] }>("/api/libraries/global", files),
+  deleteGlobalLibraryFile: (fileId: string) => request<GlobalLibrary | null>(`/api/libraries/global/files/${fileId}`, undefined, "DELETE"),
   deleteGlobalLibrary: () => request<null>("/api/libraries/global", undefined, "DELETE"),
 
   structure: (id: string) => request<Structure>(`${project(id)}/structure`),
@@ -85,7 +134,7 @@ export const api = {
 
 export async function downloadExport(id: string, versionId?: string): Promise<void> {
   const query = versionId ? `?version=${encodeURIComponent(versionId)}` : "";
-  const response = await fetch(`${project(id)}/export${query}`);
+  const response = await call(`${project(id)}/export${query}`);
   if (!response.ok) throw await parseError(response);
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "prototype.html";

@@ -35,6 +35,8 @@ class SettingsPayload(BaseModel):
     api_key: str | None = None
     model: str = DEFAULT_MODEL
     timeout: float = Field(default=DEFAULT_TIMEOUT_SECONDS, ge=10, le=1800)
+    # None keeps the stored choice.
+    vision: bool | None = None
 
 
 @router.get("")
@@ -44,7 +46,7 @@ def read_settings() -> dict[str, Any]:
 
 @router.put("")
 def update_settings(payload: SettingsPayload) -> dict[str, Any]:
-    save_settings(payload.api_base, payload.api_key, payload.model, payload.timeout)
+    save_settings(payload.api_base, payload.api_key, payload.model, payload.timeout, payload.vision)
     return public_settings()
 
 
@@ -167,15 +169,52 @@ def _probe_prompt_size(client: Any, model: str) -> dict[str, Any]:
     )
 
 
+def _probe_vision(client: Any, model: str) -> dict[str, Any]:
+    """A red square: a model that reads images names its colour."""
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            max_tokens=20,
+            messages=[{"role": "user", "content": [
+                {"type": "text", "text": "De quelle couleur est cette image ? Réponds en un mot."},
+                {"type": "image_url", "image_url": {"url": RED_SQUARE}},
+            ]}],
+        )
+    except openai.BadRequestError as exc:
+        return _check("Images", False, f"Refusées par le service ({exc.message}) : décochez « Le modèle lit les images ».")
+    answer = (response.choices[0].message.content or "").lower()
+    if "rouge" in answer or "red" in answer:
+        return _check("Images", True, "Lues : le chat recevra une capture de l’écran.")
+    return _check("Images", False, f"Acceptées, mais mal lues (réponse : « {answer[:40]} ») : ce modèle ne semble pas voir les images.")
+
+
+def _red_square() -> str:
+    """A 16 × 16 red PNG, as a data URL."""
+    import base64
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + b"\xdc\x26\x26" * 16 for _ in range(16))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+RED_SQUARE = _red_square()
+
+
 def run_capability_checks(candidate: Any) -> list[dict[str, Any]]:
     """What the generation relies on, checked once the connection works."""
     client = build_client(candidate, timeout_seconds=PROBE_TIMEOUT_SECONDS)
     checks = []
-    for probe in (_probe_output_length, _probe_json_mode, _probe_prompt_size):
+    probes = [_probe_output_length, _probe_json_mode, _probe_prompt_size] + ([_probe_vision] if candidate.vision else [])
+    for probe in probes:
         try:
             checks.append(probe(client, candidate.model))
         except (openai.OpenAIError, httpx.HTTPError, ssl.SSLError, OSError) as exc:
-            name = {"_probe_output_length": "Longueur de réponse", "_probe_json_mode": "Mode JSON"}.get(probe.__name__, "Taille de prompt")
+            name = {"_probe_output_length": "Longueur de réponse", "_probe_json_mode": "Mode JSON", "_probe_vision": "Images"}.get(probe.__name__, "Taille de prompt")
             checks.append(_check(name, False, f"Test impossible : {_diagnose(exc)['title']}"))
     return checks
 
@@ -189,6 +228,7 @@ def test_connection(payload: SettingsPayload) -> dict[str, Any]:
         api_base=settings.api_base if "api_base" in settings.env_fields else payload.api_base.strip(),
         api_key=settings.api_key if payload.api_key is None or "api_key" in settings.env_fields else payload.api_key.strip(),
         model=settings.model if "model" in settings.env_fields else (payload.model.strip() or DEFAULT_MODEL),
+        vision=settings.vision if payload.vision is None or "vision" in settings.env_fields else payload.vision,
     )
     tested_at = datetime.now(timezone.utc).isoformat()
 

@@ -1,0 +1,483 @@
+import { useEffect, useState, type ReactNode } from "react";
+
+import { MousePointerClick } from "lucide-react";
+import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
+import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
+import { LeadsTo } from "./LeadsTo";
+
+/** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
+function useDraft<T>(value: T): [T, (next: T) => void] {
+  const [draft, setDraft] = useState(value);
+  const signature = JSON.stringify(value);
+  useEffect(() => setDraft(value), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [draft, setDraft];
+}
+
+type Kind = "fields" | "actions" | "lists" | "bindings" | "visibility";
+const FORMATS: [FieldRule["format"], string][] = [
+  ["text", "Texte"],
+  ["long_text", "Texte long"],
+  ["number", "Nombre"],
+  ["date", "Date"],
+  ["email", "E-mail"],
+  ["phone", "Téléphone"],
+];
+const OPERATORS: [string, string][] = [
+  ["==", "est"],
+  ["!=", "n’est pas"],
+  [">", "est plus grand que"],
+  ["<", "est plus petit que"],
+  ["not_empty", "est rempli"],
+  ["empty", "est vide"],
+];
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
+      <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex items-center gap-2 text-[13px]">
+      <span className="w-[112px] shrink-0 text-ink-muted">{label}</span>
+      <span className="min-w-0 flex-1">{children}</span>
+    </label>
+  );
+}
+
+const control = "input-area min-h-[34px] py-1 text-[13px]";
+
+/** Champ texte enregistré à la sortie du champ (pas à chaque frappe). */
+function LazyInput({ value, onCommit, placeholder, type = "text" }: { value: string; onCommit: (value: string) => void; placeholder?: string; type?: string }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      className={control}
+      type={type}
+      value={draft}
+      placeholder={placeholder}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => draft !== value && onCommit(draft)}
+      onKeyDown={(event) => event.key === "Enter" && (event.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+/**
+ * Propriétés de l'élément sélectionné : ce qu'il fait, réglé avec des menus plutôt qu'en écrivant
+ * au chat. Chaque réglage est vérifié, s'inscrit dans l'historique et peut être annulé.
+ */
+export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }: {
+  model: Model;
+  screen: Screen;
+  node: PNode | null;
+  onSelect: (node: PNode) => void;
+  onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
+  onLink: (target: string | null) => Promise<void>;
+}) {
+  if (!screen.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
+  if (!node) {
+    return (
+      <div className="flex flex-col items-start gap-2 p-4 text-sm leading-normal text-ink-muted">
+        <MousePointerClick className="h-5 w-5 text-ink-subtle" aria-hidden />
+        <p>Cliquez un élément de l’aperçu (en mode Éditer) pour régler ce qu’il fait : où il mène, ses règles, ce qu’il affiche, quand il apparaît.</p>
+      </div>
+    );
+  }
+  const behaviors = screen.behaviors;
+  const entities = model.entities;
+  const entity = (name: string | null | undefined) => entities.find((item) => item.name === name);
+  const group = screen.groups?.find((item) => item.container === node.id);
+  const parent = findParent(screen.root, node.id);
+  const parentGroup = parent ? screen.groups?.find((item) => item.container === parent.id) : undefined;
+  const inputs: PNode[] = [];
+  walk(screen.root, (child) => child.role === "input" && inputs.push(child));
+
+  return (
+    <div className="flex flex-col gap-4 overflow-y-auto p-4">
+      <div>
+        <p className="text-xs text-ink-subtle">{nodeKind(node)}</p>
+        <p className="text-[15px] font-bold text-ink">{nodeLabel(node)}</p>
+      </div>
+
+      {parentGroup && !group && (
+        <button type="button" className="btn-soft btn-sm self-start" onClick={() => parent && onSelect(parent)}>
+          Cet élément fait partie d’une liste : régler la liste
+        </button>
+      )}
+
+      {node.type !== "text" && !group && (
+        <Section title="Au clic">
+          <LeadsTo model={model} screen={screen} node={node} onSet={onLink} />
+          <VariantClick node={node} model={model} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
+        </Section>
+      )}
+
+      {node.role === "input" && (
+        <FieldSection rule={behaviors.fields?.[node.id]} entities={entities} onSet={(value) => onSet("fields", node.id, value)} />
+      )}
+
+      {node.type === "text" && (
+        <TextSection binding={behaviors.bindings?.[node.id]} entities={entities} onSet={(value) => onSet("bindings", node.id, value)} />
+      )}
+
+      {group && (
+        <ListSection
+          list={behaviors.lists?.[node.id]}
+          texts={group.texts.map((id) => findNode(screen.root, id)).filter((item): item is PNode => Boolean(item))}
+          inputs={inputs}
+          entities={entities}
+          screens={model.screens.filter((item) => item.id !== screen.id)}
+          onSet={(value) => onSet("lists", node.id, value)}
+        />
+      )}
+
+      <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
+    </div>
+  );
+}
+
+function VariantClick({ node, model, action, onSet }: { node: PNode; model: Model; action?: Action; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  const variants = node.component?.setKey ? model.variants?.[node.component.setKey] : undefined;
+  if (!node.component || !variants?.length) return null;
+  const choices: { value: string; label: string; type: "toggle" | "select"; props: Record<string, string> }[] = [];
+  for (const prop of Object.keys(node.component.props)) {
+    const values = [...new Set(variants.map((variant) => variant.props[prop]).filter(Boolean))].filter((value) => value !== node.component!.props[prop]);
+    if (values.length > 8) continue;
+    for (const value of values) {
+      choices.push({ value: `toggle|${prop}|${value}`, label: `Bascule ${prop} → ${value}`, type: "toggle", props: { [prop]: value } });
+      choices.push({ value: `select|${prop}|${value}`, label: `Sélection (onglets) ${prop} → ${value}`, type: "select", props: { [prop]: value } });
+    }
+  }
+  if (!choices.length) return null;
+  const current = action && (action.type === "toggle" || action.type === "select") && action.props ? `${action.type}|${Object.keys(action.props)[0]}|${Object.values(action.props)[0]}` : "";
+  return (
+    <Row label="Change d’état">
+      <select
+        className={control}
+        value={current}
+        onChange={(event) => {
+          const choice = choices.find((item) => item.value === event.target.value);
+          void onSet(choice ? { type: choice.type, props: choice.props } : null);
+        }}
+      >
+        <option value="">{node.change?.click ? "Comme dans Figma" : "Non"}</option>
+        {choices.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.label}
+          </option>
+        ))}
+      </select>
+    </Row>
+  );
+}
+
+function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: Entity[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  const [current, setCurrent] = useDraft<FieldRule>(rule ?? { entity: null, field: null, required: false, format: "text", message: "" });
+  const update = (patch: Partial<FieldRule>) => {
+    const next = { ...current, ...patch };
+    setCurrent(next);
+    void onSet(next);
+  };
+  const numeric = (value: string) => (value.trim() === "" ? null : Number(value.replace(",", ".")));
+  return (
+    <Section title="Champ">
+      <label className="flex items-center gap-2 text-[13px] text-ink">
+        <input type="checkbox" checked={current.required} onChange={(event) => update({ required: event.target.checked })} />
+        Obligatoire
+      </label>
+      <Row label="Format">
+        <select className={control} value={current.format} onChange={(event) => update({ format: event.target.value as FieldRule["format"] })}>
+          {FORMATS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      {current.format === "number" ? (
+        <>
+          <Row label="Minimum">
+            <LazyInput type="number" value={current.min !== undefined && current.min !== null ? String(current.min) : ""} onCommit={(value) => update({ min: numeric(value) ?? undefined })} />
+          </Row>
+          <Row label="Maximum">
+            <LazyInput type="number" value={current.max !== undefined && current.max !== null ? String(current.max) : ""} onCommit={(value) => update({ max: numeric(value) ?? undefined })} />
+          </Row>
+        </>
+      ) : (
+        <Row label="Longueur max">
+          <LazyInput type="number" value={current.max_length !== undefined && current.max_length !== null ? String(current.max_length) : ""} onCommit={(value) => update({ max_length: numeric(value) ?? undefined })} />
+        </Row>
+      )}
+      <Row label="Message d’erreur">
+        <LazyInput value={current.message} placeholder="Ex. : Indiquez un montant" onCommit={(value) => update({ message: value })} />
+      </Row>
+      {entities.length > 0 && (
+        <Row label="Enregistré dans">
+          <select
+            className={control}
+            value={current.entity && current.field ? `${current.entity}.${current.field}` : ""}
+            onChange={(event) => {
+              const [entityName, field] = event.target.value.split(".");
+              update({ entity: entityName || null, field: field || null });
+            }}
+          >
+            <option value="">Nulle part</option>
+            {entities.map((item) => (
+              <optgroup key={item.name} label={item.label}>
+                {item.fields.map((field) => (
+                  <option key={field.name} value={`${item.name}.${field.name}`}>
+                    {field.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </Row>
+      )}
+      {rule && (
+        <button type="button" className="self-start text-xs font-medium text-accent hover:underline" onClick={() => void onSet(null)}>
+          Retirer les règles
+        </button>
+      )}
+    </Section>
+  );
+}
+
+function TextSection({ binding, entities, onSet }: { binding?: TextBinding; entities: Entity[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  if (!entities.length) return null;
+  const current = binding ? (binding.aggregate === "count" ? `count|${binding.entity}` : binding.aggregate === "sum" ? `sum|${binding.entity}|${binding.field}` : `field|${binding.entity}|${binding.field}`) : "";
+  return (
+    <Section title="Affiche">
+      <select
+        className={control}
+        value={current}
+        aria-label="Ce que le texte affiche"
+        onChange={(event) => {
+          const [type, entityName, field] = event.target.value.split("|");
+          if (!type) return void onSet(null);
+          void onSet(type === "field" ? { entity: entityName, field } : { entity: entityName, field: field ?? null, aggregate: type });
+        }}
+      >
+        <option value="">Le texte de la maquette</option>
+        {entities.map((item) => (
+          <optgroup key={item.name} label={item.label}>
+            {item.fields.map((field) => (
+              <option key={field.name} value={`field|${item.name}|${field.name}`}>
+                {field.label} de l’élément choisi
+              </option>
+            ))}
+            <option value={`count|${item.name}`}>Nombre de « {item.label} »</option>
+            {item.fields.filter((field) => field.type === "number").map((field) => (
+              <option key={`sum${field.name}`} value={`sum|${item.name}|${field.name}`}>
+                Total de {field.label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </Section>
+  );
+}
+
+function ListSection({ list, texts, inputs, entities, screens, onSet }: {
+  list?: ListBinding;
+  texts: PNode[];
+  inputs: PNode[];
+  entities: Entity[];
+  screens: Screen[];
+  onSet: (value: Record<string, unknown> | null) => Promise<void>;
+}) {
+  if (!entities.length) {
+    return (
+      <Section title="Liste">
+        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (colonne de gauche), ou demandez au chat d’en générer.</p>
+      </Section>
+    );
+  }
+  const [current, setCurrent] = useDraft<ListBinding>(list ?? { entity: entities[0].name, template: "", items: [], fields: {}, target: null });
+  const fields = entities.find((item) => item.name === current.entity)?.fields ?? [];
+  const update = (patch: Partial<ListBinding>) => {
+    const next = { ...current, ...patch };
+    setCurrent(next);
+    void onSet(next);
+  };
+  return (
+    <Section title="Liste">
+      <Row label="Remplie par">
+        <select className={control} value={list ? current.entity : ""} onChange={(event) => (event.target.value ? update({ entity: event.target.value, fields: {} }) : void onSet(null))}>
+          <option value="">Les éléments de la maquette</option>
+          {entities.map((item) => (
+            <option key={item.name} value={item.name}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      {list && (
+        <>
+          {texts.map((text) => (
+            <Row key={text.id} label={`« ${nodeLabel(text).slice(0, 14)} »`}>
+              <select className={control} value={current.fields[text.id] ?? ""} onChange={(event) => update({ fields: { ...current.fields, [text.id]: event.target.value } })}>
+                <option value="">Texte de la maquette</option>
+                {fields.map((field) => (
+                  <option key={field.name} value={field.name}>
+                    {field.label}
+                  </option>
+                ))}
+              </select>
+            </Row>
+          ))}
+          <Row label="Au clic ouvre">
+            <select className={control} value={current.target ?? ""} onChange={(event) => update({ target: event.target.value || null })}>
+              <option value="">Rien</option>
+              {screens.map((screen) => (
+                <option key={screen.id} value={screen.id}>
+                  {screen.name}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="Trier par">
+            <select
+              className={control}
+              value={current.sort ? `${current.sort.field}|${current.sort.order}` : ""}
+              onChange={(event) => {
+                const [field, order] = event.target.value.split("|");
+                update({ sort: field ? { field, order: order as "asc" | "desc" } : undefined });
+              }}
+            >
+              <option value="">Ordre des données</option>
+              {fields.flatMap((field) => [
+                <option key={`${field.name}asc`} value={`${field.name}|asc`}>
+                  {field.label} (croissant)
+                </option>,
+                <option key={`${field.name}desc`} value={`${field.name}|desc`}>
+                  {field.label} (décroissant)
+                </option>,
+              ])}
+            </select>
+          </Row>
+          {inputs.length > 0 && (
+            <Row label="Recherche">
+              <select className={control} value={current.search ?? ""} onChange={(event) => update({ search: event.target.value || undefined })}>
+                <option value="">Aucune</option>
+                {inputs.map((input) => (
+                  <option key={input.id} value={input.id}>
+                    {nodeLabel(input)}
+                  </option>
+                ))}
+              </select>
+            </Row>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function VisibilitySection({ condition, model, entity, onSet }: {
+  condition?: Condition;
+  model: Model;
+  entity: (name: string | null | undefined) => Entity | undefined;
+  onSet: (value: Record<string, unknown> | null) => Promise<void>;
+}) {
+  const [current, setCurrent] = useDraft<Condition>(condition ?? {});
+  const profiles = model.profiles ?? [];
+  const save = (next: Condition) => {
+    setCurrent(next);
+    const hasData = next.entity && next.field && next.op;
+    void onSet(hasData || next.profiles?.length ? { ...next } : null);
+  };
+  const fields = entity(current.entity)?.fields ?? [];
+  return (
+    <Section title="Visible">
+      {profiles.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] text-ink-muted">Pour les profils (aucun coché : tous)</span>
+          {profiles.map((profile) => (
+            <label key={profile.id} className="flex items-center gap-2 text-[13px] text-ink">
+              <input
+                type="checkbox"
+                checked={current.profiles?.includes(profile.id) ?? false}
+                onChange={(event) => {
+                  const list = new Set(current.profiles ?? []);
+                  if (event.target.checked) list.add(profile.id);
+                  else list.delete(profile.id);
+                  save({ ...current, profiles: [...list] });
+                }}
+              />
+              {profile.name}
+            </label>
+          ))}
+        </div>
+      )}
+      {model.entities.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] text-ink-muted">Seulement si une donnée…</span>
+          <select
+            className={control}
+            aria-label="Donnée de la condition"
+            value={current.entity && current.field ? `${current.entity}.${current.field}` : ""}
+            onChange={(event) => {
+              const [entityName, field] = event.target.value.split(".");
+              if (!entityName) {
+                const rest = { ...current };
+                delete rest.entity;
+                delete rest.field;
+                delete rest.op;
+                delete rest.value;
+                return save(rest);
+              }
+              save({ ...current, entity: entityName, field, op: current.op ?? "==" });
+            }}
+          >
+            <option value="">Toujours</option>
+            {model.entities.map((item) => (
+              <optgroup key={item.name} label={item.label}>
+                {item.fields.map((field) => (
+                  <option key={field.name} value={`${item.name}.${field.name}`}>
+                    {field.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          {current.entity && current.field && (
+            <div className="flex gap-1.5">
+              <select className={`${control} w-auto`} aria-label="Comparaison" value={current.op ?? "=="} onChange={(event) => save({ ...current, op: event.target.value as Condition["op"] })}>
+                {OPERATORS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              {current.op !== "empty" && current.op !== "not_empty" && (
+                <span className="min-w-0 flex-1">
+                  {fields.find((field) => field.name === current.field)?.options?.length ? (
+                    <select className={control} aria-label="Valeur" value={String(current.value ?? "")} onChange={(event) => save({ ...current, value: event.target.value })}>
+                      <option value="">…</option>
+                      {fields.find((field) => field.name === current.field)!.options!.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <LazyInput value={String(current.value ?? "")} placeholder="Valeur" onCommit={(value) => save({ ...current, value })} />
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {!profiles.length && !model.entities.length && <p className="text-[13px] text-ink-muted">Toujours. Ajoutez des profils ou des données pour poser une condition.</p>}
+    </Section>
+  );
+}

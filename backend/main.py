@@ -1,8 +1,10 @@
 """HTTP API of ProtoLab, and the compiled interface (frontend/dist) served from the same process."""
 from __future__ import annotations
 
+import io
 import json
 import re
+import zipfile
 import unicodedata
 from typing import Any
 
@@ -11,13 +13,17 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import chat_editor
 import project_store as store
+from data_import import DataError, read_data_file
 from ai_enrichment import analyze_context, enrich_screen
 from app_info import APP_ID, APP_NAME, VERSION
 from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
-from library_reader import LibraryError, library_summary, merge_library, read_library
-from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured
+from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
+from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
+from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
+import screen_match
 from prototype_builder import Assembly, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
 
@@ -54,8 +60,8 @@ def _read_json_upload(file: UploadFile) -> Any:
 
 def _assembly(project: dict[str, Any]) -> Assembly:
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
-    figma = store.read_figma(project["id"]) if project.get("figma") else None
-    return assemble(project, context, store.read_specs(project), figma, store.load_global_library())
+    return assemble(project, context, store.read_specs(project), store.read_figma_files(project), store.load_global_library(),
+                    store.read_mapline(project))
 
 
 def _require_llm() -> None:
@@ -95,17 +101,64 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
             "error": result.mermaid_error,
         }
     assigned = {screen["spec"]: screen["name"] for screen in result.screens if screen["spec"]}
+    global_library = store.load_global_library()
     return {
         "id": project["id"],
         "name": project["name"],
         "updated_at": project.get("updated_at"),
         "context": context,
         "specs": [{**spec, "screen": assigned.get(spec["id"])} for spec in project.get("specs") or []],
-        "figma": {**project["figma"], **figma_summary(result)} if project.get("figma") else None,
-        "library": {**library_summary(project.get("library")), "inventory": result.inventory.get("counts")} if project.get("library") else None,
-        "global_library": library_summary(store.load_global_library()) if store.load_global_library() else None,
+        "figma": figma_summary(result) if result.files else None,
+        "library": {**library_summary(project.get("library"), [global_library]), "inventory": result.inventory.get("counts")} if project.get("library") else None,
+        "global_library": library_summary(global_library) if global_library else None,
         "analysis": _analysis_summary(project),
         "versions": project.get("versions") or [],
+        "mapline": _mapline_summary(project, result),
+        "images": _images_summary(project, result),
+        "profiles": project.get("profiles") or [],
+        "suggested_profiles": [item.get("name", "") for item in (project.get("analysis") or {}).get("profiles") or []
+                               if item.get("name") and item.get("name") not in {p["name"] for p in project.get("profiles") or []}],
+    }
+
+
+def _images_summary(project: dict[str, Any], result: Assembly) -> dict[str, Any]:
+    from figma_reader import iter_nodes
+
+    images = project.get("images") or {}
+    fills = images.get("fills") or {}
+    used = {(node.get("image") or {}).get("ref") for root in result.roots.values() for node in iter_nodes(root) if isinstance(node.get("image"), dict)}
+    used.discard("")
+    used.discard(None)
+    renders = images.get("renders") or {}
+    return {
+        "fills": len(fills),
+        "renders": sum(1 for frame_id in renders if frame_id in result.frames),
+        "used": len(used),
+        "missing": sorted(ref for ref in used if ref not in fills)[:50],
+        "missing_count": sum(1 for ref in used if ref not in fills),
+    }
+
+
+def _mapline_summary(project: dict[str, Any], result: Assembly) -> dict[str, Any] | None:
+    choice = project.get("mapline")
+    data = store.read_mapline(project) if choice else None
+    if not choice or not data:
+        return None
+    sitemaps = data.get("sitemaps") or []
+    current = next((item for item in sitemaps if item["id"] == choice.get("sitemap_id")), sitemaps[0] if sitemaps else None)
+    planned = [screen for screen in result.screens if screen.get("mapline")]
+    return {
+        "name": choice.get("name", ""),
+        "imported_at": choice.get("imported_at", ""),
+        "title": data.get("title", ""),
+        "sitemap_id": current["id"] if current else None,
+        "sitemaps": [{"id": item["id"], "name": item["name"], "screens": count_screens(item["sitemap"])} for item in sitemaps],
+        "flows": [{"id": item["id"], "name": item["name"], "linked": linked_cards(current["sitemap"], item["id"]) if current else 0,
+                   "used": item["id"] in (choice.get("flows") or [])} for item in data.get("flows") or []],
+        "screens": len(planned),
+        "with_mockup": sum(1 for screen in planned if screen["frame"]),
+        "missing_extras": len(result.missing_extras),
+        "outside": sum(1 for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]),
     }
 
 
@@ -132,7 +185,8 @@ def portal_health() -> dict[str, str]:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"configured": is_custom_configured(), "missing": get_missing_settings(), "model": get_model_name(), "version": VERSION}
+    return {"configured": is_custom_configured(), "missing": get_missing_settings(), "model": get_model_name(), "version": VERSION,
+            "vision": vision_enabled()}
 
 
 # --- Projects ------------------------------------------------------------------------------
@@ -224,56 +278,296 @@ def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/projects/{project_id}/figma")
-def upload_figma(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
-    project = _project(project_id)
-    payload = _read_json_upload(file)
+def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """Adds Figma exports: one screen, several, or a page per file. A file imported again under the
+    same name replaces the previous one; a frame found again replaces its earlier version."""
     from figma_reader import FigmaError, default_page_id, list_pages, load_figma
 
-    try:
-        pages = list_pages(load_figma(payload))
-    except FigmaError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if not any(page["frames"] for page in pages):
-        raise HTTPException(status_code=422, detail="Aucune frame trouvée dans ce JSON : exportez la page qui contient les écrans.")
-    store.write_figma(project_id, payload)
-    previous_page = (project.get("figma") or {}).get("page_id")
-    page_id = previous_page if any(page["id"] == previous_page for page in pages) else default_page_id(pages)
-    project["figma"] = {"name": file.filename or "maquette.json", "imported_at": store.now(), "page_id": page_id}
+    project = _project(project_id)
+    metas = store.figma_files(project)
+    errors: list[dict[str, str]] = []
+    added = 0
+    for upload in files:
+        name = (upload.filename or "maquette.json").replace("\\", "/")
+        try:
+            payload = json.loads(_read_upload(upload))
+            pages = list_pages(load_figma(payload))
+        except ValueError as exc:
+            message = str(exc) if isinstance(exc, FigmaError) else "JSON invalide"
+            errors.append({"file": name, "message": message})
+            continue
+        if not any(page["frames"] for page in pages):
+            errors.append({"file": name, "message": "aucun écran trouvé : exportez un écran, ou la page qui contient les écrans"})
+            continue
+        existing = next((meta for meta in metas if meta["name"] == name), None)
+        meta = existing or {"id": store.new_id(), "name": name}
+        meta.update({"imported_at": store.now(), "page_id": default_page_id(pages)})
+        _embedded_images(project, payload)
+        if isinstance(payload, dict):
+            payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
+        store.write_figma_file(project_id, meta["id"], payload)
+        if not existing:
+            metas.append(meta)
+        added += 1
+    if not added and errors:
+        raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]))
     store.save_project(project)
-    return _overview(project)
+    return {**_overview(project), "imported": added, "import_errors": errors}
 
 
 class PagePayload(BaseModel):
     page_id: str
 
 
-@app.put("/api/projects/{project_id}/figma/page")
-def choose_page(project_id: str, payload: PagePayload) -> dict[str, Any]:
+@app.put("/api/projects/{project_id}/figma/{file_id}/page")
+def choose_page(project_id: str, file_id: str, payload: PagePayload) -> dict[str, Any]:
     project = _project(project_id)
-    if not project.get("figma"):
-        raise HTTPException(status_code=404, detail="Aucune maquette importée.")
-    project["figma"]["page_id"] = payload.page_id
+    meta = next((meta for meta in store.figma_files(project) if meta["id"] == file_id), None)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="Export Figma introuvable.")
+    meta["page_id"] = payload.page_id
     store.save_project(project)
     return _overview(project)
 
 
-@app.delete("/api/projects/{project_id}/figma")
-def delete_figma(project_id: str) -> dict[str, Any]:
+@app.delete("/api/projects/{project_id}/figma/{file_id}")
+def delete_figma(project_id: str, file_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    store.delete_file(project_id, "figma.json")
-    project["figma"] = None
+    project["figma_files"] = [meta for meta in store.figma_files(project) if meta["id"] != file_id]
+    store.delete_figma_file(project_id, file_id)
     store.save_project(project)
     return _overview(project)
+
+
+FRAME_ID = re.compile(r"^I?\d+[:_-]\d+(?:;\d+[:_-]\d+)*$")
+IMAGE_EXTENSIONS = tuple(f".{ext}" for ext in store.IMAGE_TYPES)
+
+
+def _save_image(project: dict[str, Any], stem: str, extension: str, content: bytes, frames: dict[str, str], kind: str | None = None) -> str:
+    """An image of the mockup (a fill, named after its Figma image reference) or the render of a
+    frame by Figma (named after the frame id, or its name), for the fidelity check."""
+    images = project.setdefault("images", {"fills": {}, "renders": {}})
+    name = store.image_file_name(stem, extension)
+    frame_id = None
+    if kind != "fill":
+        if FRAME_ID.match(stem):
+            frame_id = re.sub(r"(\d+)[_-](\d+)", r"\1:\2", stem)
+        else:
+            frame_id = frames.get(normalize_name(stem))
+    if kind == "render" and frame_id is None:
+        frame_id = stem
+    store.write_image(project["id"], ("render-" if frame_id else "") + name, content)
+    if frame_id:
+        images["renders"][frame_id] = "render-" + name
+        return "render"
+    images["fills"][stem] = name
+    return "fill"
+
+
+def normalize_name(text: str) -> str:
+    from context_reader import normalize
+
+    return normalize(text)
+
+
+@app.post("/api/projects/{project_id}/images")
+def upload_images(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """Images of the mockup and renders of the frames: image files, or a .zip of them."""
+    project = _project(project_id)
+    result = _assembly(project)
+    frames = {normalize_name(frame["name"]): frame_id for frame_id, frame in result.frames.items()}
+    counts = {"fill": 0, "render": 0}
+    errors: list[dict[str, str]] = []
+
+    def take(filename: str, content: bytes) -> None:
+        base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        if "." not in base or not base.lower().endswith(IMAGE_EXTENSIONS):
+            errors.append({"file": base, "message": "pas une image (png, jpg, webp, gif, svg)"})
+            return
+        if len(content) > 15_000_000:
+            errors.append({"file": base, "message": "image trop lourde (15 Mo au plus)"})
+            return
+        stem, extension = base.rsplit(".", 1)
+        counts[_save_image(project, stem, extension, content, frames)] += 1
+
+    for upload in files:
+        raw = upload.file.read()
+        name = upload.filename or "image.png"
+        if name.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for info in archive.infolist():
+                        if not info.is_dir() and not info.filename.startswith("__MACOSX"):
+                            take(info.filename, archive.read(info))
+            except zipfile.BadZipFile:
+                errors.append({"file": name, "message": "archive illisible"})
+        else:
+            take(name, raw)
+    if not counts["fill"] and not counts["render"]:
+        raise HTTPException(status_code=422, detail="; ".join(f"{e['file']} : {e['message']}" for e in errors[:5]) or "Aucune image.")
+    store.save_project(project)
+    return {**_overview(project), "imported": counts["fill"] + counts["render"], "import_errors": errors}
+
+
+@app.get("/api/projects/{project_id}/images/{name}")
+def get_image(project_id: str, name: str) -> FileResponse:
+    try:
+        path = store.image_path(project_id, name)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Image introuvable.") from exc
+    return FileResponse(path, media_type=store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png"),
+                        headers={"Cache-Control": "max-age=3600"})
+
+
+@app.delete("/api/projects/{project_id}/images")
+def delete_images(project_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    store.delete_images(project_id)
+    project["images"] = {"fills": {}, "renders": {}}
+    store.save_project(project)
+    return _overview(project)
+
+
+def _embedded_images(project: dict[str, Any], payload: Any) -> int:
+    """Images joined to a Figma export by the script: {"images": {ref: data URL}, "renders": {frame id: data URL}}."""
+    import base64
+
+    if not isinstance(payload, dict):
+        return 0
+    count = 0
+    for key, kind in (("images", "fill"), ("renders", "render")):
+        entries = payload.get(key)
+        if not isinstance(entries, dict):
+            continue
+        for ref, url in entries.items():
+            match = re.match(r"^data:image/(png|jpeg|webp|gif|svg\+xml);base64,(.+)$", str(url), re.S)
+            if not match:
+                continue
+            extension = {"jpeg": "jpg", "svg+xml": "svg"}.get(match.group(1), match.group(1))
+            try:
+                content = base64.b64decode(match.group(2))
+            except ValueError:
+                continue
+            _save_image(project, re.sub(r"[^A-Za-z0-9:;_-]", "-", str(ref))[:120], extension, content, {}, kind)
+            count += 1
+    return count
+
+
+@app.post("/api/projects/{project_id}/mapline")
+def upload_mapline(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
+    """The Mapline project: its sitemap gives the screens to make; its flows, when chosen, the path."""
+    project = _project(project_id)
+    try:
+        data = read_mapline(_read_json_upload(file))
+    except MaplineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    previous = project.get("mapline") or {}
+    sitemap_ids = [item["id"] for item in data["sitemaps"]]
+    flow_ids = {item["id"] for item in data["flows"]}
+    store.write_mapline(project_id, data)
+    project["mapline"] = {
+        "name": file.filename or "projet.mapline",
+        "imported_at": store.now(),
+        "sitemap_id": previous.get("sitemap_id") if previous.get("sitemap_id") in sitemap_ids else sitemap_ids[0],
+        "flows": [flow for flow in previous.get("flows") or [] if flow in flow_ids],
+    }
+    store.save_project(project)
+    return _overview(project)
+
+
+class MaplineChoice(BaseModel):
+    sitemap_id: str | None = None
+    flows: list[str] | None = None
+
+
+@app.put("/api/projects/{project_id}/mapline")
+def choose_mapline(project_id: str, payload: MaplineChoice) -> dict[str, Any]:
+    project = _project(project_id)
+    data = store.read_mapline(project)
+    if not data:
+        raise HTTPException(status_code=404, detail="Aucune arborescence Mapline importée.")
+    if payload.sitemap_id is not None:
+        if not any(item["id"] == payload.sitemap_id for item in data["sitemaps"]):
+            raise HTTPException(status_code=404, detail="Arborescence introuvable.")
+        project["mapline"]["sitemap_id"] = payload.sitemap_id
+    if payload.flows is not None:
+        known = {item["id"] for item in data["flows"]}
+        project["mapline"]["flows"] = [flow for flow in payload.flows if flow in known]
+    store.save_project(project)
+    return _overview(project)
+
+
+@app.delete("/api/projects/{project_id}/mapline")
+def delete_mapline(project_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    project["mapline"] = None
+    store.delete_file(project_id, "mapline.json")
+    store.save_project(project)
+    return _overview(project)
+
+
+def _read_library_files(files: list[UploadFile]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Every library file of the upload (a .zip counts for all the .json it holds). A file that is
+    not recognised is reported and skipped: the others are imported."""
+    imported: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+
+    def take(name: str, raw: bytes) -> None:
+        try:
+            payload = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError):
+            errors.append({"file": name, "message": "JSON invalide"})
+            return
+        try:
+            imported.append(read_library(payload, name))
+        except LibraryError as exc:
+            errors.append({"file": name, "message": str(exc)})
+
+    for upload in files:
+        name = (upload.filename or "bibliotheque.json").replace("\\", "/")
+        raw = upload.file.read()
+        if name.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for entry in archive.infolist():
+                        entry_name = entry.filename
+                        if entry.is_dir() or not entry_name.lower().endswith(".json") or "__MACOSX" in entry_name or entry_name.rsplit("/", 1)[-1].startswith("."):
+                            continue
+                        take(entry_name, archive.read(entry))
+            except zipfile.BadZipFile:
+                errors.append({"file": name, "message": "archive zip illisible"})
+        else:
+            take(name, raw)
+    if not imported and errors:
+        detail = "; ".join(f"{error['file']} : {error['message']}" for error in errors[:5])
+        raise HTTPException(status_code=422, detail=f"Aucun fichier importé. {detail}")
+    return imported, errors
+
+
+def _global_view(library: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not library:
+        return None
+    tokens, _ = merged_tokens([library])
+    return {
+        **library_summary(library),
+        "components_list": [{"name": c.get("set") or c.get("name", ""), "key": c.get("key", "")} for c in merged_components(library)][:500],
+        "tokens_list": tokens[:800],
+    }
 
 
 @app.post("/api/projects/{project_id}/library")
-def upload_project_library(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
+def upload_project_library(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     project = _project(project_id)
-    try:
-        imported = read_library(_read_json_upload(file), file.filename or "bibliotheque.json")
-    except LibraryError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    project["library"] = merge_library(project.get("library"), imported)
+    imported, errors = _read_library_files(files)
+    project["library"] = add_files(project.get("library"), imported, store.now())
+    store.save_project(project)
+    return {**_overview(project), "imported": len(imported), "import_errors": errors}
+
+
+@app.delete("/api/projects/{project_id}/library/files/{file_id}")
+def delete_project_library_file(project_id: str, file_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    project["library"] = remove_file(project.get("library"), file_id)
     store.save_project(project)
     return _overview(project)
 
@@ -291,21 +585,22 @@ def delete_project_library(project_id: str) -> dict[str, Any]:
 
 @app.get("/api/libraries/global")
 def global_library() -> dict[str, Any] | None:
-    library = store.load_global_library()
-    if not library:
-        return None
-    return {**library_summary(library), "components_list": [{"name": c["set"] or c["name"], "key": c["key"]} for c in library.get("components") or []][:500],
-            "tokens_list": (library.get("tokens") or library.get("style_tokens") or [])[:500]}
+    return _global_view(store.load_global_library())
 
 
 @app.post("/api/libraries/global")
-def upload_global_library(file: UploadFile = File(...)) -> dict[str, Any] | None:
-    try:
-        imported = read_library(_read_json_upload(file), file.filename or "design-system.json")
-    except LibraryError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    store.save_global_library(merge_library(store.load_global_library(), imported))
-    return global_library()
+def upload_global_library(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    imported, errors = _read_library_files(files)
+    library = add_files(store.load_global_library(), imported, store.now())
+    store.save_global_library(library)
+    return {"library": _global_view(library), "imported": len(imported), "import_errors": errors}
+
+
+@app.delete("/api/libraries/global/files/{file_id}")
+def delete_global_library_file(file_id: str) -> dict[str, Any] | None:
+    library = remove_file(store.load_global_library(), file_id)
+    store.save_global_library(library)
+    return _global_view(library)
 
 
 @app.delete("/api/libraries/global")
@@ -326,7 +621,7 @@ def structure(project_id: str) -> dict[str, Any]:
         "screens": [
             {**screen, "frame_name": (result.frames.get(screen["frame"] or "") or {}).get("name"),
              "enriched": behaviors.get(screen["id"], {}).get("at"),
-             "behavior_counts": {key: len(behaviors.get(screen["id"], {}).get(key) or {}) for key in ("fields", "actions", "lists", "bindings")}}
+             "behavior_counts": {key: len(behaviors.get(screen["id"], {}).get(key) or {}) for key in ("fields", "actions", "lists", "bindings", "visibility")}}
             for screen in result.screens
         ],
         "start": result.start,
@@ -336,9 +631,11 @@ def structure(project_id: str) -> dict[str, Any]:
         "inventory": result.inventory,
         "mermaid_error": result.mermaid_error,
         "has_context": bool(project.get("context")),
-        "has_figma": bool(project.get("figma")),
+        "has_figma": bool(result.frames),
         "analysis": _analysis_summary(project),
         "decisions": result.structure.get("decisions") or [],
+        "source": result.source,
+        "missing_extras": result.missing_extras,
     }
 
 
@@ -439,6 +736,270 @@ def clear_behaviors(project_id: str, screen_id: str) -> dict[str, Any]:
     return structure(project_id)
 
 
+# --- Editor: chat, history, data ----------------------------------------------------------------------
+
+
+def _screen_context(project: dict[str, Any], screen_id: str) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], str | None]:
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id and not item["excluded"]), None)
+    if screen is None:
+        raise HTTPException(status_code=404, detail="Écran introuvable.")
+    root = result.roots.get(screen["frame"] or "")
+    if root is None:
+        raise HTTPException(status_code=400, detail="Cet écran n’a pas encore de maquette : importez son JSON Figma pour le rendre interactif.")
+    frame_to_screen = {item["frame"]: item["id"] for item in result.screens if item["frame"] and not item["excluded"]}
+    from prototype_builder import _resolve_navigation
+
+    root = _resolve_navigation(root, screen, frame_to_screen)
+    screens = [{"id": item["id"], "name": item["name"]} for item in result.screens if not item["excluded"]]
+    spec = store.read_specs(project).get(screen["spec"] or "") if screen["spec"] else None
+    note = (screen.get("mapline") or {}).get("note")
+    if note:
+        spec = (spec + "\n\n" if spec else "") + f"Contenu attendu (arborescence Mapline) : {note}"
+    return screen, root, screens, spec
+
+
+IMAGE_URL = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+MAX_IMAGE_CHARS = 6_000_000
+
+
+def _image(value: str | None) -> str | None:
+    """A capture sent by the interface (data URL), kept only when the model reads images."""
+    if not value or not vision_enabled():
+        return None
+    if len(value) > MAX_IMAGE_CHARS or not IMAGE_URL.match(value):
+        raise HTTPException(status_code=422, detail="Capture d’écran illisible ou trop lourde.")
+    return value
+
+
+class ChatPayload(BaseModel):
+    message: str
+    selection: str | None = None
+    # Capture of the screen as shown (data URL), for a model that reads images.
+    image: str | None = None
+
+
+@app.get("/api/projects/{project_id}/screens/{screen_id}/chat")
+def chat_history(project_id: str, screen_id: str) -> list[dict[str, Any]]:
+    return ((_project(project_id).get("chat") or {}).get(screen_id) or [])[-100:]
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/chat")
+def chat(project_id: str, screen_id: str, payload: ChatPayload) -> dict[str, Any]:
+    project = _project(project_id)
+    if not payload.message.strip():
+        raise HTTPException(status_code=422, detail="La demande est vide.")
+    _require_llm()
+    screen, root, screens, spec = _screen_context(project, screen_id)
+    image = _image(payload.image)
+    try:
+        entry = chat_editor.ask(project, payload.message.strip()[:2000], screen, root, payload.selection, screens, spec, image=image)
+    except Exception as exc:  # noqa: BLE001 - every failure of the model is reported the same way
+        raise _model_error(exc) from exc
+    store.save_project(project)
+    return entry
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/chat/{entry_id}/undo")
+def chat_undo(project_id: str, screen_id: str, entry_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    try:
+        entry = chat_editor.undo(project, screen_id, entry_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Demande introuvable.") from exc
+    except chat_editor.UndoConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    store.save_project(project)
+    return entry
+
+
+class LinkPayload(BaseModel):
+    node: str
+    # A screen id, "back" for the previous screen, or null to remove the link.
+    target: str | None = None
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/links")
+def set_link(project_id: str, screen_id: str, payload: LinkPayload) -> dict[str, Any]:
+    """« Mène à… » without the model: kept in the history like a request of the chat, so undoable."""
+    project = _project(project_id)
+    screen, root, screens, _ = _screen_context(project, screen_id)
+    try:
+        entry = chat_editor.set_link(project, screen, root, payload.node, payload.target, screens)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store.save_project(project)
+    return entry
+
+
+class BehaviorPayload(BaseModel):
+    kind: str
+    key: str
+    # The behaviour as the model would write it (without "node"/"container"); null removes it.
+    value: dict[str, Any] | None = None
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/behaviors")
+def set_behavior(project_id: str, screen_id: str, payload: BehaviorPayload) -> dict[str, Any]:
+    """The properties panel: one behaviour set without the model, undoable."""
+    project = _project(project_id)
+    screen, root, screens, _ = _screen_context(project, screen_id)
+    try:
+        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store.save_project(project)
+    return entry
+
+
+@app.delete("/api/projects/{project_id}/screens/{screen_id}/behaviors/{kind}/{key}")
+def remove_behavior(project_id: str, screen_id: str, kind: str, key: str) -> dict[str, Any]:
+    project = _project(project_id)
+    screen, root, screens, _ = _screen_context(project, screen_id)
+    entry = chat_editor.remove_behavior(project, screen, root, kind, key, screens)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Comportement introuvable.")
+    store.save_project(project)
+    return entry
+
+
+class FidelityPayload(BaseModel):
+    image: str
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/fidelity")
+def describe_fidelity(project_id: str, screen_id: str, payload: FidelityPayload) -> dict[str, Any]:
+    """The differences between the Figma render of a screen and its capture in the prototype."""
+    import base64
+
+    import fidelity
+
+    project = _project(project_id)
+    _require_llm()
+    if not vision_enabled():
+        raise HTTPException(status_code=400, detail="Il faut un modèle qui lit les images (Paramètres → Options avancées).")
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    render_name = ((project.get("images") or {}).get("renders") or {}).get((screen or {}).get("frame") or "")
+    if screen is None or not render_name:
+        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez le rendu de l’écran (colonne de gauche, Images).")
+    try:
+        path = store.image_path(project_id, render_name)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Rendu Figma introuvable.") from exc
+    mime = store.IMAGE_TYPES.get(render_name.rsplit(".", 1)[-1].lower(), "image/png")
+    reference = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+    image = _image(payload.image)
+    try:
+        differences = fidelity.describe(screen["name"], reference, image or "")
+    except Exception as exc:  # noqa: BLE001
+        raise _model_error(exc) from exc
+    return {"differences": differences}
+
+
+class ProfileItem(BaseModel):
+    id: str | None = None
+    name: str
+    start: str | None = None
+
+
+class ProfilesPayload(BaseModel):
+    profiles: list[ProfileItem]
+
+
+@app.put("/api/projects/{project_id}/profiles")
+def update_profiles(project_id: str, payload: ProfilesPayload) -> dict[str, Any]:
+    """Test profiles (requester, manager…): each can start on its own screen, and elements can be
+    shown to some profiles only."""
+    from ai_enrichment import slug
+
+    project = _project(project_id)
+    profiles, used = [], set()
+    for item in payload.profiles[:20]:
+        name = item.name.strip()[:60]
+        if not name:
+            continue
+        base = item.id if item.id and store.SAFE_ID.match(item.id) else (slug(name) or "profil")
+        profile_id, counter = base, 2
+        while profile_id in used:
+            profile_id, counter = f"{base}_{counter}", counter + 1
+        used.add(profile_id)
+        profiles.append({"id": profile_id, "name": name, "start": item.start or None})
+    project["profiles"] = profiles
+    store.save_project(project)
+    return _overview(project)
+
+
+class MatchPayload(BaseModel):
+    # Capture of each frame to place, by screen id, for a model that reads images.
+    images: dict[str, str] = {}
+
+
+@app.post("/api/projects/{project_id}/match")
+def match_screens(project_id: str, payload: MatchPayload) -> dict[str, Any]:
+    """Which frame outside the structure is which planned screen: proposals to confirm one by one."""
+    project = _project(project_id)
+    _require_llm()
+    result = _assembly(project)
+    names = {screen["id"]: screen["name"] for screen in result.screens}
+    candidates = [
+        {"id": screen["id"], "name": screen["name"], "frame": screen["frame"], "texts": screen_match.screen_texts(result.roots.get(screen["frame"] or ""))}
+        for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]
+    ]
+    targets = [
+        {"id": screen["id"], "name": screen["name"], "kind": "écran", "parent": names.get((screen.get("mapline") or {}).get("parent") or ""),
+         "note": (screen.get("mapline") or {}).get("note", "")}
+        for screen in result.screens if screen["kind"] == "deduced" and not screen["excluded"]
+    ] + [
+        {"id": extra["id"], "name": extra["name"], "kind": screen_match.KIND_LABELS.get(extra.get("extra_kind") or "", "modale"),
+         "parent": names.get(extra.get("parent") or ""), "note": ""}
+        for extra in result.missing_extras
+    ]
+    if not candidates or not targets:
+        raise HTTPException(status_code=400, detail="Rien à rapprocher : il faut des maquettes hors structure et des écrans prévus sans maquette.")
+    images = [_image(payload.images.get(item["id"])) for item in candidates[:screen_match.MAX_CANDIDATES_WITH_IMAGES]]
+    with_images = bool(images) and all(images)
+    candidates = candidates[: screen_match.MAX_CANDIDATES_WITH_IMAGES if with_images else screen_match.MAX_CANDIDATES]
+    try:
+        proposals = screen_match.propose(candidates, targets, [image for image in images if image] if with_images else None)
+    except Exception as exc:  # noqa: BLE001
+        raise _model_error(exc) from exc
+    return {"proposals": proposals, "with_images": with_images, "candidates": len(candidates)}
+
+
+@app.post("/api/projects/{project_id}/data")
+def upload_data(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """Fictitious data from a spreadsheet (CSV) or a JSON file: one object per file, named after it."""
+    project = _project(project_id)
+    imported, errors = [], []
+    for upload in files:
+        try:
+            imported.extend(read_data_file(upload.filename or "donnees.csv", upload.file.read()))
+        except DataError as exc:
+            errors.append({"file": upload.filename or "", "message": str(exc)})
+    if not imported:
+        raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors) or "Aucune donnée.")
+    analysis = project.get("analysis") or {"entities": [], "seed": {}, "profiles": []}
+    names = {item["entity"]["name"] for item in imported}
+    analysis["entities"] = [e for e in analysis.get("entities") or [] if e["name"] not in names] + [item["entity"] for item in imported]
+    analysis["seed"] = {**(analysis.get("seed") or {}), **{item["entity"]["name"]: item["records"] for item in imported}}
+    analysis["at"] = store.now()
+    project["analysis"] = analysis
+    store.save_project(project)
+    return {"analysis": _analysis_summary(project), "import_errors": errors}
+
+
+@app.delete("/api/projects/{project_id}/data/{entity}")
+def delete_data(project_id: str, entity: str) -> dict[str, Any]:
+    project = _project(project_id)
+    analysis = project.get("analysis") or {}
+    analysis["entities"] = [e for e in analysis.get("entities") or [] if e["name"] != entity]
+    (analysis.get("seed") or {}).pop(entity, None)
+    project["analysis"] = analysis
+    store.save_project(project)
+    return {"analysis": _analysis_summary(project)}
+
+
 # --- Prototype, versions, export ---------------------------------------------------------------------
 
 
@@ -500,11 +1061,34 @@ def export(project_id: str, version: str | None = None) -> Response:
         label = "brouillon"
     title = f"{project['name']} – {label}" if label else project["name"]
     try:
-        content = build_html(model, title)
+        content = build_html(_embed_images(project_id, model), title)
     except PlayerMissing as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     filename = f"{_safe_filename(project['name'], 'prototype')}-{_safe_filename(label, 'version')}.html"
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
+    """The exported file works offline: the images of the project go inside it."""
+    import base64
+
+    prefix = f"/api/projects/{project_id}/images/"
+
+    def inline(url: Any) -> Any:
+        if not isinstance(url, str) or not url.startswith(prefix):
+            return url
+        name = url[len(prefix):]
+        try:
+            path = store.image_path(project_id, name)
+        except store.NotFound:
+            return None
+        mime = store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png")
+        return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+
+    model = {**model, "images": {ref: inline(url) for ref, url in (model.get("images") or {}).items()}}
+    model["images"] = {ref: url for ref, url in model["images"].items() if url}
+    model["screens"] = [{**screen, "reference": None} for screen in model.get("screens") or []]
+    return model
 
 
 # --- Interface ----------------------------------------------------------------------------------------

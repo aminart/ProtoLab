@@ -54,3 +54,60 @@
     @apply bg-ia-soft text-ia;
   }
 }
+
+/* Vue d'ensemble : l'arborescence en organigramme, avec ses traits de liaison. */
+@layer components {
+  .ov-branch {
+    @apply relative m-0 flex justify-center p-0;
+    padding-top: 24px;
+  }
+  .ov-tree > .ov-branch {
+    padding-top: 0;
+  }
+  .ov-node {
+    @apply relative flex list-none flex-col items-center;
+    padding: 24px 8px 0;
+  }
+  .ov-tree > .ov-branch > .ov-node {
+    padding-top: 0;
+  }
+  .ov-node::before,
+  .ov-node::after {
+    @apply absolute border-t-[1.5px] border-line-strong;
+    content: "";
+    top: 0;
+    right: 50%;
+    width: 50%;
+    height: 24px;
+  }
+  .ov-node::after {
+    @apply border-l-[1.5px];
+    right: auto;
+    left: 50%;
+  }
+  .ov-tree > .ov-branch > .ov-node::before,
+  .ov-tree > .ov-branch > .ov-node::after,
+  .ov-node:only-child::before {
+    display: none;
+  }
+  .ov-node:only-child::after {
+    @apply rounded-none border-t-0;
+  }
+  .ov-node:first-child::before,
+  .ov-node:last-child::after {
+    @apply border-0;
+  }
+  .ov-node:last-child::before {
+    @apply rounded-tr-md border-r-[1.5px];
+  }
+  .ov-node:first-child:not(:only-child)::after {
+    @apply rounded-tl-md;
+  }
+  .ov-node > .ov-branch::before {
+    @apply absolute border-l-[1.5px] border-line-strong;
+    content: "";
+    top: 0;
+    left: 50%;
+    height: 24px;
+  }
+}

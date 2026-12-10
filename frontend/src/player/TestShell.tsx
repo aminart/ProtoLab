@@ -5,7 +5,25 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Player, ScaledFrame, type PlayerHandle } from "./Player";
-import type { Model } from "./types";
+import type { Model, Scenario } from "./types";
+
+export const SCENARIOS: [Scenario, string][] = [
+  ["normal", "Comme prévu"],
+  ["empty", "Listes vides"],
+  ["loading", "Chargement lent"],
+  ["error", "Service en panne"],
+];
+
+/** Profile and scenario given in the address of an exported file: ?profil=manager&scenario=error. */
+function fromAddress(model: Model): { profile: string | null; scenario: Scenario } {
+  const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  const profile = params.get("profil");
+  const scenario = params.get("scenario") as Scenario | null;
+  return {
+    profile: model.profiles?.some((item) => item.id === profile) ? profile : null,
+    scenario: SCENARIOS.some(([value]) => value === scenario) ? scenario! : "normal",
+  };
+}
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const control: CSSProperties = {
@@ -18,6 +36,8 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
   const [screen, setScreen] = useState(model.start ?? model.screens[0]?.id ?? "");
   const [confirmReset, setConfirmReset] = useState(false);
   const [open, setOpen] = useState(false);
+  const [session, setSession] = useState(() => fromAddress(model));
+  const select: CSSProperties = { width: "100%", minHeight: 34, borderRadius: 6, border: "1px solid rgba(16,24,40,.18)", padding: "0 8px", font: `400 14px ${FONT}`, color: "#1D2939", background: "#FFFFFF" };
   const width = model.screens.find((item) => item.id === screen)?.width ?? 390;
 
   useEffect(() => {
@@ -47,13 +67,36 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
       <div style={{ width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
         boxShadow: width < 900 ? "0 0 0 1px rgba(16,24,40,.06), 0 12px 40px rgba(16,24,40,.12)" : undefined }}>
         <ScaledFrame width={width}>
-          <Player ref={player} model={model} onScreenChange={onScreenChange} />
+          <Player key={`${session.profile}`} ref={player} model={model} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} />
         </ScaledFrame>
       </div>
 
       <div style={{ position: "fixed", right: 12, bottom: 12, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 10 }}>
         {open && (
           <div style={{ background: "#FFFFFF", borderRadius: 10, padding: 8, boxShadow: "0 8px 30px rgba(16,24,40,.18)", maxHeight: "60vh", overflow: "auto", minWidth: 240 }}>
+            {(model.profiles?.length ?? 0) > 0 && (
+              <label style={{ display: "block", padding: "4px 8px 8px", font: `500 12px ${FONT}`, color: "#667085" }}>
+                Profil
+                <select style={select} value={session.profile ?? ""} onChange={(event) => setSession({ ...session, profile: event.target.value || null })}>
+                  <option value="">Aucun</option>
+                  {model.profiles!.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label style={{ display: "block", padding: "4px 8px 8px", font: `500 12px ${FONT}`, color: "#667085" }}>
+              Scénario
+              <select style={select} value={session.scenario} onChange={(event) => setSession({ ...session, scenario: event.target.value as Scenario })}>
+                {SCENARIOS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div style={{ font: `600 12px ${FONT}`, color: "#667085", padding: "4px 8px", textTransform: "uppercase", letterSpacing: ".04em" }}>Aller à l’écran</div>
             {model.screens.map((item) => (
               <button
@@ -73,7 +116,7 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
         )}
         <div style={{ display: "flex", gap: 8, opacity: open || confirmReset ? 1 : 0.55 }}>
           <button type="button" style={control} onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-            Écrans
+            Session
           </button>
           <button type="button" style={{ ...control, ...(confirmReset ? { background: "#B42318", color: "#FFFFFF", borderColor: "#B42318" } : {}) }} onClick={reset}>
             {confirmReset ? "Confirmer la réinitialisation" : "Réinitialiser"}
