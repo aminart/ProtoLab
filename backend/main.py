@@ -114,6 +114,25 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "analysis": _analysis_summary(project),
         "versions": project.get("versions") or [],
         "mapline": _mapline_summary(project, result),
+        "images": _images_summary(project, result),
+    }
+
+
+def _images_summary(project: dict[str, Any], result: Assembly) -> dict[str, Any]:
+    from figma_reader import iter_nodes
+
+    images = project.get("images") or {}
+    fills = images.get("fills") or {}
+    used = {(node.get("image") or {}).get("ref") for root in result.roots.values() for node in iter_nodes(root) if isinstance(node.get("image"), dict)}
+    used.discard("")
+    used.discard(None)
+    renders = images.get("renders") or {}
+    return {
+        "fills": len(fills),
+        "renders": sum(1 for frame_id in renders if frame_id in result.frames),
+        "used": len(used),
+        "missing": sorted(ref for ref in used if ref not in fills)[:50],
+        "missing_count": sum(1 for ref in used if ref not in fills),
     }
 
 
@@ -280,6 +299,9 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[s
         existing = next((meta for meta in metas if meta["name"] == name), None)
         meta = existing or {"id": store.new_id(), "name": name}
         meta.update({"imported_at": store.now(), "page_id": default_page_id(pages)})
+        _embedded_images(project, payload)
+        if isinstance(payload, dict):
+            payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
         store.write_figma_file(project_id, meta["id"], payload)
         if not existing:
             metas.append(meta)
@@ -312,6 +334,120 @@ def delete_figma(project_id: str, file_id: str) -> dict[str, Any]:
     store.delete_figma_file(project_id, file_id)
     store.save_project(project)
     return _overview(project)
+
+
+FRAME_ID = re.compile(r"^I?\d+[:_-]\d+(?:;\d+[:_-]\d+)*$")
+IMAGE_EXTENSIONS = tuple(f".{ext}" for ext in store.IMAGE_TYPES)
+
+
+def _save_image(project: dict[str, Any], stem: str, extension: str, content: bytes, frames: dict[str, str], kind: str | None = None) -> str:
+    """An image of the mockup (a fill, named after its Figma image reference) or the render of a
+    frame by Figma (named after the frame id, or its name), for the fidelity check."""
+    images = project.setdefault("images", {"fills": {}, "renders": {}})
+    name = store.image_file_name(stem, extension)
+    frame_id = None
+    if kind != "fill":
+        if FRAME_ID.match(stem):
+            frame_id = re.sub(r"(\d+)[_-](\d+)", r"\1:\2", stem)
+        else:
+            frame_id = frames.get(normalize_name(stem))
+    if kind == "render" and frame_id is None:
+        frame_id = stem
+    store.write_image(project["id"], ("render-" if frame_id else "") + name, content)
+    if frame_id:
+        images["renders"][frame_id] = "render-" + name
+        return "render"
+    images["fills"][stem] = name
+    return "fill"
+
+
+def normalize_name(text: str) -> str:
+    from context_reader import normalize
+
+    return normalize(text)
+
+
+@app.post("/api/projects/{project_id}/images")
+def upload_images(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """Images of the mockup and renders of the frames: image files, or a .zip of them."""
+    project = _project(project_id)
+    result = _assembly(project)
+    frames = {normalize_name(frame["name"]): frame_id for frame_id, frame in result.frames.items()}
+    counts = {"fill": 0, "render": 0}
+    errors: list[dict[str, str]] = []
+
+    def take(filename: str, content: bytes) -> None:
+        base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        if "." not in base or not base.lower().endswith(IMAGE_EXTENSIONS):
+            errors.append({"file": base, "message": "pas une image (png, jpg, webp, gif, svg)"})
+            return
+        if len(content) > 15_000_000:
+            errors.append({"file": base, "message": "image trop lourde (15 Mo au plus)"})
+            return
+        stem, extension = base.rsplit(".", 1)
+        counts[_save_image(project, stem, extension, content, frames)] += 1
+
+    for upload in files:
+        raw = upload.file.read()
+        name = upload.filename or "image.png"
+        if name.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for info in archive.infolist():
+                        if not info.is_dir() and not info.filename.startswith("__MACOSX"):
+                            take(info.filename, archive.read(info))
+            except zipfile.BadZipFile:
+                errors.append({"file": name, "message": "archive illisible"})
+        else:
+            take(name, raw)
+    if not counts["fill"] and not counts["render"]:
+        raise HTTPException(status_code=422, detail="; ".join(f"{e['file']} : {e['message']}" for e in errors[:5]) or "Aucune image.")
+    store.save_project(project)
+    return {**_overview(project), "imported": counts["fill"] + counts["render"], "import_errors": errors}
+
+
+@app.get("/api/projects/{project_id}/images/{name}")
+def get_image(project_id: str, name: str) -> FileResponse:
+    try:
+        path = store.image_path(project_id, name)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Image introuvable.") from exc
+    return FileResponse(path, media_type=store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png"),
+                        headers={"Cache-Control": "max-age=3600"})
+
+
+@app.delete("/api/projects/{project_id}/images")
+def delete_images(project_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    store.delete_images(project_id)
+    project["images"] = {"fills": {}, "renders": {}}
+    store.save_project(project)
+    return _overview(project)
+
+
+def _embedded_images(project: dict[str, Any], payload: Any) -> int:
+    """Images joined to a Figma export by the script: {"images": {ref: data URL}, "renders": {frame id: data URL}}."""
+    import base64
+
+    if not isinstance(payload, dict):
+        return 0
+    count = 0
+    for key, kind in (("images", "fill"), ("renders", "render")):
+        entries = payload.get(key)
+        if not isinstance(entries, dict):
+            continue
+        for ref, url in entries.items():
+            match = re.match(r"^data:image/(png|jpeg|webp|gif|svg\+xml);base64,(.+)$", str(url), re.S)
+            if not match:
+                continue
+            extension = {"jpeg": "jpg", "svg+xml": "svg"}.get(match.group(1), match.group(1))
+            try:
+                content = base64.b64decode(match.group(2))
+            except ValueError:
+                continue
+            _save_image(project, re.sub(r"[^A-Za-z0-9:;_-]", "-", str(ref))[:120], extension, content, {}, kind)
+            count += 1
+    return count
 
 
 @app.post("/api/projects/{project_id}/mapline")
@@ -704,6 +840,40 @@ def remove_behavior(project_id: str, screen_id: str, kind: str, key: str) -> dic
     return entry
 
 
+class FidelityPayload(BaseModel):
+    image: str
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/fidelity")
+def describe_fidelity(project_id: str, screen_id: str, payload: FidelityPayload) -> dict[str, Any]:
+    """The differences between the Figma render of a screen and its capture in the prototype."""
+    import base64
+
+    import fidelity
+
+    project = _project(project_id)
+    _require_llm()
+    if not vision_enabled():
+        raise HTTPException(status_code=400, detail="Il faut un modèle qui lit les images (Paramètres → Options avancées).")
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    render_name = ((project.get("images") or {}).get("renders") or {}).get((screen or {}).get("frame") or "")
+    if screen is None or not render_name:
+        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez l’image de la frame.")
+    try:
+        path = store.image_path(project_id, render_name)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Rendu Figma introuvable.") from exc
+    mime = store.IMAGE_TYPES.get(render_name.rsplit(".", 1)[-1].lower(), "image/png")
+    reference = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+    image = _image(payload.image)
+    try:
+        differences = fidelity.describe(screen["name"], reference, image or "")
+    except Exception as exc:  # noqa: BLE001
+        raise _model_error(exc) from exc
+    return {"differences": differences}
+
+
 class MatchPayload(BaseModel):
     # Capture of each frame to place, by screen id, for a model that reads images.
     images: dict[str, str] = {}
@@ -835,11 +1005,34 @@ def export(project_id: str, version: str | None = None) -> Response:
         label = "brouillon"
     title = f"{project['name']} – {label}" if label else project["name"]
     try:
-        content = build_html(model, title)
+        content = build_html(_embed_images(project_id, model), title)
     except PlayerMissing as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     filename = f"{_safe_filename(project['name'], 'prototype')}-{_safe_filename(label, 'version')}.html"
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
+    """The exported file works offline: the images of the project go inside it."""
+    import base64
+
+    prefix = f"/api/projects/{project_id}/images/"
+
+    def inline(url: Any) -> Any:
+        if not isinstance(url, str) or not url.startswith(prefix):
+            return url
+        name = url[len(prefix):]
+        try:
+            path = store.image_path(project_id, name)
+        except store.NotFound:
+            return None
+        mime = store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png")
+        return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+
+    model = {**model, "images": {ref: inline(url) for ref, url in (model.get("images") or {}).items()}}
+    model["images"] = {ref: url for ref, url in model["images"].items() if url}
+    model["screens"] = [{**screen, "reference": None} for screen in model.get("screens") or []]
+    return model
 
 
 # --- Interface ----------------------------------------------------------------------------------------

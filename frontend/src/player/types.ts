@@ -11,11 +11,36 @@ export interface PNode {
   text?: string;
   viewBox?: string;
   paths?: { d: string; fill: string | null; rule: string }[];
-  image?: boolean;
+  /** Image fill: its Figma reference and how it fills the box (older models: true). */
+  image?: boolean | { ref: string; scale: "cover" | "contain" | "tile" };
+  /** Runs of a text with several styles (a bold word, a link). */
+  spans?: { text: string; style?: Style }[];
+  /** Interactive component: on click / on hover, change to the variant with these props. */
+  change?: { click?: Record<string, string>; hover?: Record<string, string> };
+  /** Stays in place while the screen scrolls: its box in the screen. */
+  fixed?: { left: string; top: string; width: string; height: string };
+  /** Root of a screen that scrolls inside its frame. */
+  scroll?: "vertical" | "horizontal" | "both";
+  /** Root of a screen that opens over the current one. */
+  overlay?: OverlaySettings;
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
-  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource };
+  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; transition?: Transition };
+}
+
+export interface Transition {
+  type: string;
+  direction: string;
+  duration: number;
+}
+
+export interface OverlaySettings {
+  position: "CENTER" | "TOP_LEFT" | "TOP_CENTER" | "TOP_RIGHT" | "BOTTOM_LEFT" | "BOTTOM_CENTER" | "BOTTOM_RIGHT";
+  background: string | null;
+  close_outside: boolean;
+  /** Messages (success, information): close by themselves after this many milliseconds. */
+  auto_close?: number;
 }
 
 export interface FieldRule {
@@ -38,7 +63,9 @@ export interface Branch {
 }
 
 export interface Action {
-  type: "navigate" | "submit" | "delete" | "back" | "set";
+  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select";
+  /** toggle / select: the variant properties the component takes. */
+  props?: Record<string, string>;
   target: string | null;
   entity: string | null;
   set?: Record<string, unknown>;
@@ -86,6 +113,10 @@ export interface Screen {
   note?: string;
   /** Mapline status: the screen exists, is to be made, or to be redone. */
   status?: "existing" | "new" | "redo" | null;
+  /** Opens over the current screen (modal, message, menu). */
+  overlay?: OverlaySettings | null;
+  /** Render of the frame by Figma, for the comparison. */
+  reference?: string | null;
 }
 
 export interface Entity {
@@ -121,6 +152,8 @@ export interface Model {
   entities: Entity[];
   seed: Record<string, DataRecord[]>;
   theme: Theme;
+  /** Images of the mockup, by Figma image reference. */
+  images?: Record<string, string>;
   /** Variants of the component sets used by the screens, by component-set key. */
   variants?: Record<string, Variant[]>;
   version?: { id: string; label: string; created_at: string; screens: number };

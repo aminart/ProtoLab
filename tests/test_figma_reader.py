@@ -71,7 +71,7 @@ def test_texts_vectors_images_and_report(mockup):
     assert title["style"]["fontSize"] == "24px" and title["style"]["fontWeight"] == "700"
     icon = find(roots["1:3"], "Icône")
     assert icon["type"] == "svg" and icon["paths"][0]["d"].startswith("M2") and icon["viewBox"] == "0 0 24 24"
-    assert find(roots["1:4"], "Illustration")["image"] is True
+    assert find(roots["1:4"], "Illustration")["image"] == {"ref": "abc", "scale": "cover"}
     assert report.images == 1
     assert [zone["screen"] for zone in report.absolute_zones] == ["Bandeau d'aide"]
     assert {item["name"]: item["count"] for item in report.as_dict()["instances"]} == {"Input": 4, "Carte demande": 3, "Button": 3}

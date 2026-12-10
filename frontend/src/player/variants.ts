@@ -24,7 +24,7 @@ export function norm(value: string): string {
   return value.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function sameProps(a: Record<string, string>, b: Record<string, string>): boolean {
+export function sameProps(a: Record<string, string>, b: Record<string, string>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)].map(norm));
   const na = Object.fromEntries(Object.entries(a).map(([k, v]) => [norm(k), norm(v)]));
   const nb = Object.fromEntries(Object.entries(b).map(([k, v]) => [norm(k), norm(v)]));
@@ -101,7 +101,7 @@ function index(root: PNode): Map<string, PNode> {
  * instance's id (so the field, the bindings and the actions still apply) and its texts. A text of
  * the variant made for a message (« Helper text », « Erreur »…) shows `message` when there is one.
  */
-export function adaptVariant(variant: Variant, instance: PNode, message: string | null): { node: PNode; usedMessage: boolean } {
+export function adaptVariant(variant: Variant, instance: PNode, message: string | null, options: { variantHeight?: boolean } = {}): { node: PNode; usedMessage: boolean } {
   const instancePaths = index(instance);
   let usedMessage = false;
   const visit = (node: PNode, path: string, isRoot: boolean): PNode => {
@@ -127,7 +127,14 @@ export function adaptVariant(variant: Variant, instance: PNode, message: string 
   const adapted = visit(variant.tree, "", true);
   const style = { ...adapted.style };
   for (const key of SIZE_KEYS) delete style[key];
-  for (const key of SIZE_KEYS) if (instance.style[key] !== undefined) style[key] = instance.style[key];
+  for (const key of SIZE_KEYS) {
+    // A variant chosen by a click (an accordion that opens) keeps its own height.
+    if (options.variantHeight && (key === "height" || key === "minHeight" || key === "maxHeight")) {
+      if (adapted.style[key] !== undefined) style[key] = key === "height" ? "auto" : adapted.style[key];
+      continue;
+    }
+    if (instance.style[key] !== undefined) style[key] = instance.style[key];
+  }
   if (instance.style.height && message) {
     // A message makes the field taller: let it grow.
     style.minHeight = instance.style.height;

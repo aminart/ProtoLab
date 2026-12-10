@@ -108,6 +108,28 @@ Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois
 
 Les zones sans auto-layout sont affichées à taille fixe et signalées à l’import. Les images sont remplacées par un emplacement gris (le JSON ne contient que leurs références).
 
+### Images et rendus Figma
+
+L’API Figma ne met pas les images dans le JSON des écrans. Deux façons de les donner à ProtoLab :
+
+- **des fichiers**, à déposer dans « Images » (un par un, un dossier ou un .zip) :
+  - une image de calque, nommée d’après sa référence Figma (`imageRef`) : `3f2a…9c.png`. Votre script les obtient avec `GET /v1/files/:key/images` (une adresse par référence), puis les télécharge ;
+  - le rendu d’une frame, nommé d’après son id (`1-2.png` ou `1_2.png` pour la frame `1:2`) ou son nom (`Connexion.png`). Votre script l’obtient avec `GET /v1/images/:key?ids=1:2,1:3&format=png&scale=2`. Il sert à **comparer** le prototype à la maquette ;
+- **dans le JSON de l’export**, ajoutés par le script : `"images": {"<imageRef>": "data:image/png;base64,…"}` et `"renders": {"1:2": "data:image/png;base64,…"}`.
+
+Les images vont dans l’export HTML ; les rendus restent dans ProtoLab.
+
+### Fidélité au prototype Figma
+
+Repris de la maquette, sans rien à refaire :
+
+- **défilement** : une frame qui défile dans Figma défile dans son cadre ; les calques fixes (en-tête, barre d’onglets) restent en place, les calques « sticky » collent en haut ; un carrousel horizontal défile ;
+- **superpositions** : un lien « Open overlay » ouvre l’écran par-dessus, à la position et avec le fond réglés dans Figma ; un clic à côté le ferme si Figma le prévoit. Les modales et messages Mapline s’ouvrent aussi par-dessus ;
+- **transitions** : fondu, glissement depuis un côté (Move in, Push, Slide in) ; Smart animate devient un fondu ;
+- **composants interactifs** : « au clic / au survol, changer pour » une autre variante (accordéon, interrupteur, onglet) marche dans le prototype. Ces interactions sont lues dans la maquette et dans la bibliothèque (réimportez la bibliothèque pour les obtenir). Le chat peut aussi en créer : « ce bloc s’ouvre et se ferme au clic » ;
+- **textes à plusieurs styles** : un mot en gras, un lien souligné ;
+- **comparer** (bouton calques dans la barre de l’éditeur, avec un rendu Figma) : superposition avec transparence, mode différence, ou mesure de l’écart (part des pixels qui diffèrent, affichés en rouge). Avec un modèle qui lit les images, « Décrire les écarts » les liste par importance.
+
 ### Bibliothèques
 
 Un seul champ d’import, autant de fichiers qu’il faut (un par un, en .zip ou un dossier entier) ; le type de chaque fichier est reconnu au contenu :
@@ -172,5 +194,5 @@ Le numéro vit uniquement dans `VERSION`. Publier : `python scripts/bump_version
 - Pas d’édition visuelle : on corrige la mise en page dans Figma et on réimporte.
 - Les interactions de variantes câblées dans la bibliothèque Figma (« au survol, passer à… ») ne sont pas encore lues : les états sont choisis d’après le nom des variantes.
 - Pas encore d’onglets ni de modales superposées : un écran par frame (une modale Mapline maquettée s’affiche comme un écran).
-- Les styles de texte mixtes dans un même calque prennent le style principal.
-- Les images ne sont pas récupérées.
+- Les images ne sont pas récupérées par ProtoLab : votre script les ajoute (voir « Images et rendus Figma »).
+- Smart animate est approché par un fondu ; les polices de l’entreprise doivent être installées sur le poste.

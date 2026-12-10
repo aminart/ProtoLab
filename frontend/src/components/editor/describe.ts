@@ -46,6 +46,8 @@ export function describeAction(action: Action, names: Map<string, string>): stri
     submit: `vérifie le formulaire${action.entity ? ` et enregistre ${action.entity}` : ""}${target ? `, puis ${target}` : ""}`,
     delete: `supprime l’élément choisi${target ? `, puis ${target}` : ""}`,
     set: `modifie l’élément choisi${target ? `, puis ${target}` : ""}`,
+    toggle: `bascule vers ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")} et revient au clic suivant`,
+    select: `passe à ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")}, les voisins reviennent`,
   }[action.type];
   const branches = (action.branches ?? []).map((b) => `si ${b.field} ${b.op} ${String(b.value ?? "")} → ${names.get(b.target) ?? b.target}`);
   return [what, ...branches, action.disabled_until_valid ? "désactivé tant que le formulaire est incomplet" : ""].filter(Boolean).join(" · ");

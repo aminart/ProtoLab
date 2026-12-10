@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Component, Database, EyeOff, FileText, LayoutGrid, ListTree, Trash2 } from "lucide-react";
+import { ChevronDown, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ProjectOverview, Structure } from "../../lib/types";
@@ -153,6 +153,40 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
           </details>
         )}
       </section>
+
+      {(project.figma?.files.length ?? 0) > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="flex items-center gap-1.5 px-2 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">
+            <Image className="h-3.5 w-3.5" aria-hidden />
+            Images
+          </h2>
+          {project.images.fills + project.images.renders > 0 && (
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-xs text-ink-muted">
+              <span className="min-w-0 flex-1">
+                {plural(project.images.fills, "image", "images")} · {plural(project.images.renders, "rendu Figma", "rendus Figma")}
+              </span>
+              <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label="Retirer les images" onClick={() => run("images", () => api.deleteImages(project.id))}>
+                <Trash2 className="h-3 w-3" aria-hidden />
+              </button>
+            </div>
+          )}
+          {project.images.missing_count > 0 && (
+            <p className="px-2 text-[11px] leading-snug text-warning-text">
+              {plural(project.images.missing_count, "image de la maquette manque", "images de la maquette manquent")} : un gris les remplace.
+            </p>
+          )}
+          <FileDrop
+            accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.zip,image/*,application/zip"
+            multiple
+            folder
+            compact
+            label="Images, rendus (.png, .zip)"
+            busy={busy === "images"}
+            onFiles={(files) => run("images", () => api.uploadImages(project.id, files), files.length)}
+          />
+          <p className="px-2 text-[11px] leading-snug text-ink-subtle">Une image nommée d’après sa référence Figma remplit son calque ; le rendu d’une frame (nommé d’après son id ou son nom) sert à comparer.</p>
+        </section>
+      )}
 
       <section className="flex flex-col gap-2">
         <h2 className="flex items-center gap-1.5 px-2 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">

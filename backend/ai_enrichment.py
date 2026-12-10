@@ -20,7 +20,9 @@ MAX_CONTEXT_CHARS = 24_000
 MAX_SPEC_CHARS = 14_000
 FIELD_TYPES = {"text", "long_text", "number", "date", "email", "phone", "enum", "boolean"}
 FORMATS = {"text", "long_text", "number", "date", "email", "phone"}
-ACTION_TYPES = {"navigate", "submit", "delete", "back", "set"}
+ACTION_TYPES = {"navigate", "submit", "delete", "back", "set", "toggle", "select"}
+# "toggle": the component switches between its variant and `props` at each click (accordion, switch);
+# "select": it takes `props` and the components of the same set beside it go back (tabs, segmented control).
 OPERATORS = {">", ">=", "<", "<=", "==", "!=", "empty", "not_empty"}
 SEED_RECORDS = 6
 
@@ -237,6 +239,7 @@ def _number(value: Any) -> float | None:
 def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[dict[str, Any]],
                     screen_ids: set[str]) -> tuple[dict[str, Any], list[str]]:
     ids = _ids(root)
+    nodes = {node["id"]: node for node in iter_nodes(root)}
     groups = {group["container"]: group for group in repeat_groups(root)}
     entity_fields = {entity["name"]: {field["name"] for field in entity["fields"]} for entity in entities}
     dropped: list[str] = []
@@ -271,6 +274,14 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
     for item in raw.get("actions") or []:
         if not isinstance(item, dict) or item.get("node") not in ids["all"] or item.get("type") not in ACTION_TYPES:
             dropped.append(f"action sur un calque inconnu ou de type inconnu ({item.get('node') if isinstance(item, dict) else item})")
+            continue
+        if item["type"] in ("toggle", "select"):
+            component = (nodes.get(item["node"]) or {}).get("component") or {}
+            props = {str(k): str(v) for k, v in (item.get("props") or {}).items() if str(k) in (component.get("props") or {})} if isinstance(item.get("props"), dict) else {}
+            if not props:
+                dropped.append(f"changement de variante sans propriété connue ({item.get('node')})")
+                continue
+            actions[item["node"]] = {"type": item["type"], "target": None, "entity": None, "props": props}
             continue
         target = item.get("target") if item.get("target") in screen_ids else None
         if item["type"] == "navigate" and not target:

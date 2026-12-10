@@ -87,6 +87,8 @@ export const api = {
   choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
   deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
 
+  uploadImages: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/images`, files),
+  deleteImages: (id: string) => request<ProjectOverview>(`${project(id)}/images`, undefined, "DELETE"),
   uploadMapline: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/mapline`, file),
   chooseMapline: (id: string, choice: { sitemap_id?: string; flows?: string[] }) => request<ProjectOverview>(`${project(id)}/mapline`, choice, "PUT"),
   deleteMapline: (id: string) => request<ProjectOverview>(`${project(id)}/mapline`, undefined, "DELETE"),
@@ -96,6 +98,8 @@ export const api = {
   chatHistory: (id: string, screenId: string) => request<ChatEntry[]>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`),
   chat: (id: string, screenId: string, message: string, selection: string | null, image: string | null = null) =>
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection, image }),
+  describeFidelity: (id: string, screenId: string, image: string) =>
+    request<{ differences: { zone: string; description: string; importance: string }[] }>(`${project(id)}/screens/${encodeURIComponent(screenId)}/fidelity`, { image }),
   matchScreens: (id: string, images: Record<string, string>) => request<MatchResult>(`${project(id)}/match`, { images }),
   undo: (id: string, screenId: string, entryId: string) => request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat/${entryId}/undo`, {}),
   removeBehavior: (id: string, screenId: string, kind: string, key: string) =>

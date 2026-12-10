@@ -345,6 +345,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "root": _resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen) if root else None,
             "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"], "source": link.get("source") or "flow"} for link in active_links],
             "note": (screen.get("mapline") or {}).get("note") or "",
+            "overlay": _overlay(root, screen.get("mapline") or {}),
             "status": (screen.get("mapline") or {}).get("status"),
             "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings")},
         })
@@ -360,7 +361,14 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     for screen in screens:
         if screen["kind"] == "deduced":
             screen["width"], screen["height"] = reference
+    images = project.get("images") or {}
+    base = f"/api/projects/{project.get('id', '')}/images/"
+    renders = images.get("renders") or {}
+    for screen, source in zip(screens, [item for item in result.screens if not item["excluded"]]):
+        render = renders.get(source["frame"] or "")
+        screen["reference"] = base + render if render else None
     return {
+        "images": {ref: base + name for ref, name in (images.get("fills") or {}).items()},
         "variants": _variants(screens, [project.get("library"), global_library]),
         "model_version": MODEL_VERSION,
         "project": project.get("name", ""),
@@ -372,6 +380,19 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "seed": analysis.get("seed") or {},
         "theme": theme_from([project.get("library"), global_library]),
     }
+
+
+def _overlay(root: dict[str, Any] | None, place: dict[str, Any]) -> dict[str, Any] | None:
+    """How a screen opens over the current one: the overlay settings of its Figma frame, else a
+    modal or a message of the Mapline sitemap."""
+    if root and root.get("overlay"):
+        return root["overlay"]
+    kind = place.get("extra_kind")
+    if kind in ("error", "success", "info"):
+        return {"position": "TOP_CENTER", "background": None, "close_outside": True, **({"auto_close": 4000} if kind != "error" else {})}
+    if kind == "modal" or place.get("modal"):
+        return {"position": "CENTER", "background": "rgba(16, 24, 40, 0.45)", "close_outside": True}
+    return None
 
 
 def _variants(screens: list[dict[str, Any]], libraries: list[dict[str, Any] | None]) -> dict[str, list[dict[str, Any]]]:

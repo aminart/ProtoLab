@@ -22,6 +22,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Option « Le modèle lit les images » (modèle multimodal) : le chat reçoit une capture de l’écran avec l’élément sélectionné entouré ; « Tester la connexion » vérifie que le modèle lit les images.
 - Vue d’ensemble : « Proposer des rapprochements » demande au modèle quelle maquette hors structure est quel écran prévu, d’après ses textes et, avec l’option, son image ; chaque proposition est à accepter.
 
+### Ajouté (fidélité)
+- Images de la maquette : importées en fichiers (nommés d’après leur référence Figma), en .zip, ou jointes au JSON par le script ; elles vont dans l’export HTML.
+- Défilement repris de Figma : l’écran défile dans son cadre, les calques fixes restent en place, les calques « sticky » collent, les carrousels défilent ; les barres de défilement sont masquées.
+- Superpositions : « Open overlay » ouvre l’écran par-dessus, à la position et avec le fond réglés dans Figma ; modales et messages Mapline aussi.
+- Transitions entre écrans : fondu et glissement, d’après le prototype Figma.
+- Composants interactifs : « changer pour » une autre variante, au clic ou au survol, lu dans la maquette et la bibliothèque ; le chat peut créer une bascule (accordéon) ou une sélection (onglets).
+- Textes à plusieurs styles (mot en gras, lien).
+- Comparer à Figma : superposition, différence, mesure de l’écart en pixels ; avec un modèle qui lit les images, description des écarts.
+
 ### Corrigé
 - Quand le serveur ne répond plus, un message en français explique quoi faire, au lieu de « Failed to fetch ».
 - Exports réels de l’API Figma : la taille automatique des textes (rangée dans leur style) est respectée, et les lignes sont dessinées à leur place.

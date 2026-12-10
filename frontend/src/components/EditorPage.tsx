@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
+import { Download, Layers, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
 import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
 import type { Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
-import { captureElement } from "../lib/capture";
+import { captureElement, compareWithReference } from "../lib/capture";
+import { ComparePanel, type CompareState } from "./editor/ComparePanel";
 import type { ChatEntry, ProjectOverview, Structure, VersionInfo } from "../lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ChatPanel } from "./editor/ChatPanel";
@@ -39,6 +40,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [screenId, setScreenId] = useState<string | null>(null);
   const [mode, setMode] = useState<"edit" | "test">("edit");
   const [overview, setOverview] = useState(false);
+  const [compare, setCompare] = useState<CompareState | null>(null);
   const [selection, setSelection] = useState<PNode | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
   const [history, setHistory] = useState<ChatEntry[]>([]);
@@ -59,6 +61,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   useEffect(() => {
     setSelection(null);
+    setCompare(null);
     if (!screenId) return setHistory([]);
     api.chatHistory(projectId, screenId).then(setHistory).catch(() => setHistory([]));
   }, [projectId, screenId]);
@@ -208,6 +211,18 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               Réinitialiser
             </button>
           )}
+          {screen?.reference && (
+            <button
+              type="button"
+              className={`nn-icon-btn ${compare ? "bg-accent-soft text-accent-ink" : ""}`}
+              aria-pressed={Boolean(compare)}
+              onClick={() => setCompare(compare ? null : { mode: "overlay", opacity: 50, highlight: null })}
+              title="Comparer à la maquette Figma"
+              aria-label="Comparer à la maquette Figma"
+            >
+              <Layers className="h-4 w-4" aria-hidden />
+            </button>
+          )}
           <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Tester en plein écran" aria-label="Tester en plein écran">
             <Maximize2 className="h-4 w-4" aria-hidden />
           </button>
@@ -217,8 +232,44 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           </BusyButton>
         </div>
 
+        {compare && screen?.reference && (
+          <ComparePanel
+            state={compare}
+            vision={vision}
+            onChange={setCompare}
+            onClose={() => setCompare(null)}
+            onMeasure={async () => {
+              setSelection(null);
+              await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+              const element = preview.current?.querySelector<HTMLElement>(".pl-root");
+              if (!element || !screen.reference) return null;
+              try {
+                const result = await compareWithReference(element, screen.reference);
+                setCompare((current) => (current ? { ...current, highlight: result.highlight, mode: "highlight" } : current));
+                return result.percent;
+              } catch (error) {
+                toast("error", (error as Error).message);
+                return null;
+              }
+            }}
+            onDescribe={async () => {
+              setSelection(null);
+              await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+              const element = preview.current?.querySelector<HTMLElement>(".pl-root");
+              const image = element ? await captureElement(element) : null;
+              if (!image || !screenId) return null;
+              try {
+                return (await api.describeFidelity(projectId, screenId, image)).differences;
+              } catch (error) {
+                toast("error", (error as Error).message);
+                return null;
+              }
+            }}
+          />
+        )}
+
         <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
-          <div ref={preview} className="mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
+          <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
             <ScaledFrame width={screen?.width ?? 390}>
               <Player
                 ref={player}
@@ -233,6 +284,15 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 onScreenChange={onScreenChange}
               />
             </ScaledFrame>
+            {compare && screen?.reference && (
+              <img
+                src={compare.mode === "highlight" && compare.highlight ? compare.highlight : screen.reference}
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute left-0 top-0 w-full"
+                style={{ opacity: compare.mode === "overlay" ? compare.opacity / 100 : 1, mixBlendMode: compare.mode === "difference" ? "difference" : "normal" }}
+              />
+            )}
           </div>
           <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-subtle">
             {editing ? <MousePointerClick className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}

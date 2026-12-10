@@ -182,6 +182,37 @@ def read_mapline(project: dict[str, Any]) -> dict[str, Any] | None:
         return None
 
 
+# --- Images: fills of the mockup (by Figma image reference) and renders of the frames (by frame id) ---
+
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif", "svg": "image/svg+xml"}
+SAFE_FILE = re.compile(r"^[A-Za-z0-9_-]{1,120}\.(png|jpe?g|webp|gif|svg)$")
+
+
+def image_file_name(stem: str, extension: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "-", stem)[:120] + "." + extension.lower()
+
+
+def write_image(project_id: str, name: str, content: bytes) -> None:
+    if not SAFE_FILE.match(name):
+        raise NotFound(name)
+    path = _project_dir(project_id) / "images" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+def image_path(project_id: str, name: str) -> Path:
+    if not SAFE_FILE.match(name):
+        raise NotFound(name)
+    path = _project_dir(project_id) / "images" / name
+    if not path.is_file():
+        raise NotFound(name)
+    return path
+
+
+def delete_images(project_id: str) -> None:
+    shutil.rmtree(_project_dir(project_id) / "images", ignore_errors=True)
+
+
 def read_specs(project: dict[str, Any]) -> dict[str, str]:
     specs = {}
     for spec in project.get("specs") or []:

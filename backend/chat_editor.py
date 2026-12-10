@@ -53,6 +53,8 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
             "submit": f"vérifie le formulaire et enregistre{(' ' + value['entity']) if value.get('entity') else ''}" + (f", puis {target}" if target else ""),
             "delete": "supprime l’élément choisi" + (f", puis {target}" if target else ""),
             "set": "modifie l’élément choisi" + (f", puis {target}" if target else ""),
+            "toggle": "bascule vers " + ", ".join(f"{k}={v}" for k, v in (value.get("props") or {}).items()) + " et revient au clic suivant",
+            "select": "passe à " + ", ".join(f"{k}={v}" for k, v in (value.get("props") or {}).items()) + " (les voisins reviennent)",
         }.get(value.get("type", ""), value.get("type", ""))
         if value.get("branches"):
             what += " (" + ", ".join(f"si {b['field']} {b['op']} {b.get('value', '')} → {screens.get(b['target'], b['target'])}".strip() for b in value["branches"]) + ")"
@@ -155,7 +157,7 @@ Demande de l’utilisatrice : « {message} »
 Réponds avec ce JSON, en n’y mettant que ce que la demande change (tableaux vides sinon) :
 {{
   "reply": "une phrase courte en français : ce que tu as fait, ou ta question si la demande est ambiguë",
-  "actions": [{{"node": "<id>", "type": "navigate|submit|back|set|delete", "target": "<id d’écran ou null>", "entity": "<objet ou null>", "set": {{}}, "branches": [{{"field": "montant", "op": ">", "value": 500, "target": "<id d’écran>"}}], "disabled_until_valid": false}}],
+  "actions": [{{"node": "<id>", "type": "navigate|submit|back|set|delete|toggle|select", "target": "<id d’écran ou null>", "entity": "<objet ou null>", "set": {{}}, "props": {{}}, "branches": [{{"field": "montant", "op": ">", "value": 500, "target": "<id d’écran>"}}], "disabled_until_valid": false}}],
   "fields": [{{"node": "<id d’un INPUT>", "entity": "<objet>", "field": "<champ>", "required": true, "format": "text|long_text|number|date|email|phone", "min": null, "max": null, "min_length": null, "max_length": null, "message": "<texte d’erreur>"}}],
   "lists": [{{"container": "<id d’un conteneur répété>", "entity": "<objet>", "fields": {{"<id d’un texte du premier élément>": "<champ>"}}, "target": "<id de l’écran ouvert au clic, ou null>"}}],
   "bindings": [{{"node": "<id d’un TEXTE>", "entity": "<objet>", "field": "<champ>"}}],
@@ -166,6 +168,7 @@ Réponds avec ce JSON, en n’y mettant que ce que la demande change (tableaux v
 
 Règles :
 - « ce bouton », « ce champ », « ça » désignent l’élément sélectionné.
+- Pour un composant qui change d’état sans changer d’écran (accordéon, interrupteur, onglet, filtre), utilise "toggle" (bascule entre sa variante et "props") ou "select" (prend "props", les composants voisins du même jeu reviennent à leur état) ; "props" reprend les propriétés de variante listées pour l’élément.
 - N’importe quel calque peut recevoir une action (bouton, carte, icône, lien texte) ; un clic sur un élément d’une liste ouvre "target" de la liste avec cet élément.
 - "entities" et "seed" seulement pour créer ou modifier des données : au plus {MAX_RECORDS} éléments, réalistes et en français, chacun avec un "id".
 - Si la demande est ambiguë ou impossible, ne change rien et pose une question dans "reply".
