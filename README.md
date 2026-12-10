@@ -1,31 +1,56 @@
 # ProtoLab
 
-ProtoLab transforme les livrables d’un projet en **prototype dynamique** pour les premiers tests utilisateurs, avant le développement :
+ProtoLab transforme des écrans Figma en **prototype dynamique** pour les premiers tests utilisateurs, avant le développement, dans l’esprit de Figma Make mais avec le **modèle IA de l’entreprise** :
 
-- le **document de contexte** de SpecGen (Markdown) : son diagramme Mermaid donne l’arborescence et la navigation, son texte les objets métier ;
-- les **spécifications** de SpecGen (Markdown) : les règles des champs et l’effet des boutons ;
-- la **maquette Figma** (JSON de l’API REST) : l’apparence des écrans, la navigation de Figma ;
-- la **bibliothèque du projet** et le **design system global** (composants, variables ou tokens).
+1. on dépose le **JSON Figma** d’un écran, de plusieurs ou d’une page : les écrans s’affichent **tels quels**, sans IA ;
+2. on **clique un élément** de l’aperçu et on **décrit ce qu’il fait** dans le chat : « ce bouton mène à Confirmation », « le montant est obligatoire, max 500 € », « remplis la liste avec les données » ;
+3. on **teste**, on **fige** une version pour la session, on **exporte** un fichier HTML autonome.
 
-Le prototype est un modèle JSON lu par un lecteur unique : les champs se remplissent, les erreurs s’affichent, ce que le participant crée se retrouve sur les écrans suivants. On le **fige** avant une session pour que tous les participants voient la même version, et on l’**exporte** en un fichier HTML autonome.
+Les **états des composants** (erreur, survol, focus, désactivé, coché) viennent des variantes de la bibliothèque du projet et du design system. Les **données fictives** viennent d’un tableau (CSV, JSON) ou sont générées par le chat. Le document de contexte et les specs de SpecGen restent des sources facultatives qui aident le modèle.
 
 ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, DocAnalyser).
 
+## L’éditeur
+
+| Zone | Contenu |
+|---|---|
+| Gauche | Les écrans (ajouter des exports Figma, masquer un écran), les données, les sources facultatives (contexte, specs, bibliothèque du projet) |
+| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Tester** : le prototype fonctionne comme pour un participant |
+| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler »), **Interactions** (tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
+
 ## Ce qui passe par le modèle IA
 
-Seulement des demandes courtes, qui renvoient du JSON vérifié :
+Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reçoit le plan de l’écran (calques, textes, composants), jamais une image : un modèle sans vision convient.
 
 | Étape | Sans IA | Avec le modèle |
 |---|---|---|
-| Structure, modules, navigation | Diagramme Mermaid du contexte | — |
 | Écrans | Frames Figma converties (auto-layout → flexbox) | — |
-| Rattachement écrans ↔ frames ↔ specs | Par le nom, corrigeable à la main | — |
-| Objets métier, données de départ | — | Texte du contexte (une requête) |
-| Règles des champs, boutons, listes, textes liés | Navigation Figma et du flow seulement | Un écran à la fois : son plan, sa spec, le flow autour |
+| États des composants | Variantes de la bibliothèque | — |
+| Données fictives | Tableau CSV ou JSON | « génère 15 demandes réalistes » |
+| Liens, règles des champs, listes, textes liés | Liens Figma s’il y en a | Le chat, élément par élément ou pour tout l’écran |
+| Structure du parcours (facultatif) | Diagramme Mermaid du contexte | — |
 
-Le modèle n’écrit jamais de code : toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée. Sans connexion au modèle, le prototype garde la navigation.
+Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat.
 
 ## Préparer les sources
+
+### États des composants
+
+Pour qu’un champ en erreur ressemble à votre variante « Error », exportez la bibliothèque (pages des composants) avec le script et importez-la (bibliothèque du projet, ou design system global). ProtoLab remplace alors l’instance par la variante voulue en gardant ses textes, d’après le nom des calques, comme Figma :
+
+| Situation | Variante cherchée (propriété « State », « Etat »…) |
+|---|---|
+| Survol | Hover, Survol |
+| Champ actif | Focus, Focused |
+| Champ invalide | Error, Erreur, Invalid |
+| Bouton indisponible | Disabled, Désactivé |
+| Case cochée | Checked=True, On, Oui |
+
+Un texte de la variante nommé « Helper text », « Message », « Erreur »… affiche le message d’erreur. Sans variante, ProtoLab affiche un état générique aux couleurs des tokens.
+
+### Données fictives
+
+Un fichier par objet : `demandes.csv` (séparateur `;` ou `,`, une ligne par élément) ou `demandes.json` (liste d’objets) ; un JSON `{"demandes": [...], "clients": [...]}` en donne plusieurs. Le type des colonnes (nombre, date, oui/non, e-mail, texte) est deviné.
 
 ### Document de contexte (SpecGen)
 
@@ -50,7 +75,7 @@ Un bouton de la maquette sans lien Figma dont le texte est le libellé d’une f
 
 ### Maquette Figma
 
-Exporter avec le script habituel (proxy de l’entreprise) :
+Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois ou une page entière ; un export réimporté sous le même nom remplace l’ancien :
 
 - `GET /v1/files/:key` ou `GET /v1/files/:key/nodes?ids=<page>` ; un node seul est accepté aussi ;
 - ajouter `geometry=paths` pour récupérer le tracé des icônes ;
@@ -118,9 +143,10 @@ Les maquettes de test (`tests/fixtures/*.json`) sont produites par `python tests
 
 Le numéro vit uniquement dans `VERSION`. Publier : `python scripts/bump_version.py patch|minor|major`, fusionner, puis créer la release `vX.Y.Z` sur GitHub : le workflow joint `ProtoLab-X.Y.Z.exe`. Les builds Windows ne tournent que pour les releases (ou à la main).
 
-## Limites de cette première version
+## Limites
 
 - Pas d’édition visuelle : on corrige la mise en page dans Figma et on réimporte.
-- Les variantes des composants (état « erreur » d’un champ, case cochée) ne sont pas encore utilisées : le lecteur affiche ses propres états, aux couleurs des tokens.
+- Les interactions de variantes câblées dans la bibliothèque Figma (« au survol, passer à… ») ne sont pas encore lues : les états sont choisis d’après le nom des variantes.
+- Pas encore d’onglets ni de modales : un écran par frame.
 - Les styles de texte mixtes dans un même calque prennent le style principal.
 - Les images ne sont pas récupérées.

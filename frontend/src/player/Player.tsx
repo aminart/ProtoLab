@@ -10,6 +10,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, formatValue, validate } from "./engine";
 import type { Action, DataRecord, Model, PNode, Screen } from "./types";
+import { adaptVariant, findVariant, type InteractionState } from "./variants";
 
 export interface PlayerHandle {
   goTo: (screenId: string) => void;
@@ -29,8 +30,14 @@ interface RenderContext {
   key: string;
   record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean };
   input?: PNode;
+  /** The field is drawn with its own variant (Error, Focus): no generic error style. */
+  inputVariant?: boolean;
   inControl?: boolean;
+  /** Edit mode: the element a click selects (nearest component, field, button, link). */
+  selectTarget?: PNode;
 }
+
+const SELECTED = "#4B5BEF";
 
 function initialState(model: Model, screen?: string | null): PlayerState {
   return {
@@ -54,6 +61,8 @@ function playerCss(primary: string): string {
 .pl-click:hover{filter:brightness(0.96)}
 .pl-click:focus-visible{outline:2px solid var(--pl-primary);outline-offset:2px}
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
+.pl-edit,.pl-edit *{cursor:default}
+.pl-edit .pl-input{pointer-events:none}
 `;
 }
 
@@ -62,8 +71,16 @@ export const Player = forwardRef<PlayerHandle, {
   initialScreen?: string | null;
   showHotspots?: boolean;
   onScreenChange?: (screenId: string) => void;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange }, ref) {
+  /** « edit » : un clic sélectionne l'élément au lieu de l'activer. */
+  mode?: "test" | "edit";
+  selected?: string | null;
+  onSelect?: (node: PNode | null) => void;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect }, ref) {
   const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen));
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [editHover, setEditHover] = useState<string | null>(null);
+  const editing = mode === "edit";
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -230,6 +247,31 @@ export const Player = forwardRef<PlayerHandle, {
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
     Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || (ctx.record?.isRoot && ctx.record.target));
 
+  const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(String(values[nodeId] ?? ""), rule) !== null);
+
+  const editOutline = (id: string): CSSProperties =>
+    selected === id
+      ? { outline: `2px solid ${SELECTED}`, outlineOffset: 2 }
+      : editHover === id
+        ? { outline: `1px dashed ${SELECTED}`, outlineOffset: 2 }
+        : {};
+
+  const editHandlers = (target: PNode) => ({
+    onClick: (event: { stopPropagation: () => void }) => {
+      event.stopPropagation();
+      onSelect?.(target);
+    },
+    onMouseOver: (event: { stopPropagation: () => void }) => {
+      event.stopPropagation();
+      setEditHover(target.id);
+    },
+  });
+
+  const editRootHandlers = {
+    onClick: () => onSelect?.(null),
+    onMouseOver: () => setEditHover(null),
+  };
+
   const renderText = (node: PNode, ctx: RenderContext): ReactNode => {
     let text = node.text ?? "";
     const listField = ctx.record?.fields[node.id];
@@ -253,12 +295,26 @@ export const Player = forwardRef<PlayerHandle, {
         "aria-label": inputNode.input?.label || inputNode.name,
         "aria-invalid": Boolean(errors[inputNode.id]),
         onChange: (event: { target: { value: string } }) => setValue(inputNode.id, event.target.value),
-        onBlur: () => checkOnBlur(inputNode.id),
+        onFocus: () => setFocused(inputNode.id),
+        onBlur: () => {
+          setFocused((current) => (current === inputNode.id ? null : current));
+          checkOnBlur(inputNode.id);
+        },
+        readOnly: editing,
+        tabIndex: editing ? -1 : undefined,
       };
       if (inputNode.input?.multiline || rule?.format === "long_text") return <textarea key={ctx.key + node.id} rows={3} {...common} />;
       const secret = /mot de passe|password|mdp/i.test(`${inputNode.input?.label ?? ""} ${inputNode.name}`);
       const type = secret ? "password" : rule?.format === "email" ? "email" : rule?.format === "date" ? "date" : rule?.format === "phone" ? "tel" : "text";
       return <input key={ctx.key + node.id} type={type} inputMode={rule?.format === "number" ? "decimal" : undefined} {...common} />;
+    }
+    if (editing) {
+      const target = ctx.selectTarget ?? node;
+      return (
+        <div key={ctx.key + node.id} style={{ ...(node.style as CSSProperties), ...editOutline(node.id) }} {...editHandlers(target)}>
+          {text}
+        </div>
+      );
     }
     return (
       <div key={ctx.key + node.id} style={node.style as CSSProperties}>
@@ -267,8 +323,28 @@ export const Player = forwardRef<PlayerHandle, {
     );
   };
 
-  const renderNode = (node: PNode, ctx: RenderContext): ReactNode => {
-    if (node.type === "text") return renderText(node, ctx);
+  const renderNode = (original: PNode, ctx: RenderContext): ReactNode => {
+    if (original.type === "text") return renderText(original, ctx);
+    let node = original;
+    // Component states: the instance is drawn with another variant of its set when there is one.
+    const setKey = node.component?.setKey;
+    const setVariants = setKey ? model.variants?.[setKey] : undefined;
+    const action = behaviors.actions?.[node.id];
+    const disabled = Boolean(!editing && action?.disabled_until_valid && screenInvalid);
+    const fieldError = node.role === "input" && !ctx.record ? errors[node.id] ?? null : null;
+    let variantUsed = false;
+    let usedMessage = false;
+    if (setVariants && node.type === "box") {
+      const interaction: InteractionState | null = disabled ? "disabled" : fieldError ? "error" : focused === node.id ? "focus" : hovered === node.id && !editing ? "hover" : null;
+      const checked = node.role === "checkbox" ? Boolean(values[node.id]) : null;
+      const variant = interaction || checked !== null ? findVariant(setVariants, node.component?.props ?? {}, interaction, checked) : null;
+      if (variant) {
+        const adapted = adaptVariant(variant, node, fieldError);
+        node = adapted.node;
+        usedMessage = adapted.usedMessage;
+        variantUsed = true;
+      }
+    }
     let style: CSSProperties = { ...(node.style as CSSProperties) };
     const key = ctx.key + node.id;
 
@@ -283,12 +359,15 @@ export const Player = forwardRef<PlayerHandle, {
     }
 
     let childCtx: RenderContext = ctx.record?.isRoot ? { ...ctx, record: { ...ctx.record, isRoot: false } } : ctx;
+    const selectable = node.component || node.role || node.nav || action || behaviors.lists?.[node.id] ? node : undefined;
+    const selectTarget = selectable ?? ctx.selectTarget ?? node;
+    if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
     let className: string | undefined;
     const extra: ReactNode[] = [];
 
     if (node.role === "input" && !ctx.inControl && !ctx.record) {
-      childCtx = { ...childCtx, input: node, inControl: true };
-      const error = errors[node.id];
+      childCtx = { ...childCtx, input: node, inputVariant: variantUsed, inControl: true };
+      const error = usedMessage ? null : errors[node.id];
       if (error) {
         if (style.height) {
           style.minHeight = style.height;
@@ -303,9 +382,9 @@ export const Player = forwardRef<PlayerHandle, {
     }
     if (ctx.input && ctx.input.input?.box === node.id) {
       className = "pl-field";
-      if (errors[ctx.input.id]) style = { ...style, boxShadow: `inset 0 0 0 1.5px ${theme.danger}` };
+      if (errors[ctx.input.id] && !ctx.inputVariant) style = { ...style, boxShadow: `inset 0 0 0 1.5px ${theme.danger}` };
     }
-    if (node.role === "checkbox" && values[node.id]) {
+    if (node.role === "checkbox" && values[node.id] && !variantUsed) {
       if (!style.position) style.position = "relative";
       extra.push(
         <svg key={key + ":check"} viewBox="0 0 24 24" aria-hidden style={{ position: "absolute", left: 2, top: "50%", width: 18, height: 18, transform: "translateY(-50%)" }}>
@@ -352,6 +431,21 @@ export const Player = forwardRef<PlayerHandle, {
       children = (node.children ?? []).map((child) => renderNode(child, childCtx));
     }
 
+    if (disabled && !variantUsed) style = { ...style, opacity: 0.45 };
+    const hoverHandlers = setVariants && !editing
+      ? { onMouseEnter: () => setHovered(node.id), onMouseLeave: () => setHovered((current) => (current === node.id ? null : current)) }
+      : {};
+
+    if (editing) {
+      const isRoot = node.id === screen.root?.id;
+      return (
+        <div key={key} className={className} style={{ ...style, ...editOutline(node.id) }} {...(isRoot ? editRootHandlers : editHandlers(selectTarget))}>
+          {children}
+          {extra}
+        </div>
+      );
+    }
+
     const clickable = isClickable(node, ctx) && !(ctx.inControl && node.role !== "checkbox");
     if (clickable) {
       className = className ? `${className} pl-click` : "pl-click";
@@ -364,15 +458,17 @@ export const Player = forwardRef<PlayerHandle, {
           tabIndex={0}
           aria-label={node.role === "checkbox" ? node.name : undefined}
           aria-pressed={node.role === "checkbox" ? Boolean(values[node.id]) : undefined}
+          aria-disabled={disabled || undefined}
+          {...hoverHandlers}
           onClick={(event) => {
             event.stopPropagation();
-            onClickNode(node, ctx);
+            if (!disabled) onClickNode(node, ctx);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               event.stopPropagation();
-              onClickNode(node, ctx);
+              if (!disabled) onClickNode(node, ctx);
             }
           }}
         >
@@ -382,7 +478,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={key} className={className} style={style}>
+      <div key={key} className={className} style={style} {...hoverHandlers}>
         {children}
         {extra}
       </div>
@@ -390,7 +486,11 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   return (
-    <div className={`pl-root${showHotspots ? " pl-hotspots" : ""}`} data-screen={screen.id}>
+    <div
+      className={`pl-root${showHotspots && !editing ? " pl-hotspots" : ""}${editing ? " pl-edit" : ""}`}
+      data-screen={screen.id}
+      onMouseLeave={() => setEditHover(null)}
+    >
       <style>{playerCss(theme.primary)}</style>
       {screen.root ? renderNode(screen.root, { key: "" }) : <DeducedScreen screen={screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />}
     </div>

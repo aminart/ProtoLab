@@ -32,9 +32,12 @@ SYSTEM = (
 
 def node_label(node: dict[str, Any]) -> str:
     """How a layer is named to the user: its visible text, else its component, else its layer name."""
-    texts = " ".join(child.get("text", "").strip() for child in iter_nodes(node) if child.get("type") == "text").strip()
+    parts = [child.get("text", "").strip() for child in iter_nodes(node) if child.get("type") == "text" and child.get("text", "").strip()]
+    texts = " ".join(parts)
     if node.get("role") == "input" and (node.get("input") or {}).get("label"):
         texts = node["input"]["label"]
+    elif len(parts) > 2 and not node.get("role"):
+        texts = ""  # a container (list, card group): its layer name says more than all its texts
     label = texts or (node.get("component") or {}).get("set") or (node.get("component") or {}).get("name") or node.get("name", "")
     return label[:48] + ("…" if len(label) > 48 else "")
 
@@ -57,10 +60,11 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
             what += " · désactivé tant que le formulaire est incomplet"
         return f"« {label} » {what}"
     if kind == "fields":
-        parts = ["obligatoire" if value.get("required") else "facultatif", value.get("format", "text")]
+        formats = {"text": "texte", "long_text": "texte long", "number": "nombre", "date": "date", "email": "e-mail", "phone": "téléphone"}
+        parts = ["obligatoire" if value.get("required") else "facultatif", formats.get(value.get("format", "text"), "texte")]
         for key, word in (("min", "min"), ("max", "max"), ("min_length", "au moins"), ("max_length", "au plus")):
             if value.get(key) is not None:
-                parts.append(f"{word} {value[key]:g}" if isinstance(value[key], (int, float)) else f"{word} {value[key]}")
+                parts.append(f"{word} {value[key]:g}" + (" caractères" if key.endswith("length") else "") if isinstance(value[key], (int, float)) else f"{word} {value[key]}")
         if value.get("field"):
             parts.append(f"→ {value.get('entity')}.{value['field']}")
         return f"Champ « {label} » : " + ", ".join(parts)

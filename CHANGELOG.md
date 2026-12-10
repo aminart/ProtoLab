@@ -4,6 +4,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Modifié
+- Les étapes Sources, Structure et Prototype laissent place à un éditeur unique : les écrans à gauche, l’aperçu au centre (Éditer / Tester), le chat, les interactions et les versions à droite.
+- Les écrans s’importent un par un ou par page, en plusieurs exports Figma ; un export réimporté sous le même nom remplace l’ancien. Les projets existants gardent leur maquette.
+
+### Ajouté
+- Chat de l’éditeur : on clique un élément de l’aperçu et on décrit ce qu’il fait (lien vers un écran, règles d’un champ, liste remplie par les données, texte lié, données fictives) ; chaque demande montre ce qu’elle a changé et peut être annulée.
+- Liste des interactions de l’écran : tout ce qu’il fait, d’un coup d’œil ; un clic sélectionne l’élément, la croix le retire.
+- États des composants repris des variantes de la bibliothèque : erreur, survol, focus, désactivé, coché, en gardant les textes de l’instance.
+- Bouton désactivé tant que le formulaire de l’écran n’est pas valide.
+- Données fictives importées d’un tableau (CSV) ou d’un JSON.
+
 ### Corrigé
 - Quand le serveur ne répond plus, un message en français explique quoi faire, au lieu de « Failed to fetch ».
 - Exports réels de l’API Figma : la taille automatique des textes (rangée dans leur style) est respectée, et les lignes sont dessinées à leur place.

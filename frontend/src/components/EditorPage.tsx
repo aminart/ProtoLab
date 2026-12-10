@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
+import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
+import type { Model, PNode } from "../player/types";
+import { api, downloadExport } from "../lib/api";
+import type { ChatEntry, ProjectOverview, Structure, VersionInfo } from "../lib/types";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { ChatPanel } from "./editor/ChatPanel";
+import { findNode } from "./editor/describe";
+import { ScreensPanel } from "./editor/ScreensPanel";
+import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
+import { useToast } from "./Toasts";
+import { BusyButton, FileDrop } from "./ui";
+
+type Tab = "chat" | "interactions" | "versions";
+
+/**
+ * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : un clic sélectionne ;
+ * Tester : le prototype fonctionne), et à droite le chat, la liste des interactions et les versions.
+ */
+export function EditorPage({ projectId, llmReady, onTest, onSettings, onLibraries }: {
+  projectId: string;
+  llmReady: boolean;
+  onTest: (versionId: string | null) => void;
+  onSettings: () => void;
+  onLibraries: () => void;
+}) {
+  const toast = useToast();
+  const player = useRef<PlayerHandle>(null);
+  const [project, setProject] = useState<ProjectOverview | null>(null);
+  const [structure, setStructure] = useState<Structure | null>(null);
+  const [model, setModel] = useState<Model | null>(null);
+  const [screenId, setScreenId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"edit" | "test">("edit");
+  const [selection, setSelection] = useState<PNode | null>(null);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [history, setHistory] = useState<ChatEntry[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
+
+  const reload = useCallback(async () => {
+    const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
+    setProject(overview);
+    setStructure(loadedStructure);
+    setModel(loadedModel);
+    setScreenId((current) => (current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null));
+  }, [projectId]);
+
+  useEffect(() => {
+    reload().catch((error: Error) => toast("error", error.message));
+  }, [reload, toast]);
+
+  useEffect(() => {
+    setSelection(null);
+    if (!screenId) return setHistory([]);
+    api.chatHistory(projectId, screenId).then(setHistory).catch(() => setHistory([]));
+  }, [projectId, screenId]);
+
+  const screen = model?.screens.find((item) => item.id === screenId) ?? null;
+  const names = useMemo(() => new Map((model?.screens ?? []).map((item) => [item.id, item.name])), [model]);
+
+  const onScreenChange = useCallback((id: string) => setScreenId(id), []);
+  const pick = (id: string) => {
+    setScreenId(id);
+    player.current?.goTo(id);
+  };
+
+  const send = async (message: string): Promise<boolean> => {
+    if (!screenId) return false;
+    setBusy("chat");
+    try {
+      const entry = await api.chat(projectId, screenId, message, selection?.id ?? null);
+      setHistory((items) => [...items, entry]);
+      if (entry.changes.length) await reload();
+      return true;
+    } catch (error) {
+      toast("error", (error as Error).message);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const undo = async (entry: ChatEntry) => {
+    if (!screenId) return;
+    try {
+      const updated = await api.undo(projectId, screenId, entry.id);
+      setHistory((items) => items.map((item) => (item.id === updated.id ? updated : item)));
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
+  const exportHtml = async (versionId?: string) => {
+    setBusy(`export:${versionId ?? "draft"}`);
+    try {
+      await downloadExport(projectId, versionId);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!project || !structure || !model) return <main className="px-7 py-12 text-ink-muted">Chargement du projet…</main>;
+
+  if (!model.screens.length) {
+    return (
+      <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-[28px] font-bold text-ink">{project.name}</h1>
+          <p className="text-[15px] leading-normal text-ink-muted">
+            Déposez le JSON Figma d’un écran, de plusieurs, ou d’une page entière, tel que produit par votre script. Les écrans s’affichent tels quels ; vous décrivez ensuite dans le chat ce que fait chaque élément.
+          </p>
+        </div>
+        <FileDrop
+          accept=".json,application/json"
+          multiple
+          folder
+          label="Déposez vos écrans (JSON Figma)"
+          busy={busy === "figma"}
+          onFiles={async (files) => {
+            setBusy("figma");
+            try {
+              await api.uploadFigma(projectId, files);
+              await reload();
+            } catch (error) {
+              toast("error", (error as Error).message);
+            } finally {
+              setBusy(null);
+            }
+          }}
+        />
+        <p className="text-[13px] text-ink-subtle">
+          Conseil : ajoutez <code>geometry=paths</code> à la requête de votre script pour récupérer les icônes, et exportez aussi votre bibliothèque pour les états des composants.
+        </p>
+      </main>
+    );
+  }
+
+  const editing = mode === "edit";
+
+  return (
+    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)] lg:flex-row">
+      <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+        <ScreensPanel project={project} structure={structure} current={screenId} onPick={pick} onChanged={reload} onLibraries={onLibraries} />
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
+          <h1 className="min-w-0 flex-[1_1_160px] truncate text-base font-bold text-ink">{screen?.name ?? "Écran"}</h1>
+          <div className="inline-flex h-10 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Mode">
+            {(["edit", "test"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => {
+                  setMode(value);
+                  setSelection(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium ${mode === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}
+              >
+                {value === "edit" ? <Pencil className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+                {value === "edit" ? "Éditer" : "Tester"}
+              </button>
+            ))}
+          </div>
+          {!editing && (
+            <button type="button" className="btn-ghost btn-sm" onClick={() => player.current?.reset()}>
+              <RotateCcw className="h-4 w-4" aria-hidden />
+              Réinitialiser
+            </button>
+          )}
+          <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Tester en plein écran" aria-label="Tester en plein écran">
+            <Maximize2 className="h-4 w-4" aria-hidden />
+          </button>
+          <BusyButton className="btn-secondary btn-sm" busy={busy === "export:draft"} onClick={() => exportHtml()}>
+            <Download className="h-4 w-4" aria-hidden />
+            Exporter
+          </BusyButton>
+        </div>
+
+        <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
+          <div className="mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
+            <ScaledFrame width={screen?.width ?? 390}>
+              <Player
+                ref={player}
+                model={model}
+                initialScreen={screenId}
+                mode={mode}
+                selected={selection?.id ?? null}
+                onSelect={(node) => {
+                  setSelection(node);
+                  if (node) setTab("chat");
+                }}
+                onScreenChange={onScreenChange}
+              />
+            </ScaledFrame>
+          </div>
+          <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-subtle">
+            {editing ? <MousePointerClick className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+            {editing
+              ? "Cliquez un élément pour le sélectionner, puis décrivez ce qu’il fait. Un clic sur le fond désélectionne."
+              : "Le prototype fonctionne comme pour un participant : saisissez, cliquez, naviguez."}
+          </p>
+        </div>
+      </main>
+
+      <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Chat, interactions et versions">
+        <div className="flex gap-1 border-b border-line px-3" role="tablist">
+          {(
+            [
+              ["chat", "Chat"],
+              ["interactions", "Interactions"],
+              ["versions", "Versions"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              onClick={() => setTab(value)}
+              className={`border-b-2 px-3 py-3 text-sm font-medium ${tab === value ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === "chat" && (
+          <ChatPanel
+            history={history}
+            selection={selection}
+            onClearSelection={() => setSelection(null)}
+            onSend={send}
+            onUndo={undo}
+            busy={busy === "chat"}
+            llmReady={llmReady}
+            onSettings={onSettings}
+            hasScreen={Boolean(screen?.root)}
+          />
+        )}
+        {tab === "interactions" && (
+          <InteractionsPanel
+            screen={screen}
+            names={names}
+            selected={selection?.id ?? null}
+            onSelect={(id) => {
+              setMode("edit");
+              setSelection(findNode(screen?.root, id));
+            }}
+            onRemove={async (row) => {
+              if (!screenId || row.kind === "figma") return;
+              try {
+                const entry = await api.removeBehavior(projectId, screenId, row.kind, row.key);
+                setHistory((items) => [...items, entry]);
+                await reload();
+              } catch (error) {
+                toast("error", (error as Error).message);
+              }
+            }}
+          />
+        )}
+        {tab === "versions" && (
+          <VersionsPanel
+            versions={project.versions}
+            busy={busy}
+            onFreeze={async (label) => {
+              setBusy("freeze");
+              try {
+                const version = await api.freeze(projectId, label);
+                setProject({ ...project, versions: [version, ...project.versions] });
+                toast("success", `« ${version.label} » figée : tous les participants verront cette version.`);
+              } catch (error) {
+                toast("error", (error as Error).message);
+              } finally {
+                setBusy(null);
+              }
+            }}
+            onTest={(versionId) => onTest(versionId)}
+            onExport={(versionId) => exportHtml(versionId)}
+            onDelete={setToDelete}
+          />
+        )}
+      </aside>
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title="Supprimer cette version ?"
+        confirmLabel="Supprimer"
+        onCancel={() => setToDelete(null)}
+        onConfirm={async () => {
+          if (!toDelete) return;
+          try {
+            const versions = await api.deleteVersion(projectId, toDelete.id);
+            setProject({ ...project, versions });
+          } catch (error) {
+            toast("error", (error as Error).message);
+          }
+          setToDelete(null);
+        }}
+      >
+        <p>« {toDelete?.label} » ne pourra plus être ouverte en mode test. Les exports HTML déjà téléchargés restent utilisables.</p>
+      </ConfirmDialog>
+    </div>
+  );
+}

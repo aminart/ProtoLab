@@ -12,7 +12,7 @@ export interface PNode {
   viewBox?: string;
   paths?: { d: string; fill: string | null; rule: string }[];
   image?: boolean;
-  component?: { key: string; name: string; set: string; props: Record<string, string> };
+  component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
   nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean };
@@ -43,6 +43,8 @@ export interface Action {
   entity: string | null;
   set?: Record<string, unknown>;
   branches?: Branch[];
+  /** The element stays disabled (variant Disabled) while the fields of the screen are not valid. */
+  disabled_until_valid?: boolean;
 }
 
 export interface ListBinding {
@@ -95,6 +97,12 @@ export interface Theme {
   font: string;
 }
 
+export interface Variant {
+  name: string;
+  props: Record<string, string>;
+  tree: PNode;
+}
+
 export interface Model {
   model_version: number;
   project: string;
@@ -105,5 +113,7 @@ export interface Model {
   entities: Entity[];
   seed: Record<string, DataRecord[]>;
   theme: Theme;
+  /** Variants of the component sets used by the screens, by component-set key. */
+  variants?: Record<string, Variant[]>;
   version?: { id: string; label: string; created_at: string; screens: number };
 }

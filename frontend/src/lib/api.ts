@@ -1,6 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo,
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo,
 } from "./types";
 
 const UNREACHABLE =
@@ -84,9 +84,18 @@ export const api = {
   deleteContext: (id: string) => request<ProjectOverview>(`${project(id)}/context`, undefined, "DELETE"),
   uploadSpec: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/specs`, file),
   deleteSpec: (id: string, specId: string) => request<ProjectOverview>(`${project(id)}/specs/${specId}`, undefined, "DELETE"),
-  uploadFigma: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/figma`, file),
-  choosePage: (id: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/page`, { page_id: pageId }, "PUT"),
-  deleteFigma: (id: string) => request<ProjectOverview>(`${project(id)}/figma`, undefined, "DELETE"),
+  uploadFigma: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files),
+  choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
+  deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
+
+  chatHistory: (id: string, screenId: string) => request<ChatEntry[]>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`),
+  chat: (id: string, screenId: string, message: string, selection: string | null) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection }),
+  undo: (id: string, screenId: string, entryId: string) => request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat/${entryId}/undo`, {}),
+  removeBehavior: (id: string, screenId: string, kind: string, key: string) =>
+    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors/${kind}/${encodeURIComponent(key)}`, undefined, "DELETE"),
+  uploadData: (id: string, files: File[]) => uploadMany<{ analysis: AnalysisSummary | null; import_errors: ImportError[] }>(`${project(id)}/data`, files),
+  deleteData: (id: string, entity: string) => request<{ analysis: AnalysisSummary | null }>(`${project(id)}/data/${encodeURIComponent(entity)}`, undefined, "DELETE"),
   uploadLibrary: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/library`, files),
   deleteLibraryFile: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/library/files/${fileId}`, undefined, "DELETE"),
   deleteLibrary: (id: string) => request<ProjectOverview>(`${project(id)}/library`, undefined, "DELETE"),

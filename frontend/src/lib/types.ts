@@ -1,4 +1,4 @@
-export type Page = "projects" | "sources" | "structure" | "prototype" | "libraries" | "settings";
+export type Page = "projects" | "editor" | "libraries" | "settings";
 
 export interface Health {
   configured: boolean;
@@ -86,10 +86,31 @@ export interface VersionInfo {
   screens: number;
 }
 
-export interface FigmaPage {
+export interface FigmaFile {
   id: string;
   name: string;
-  frames: { id: string; name: string; width: number; height: number }[];
+  imported_at: string;
+  pages: { id: string; name: string; frames: number }[];
+  page_id: string | null;
+  frames: string[];
+  error: string | null;
+}
+
+export interface ChatChange {
+  kind: "fields" | "actions" | "lists" | "bindings" | "data";
+  key: string;
+  label: string;
+}
+
+export interface ChatEntry {
+  id: string;
+  at: string;
+  message: string;
+  selection: string | null;
+  reply: string;
+  changes: ChatChange[];
+  dropped: string[];
+  undone: boolean;
 }
 
 export interface ProjectOverview {
@@ -108,10 +129,7 @@ export interface ProjectOverview {
   } | null;
   specs: { id: string; name: string; title: string; imported_at: string; screen: string | null }[];
   figma: {
-    name: string;
-    imported_at: string;
-    page_id: string | null;
-    pages: FigmaPage[];
+    files: FigmaFile[];
     frames: number;
     interactions: number;
     instances: number;
