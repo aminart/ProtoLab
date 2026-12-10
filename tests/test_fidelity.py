@@ -102,8 +102,11 @@ def test_images_and_renders_reach_the_model_and_the_export(client):
     screens = {screen["id"]: screen for screen in model["screens"]}
     assert all(screen["reference"] for screen in screens.values())
     assert client.get(f"/api/projects/{pid}/images/..%2Fproject.json").status_code == 404
-    exported = client.get(f"/api/projects/{pid}/export").text
-    assert '"f00d":"data:image/png;base64,' in exported
+    import main  # the export puts the images inside the file (the player bundle is not needed here)
+
+    embedded = main._embed_images(pid, model)
+    assert embedded["images"]["f00d"].startswith("data:image/png;base64,")
+    assert all(screen["reference"] is None for screen in embedded["screens"])
     assert client.delete(f"/api/projects/{pid}/images").json()["images"]["fills"] == 0
 
 
