@@ -549,6 +549,11 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const renderNode = (original: PNode, ctx: RenderContext): ReactNode => {
+    if (original.layout_hidden) {
+      // Hidden in ProtoLab: left out in test; in the editor, faded so that it can be shown again.
+      if (!editing) return null;
+      original = { ...original, layout_hidden: false, style: { ...original.style, opacity: "0.3", outline: "1.5px dashed #98A2B3" } };
+    }
     // A layer fixed while the screen scrolls: a hidden copy keeps its place, the layer is drawn above.
     if (original.fixed && screen.root?.scroll && !ctx.inFixed && !ctx.record) {
       const key = ctx.key + original.id;

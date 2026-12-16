@@ -21,6 +21,7 @@ from mermaid_reader import MermaidError, read_mermaid
 from tree import scenario_of, state_screen_id
 from components import catalog as component_catalog
 from components import model_components
+import layout as layout_ops
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
 
@@ -434,7 +435,9 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "kind": "figma" if root else "deduced",
             "width": frame.get("width") or 390,
             "height": frame.get("height") or 844,
-            "root": _resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen, places.get(screen["id"]), rules) if root else None,
+            "root": layout_ops.apply(_resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen, places.get(screen["id"]), rules),
+                                     (project.get("layout") or {}).get(screen["id"])) if root else None,
+            "layout_changes": layout_ops.differences(root, (project.get("layout") or {}).get(screen["id"])),
             "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"], "source": link.get("source") or "flow"} for link in active_links],
             "note": (screen.get("mapline") or {}).get("note") or "",
             "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}

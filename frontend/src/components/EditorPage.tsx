@@ -510,6 +510,20 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
             }}
             onSet={(kind, key, value) => setBehavior(kind, key, value)}
             onLink={setLink}
+            onLayout={async (node, op) => {
+              if (!screenId) return;
+              try {
+                await api.changeLayout(projectId, screenId, node, op);
+                await reload();
+              } catch (error) {
+                toast("error", (error as Error).message);
+              }
+            }}
+            onResetLayout={async () => {
+              if (!screenId) return;
+              await api.resetLayout(projectId, screenId);
+              await reload();
+            }}
           />
         )}
         {tab === "chat" && (

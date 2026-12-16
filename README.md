@@ -18,6 +18,14 @@ En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**,
 - **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
 - **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Les fichiers importés (Figma, Mapline, images) ne sont pas annulés.
 
+## Réimporter depuis Figma
+
+Déposer un nouvel export d’écrans déjà importés ouvre « Ce que change ce réimport » : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans l’onglet Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer les changements ».
+
+## Mise en page dans ProtoLab
+
+Dans Propriétés › Mise en page, un bloc sélectionné peut être monté, descendu, masqué ou dupliqué, pour essayer une variante sans repasser par Figma. Un bloc masqué disparaît en test et reste visible en pâle dans l’éditeur pour être réaffiché. Les changements d’un écran sont listés, avec « Revenir à Figma ». Ils sont attachés aux calques Figma et tiennent après un réimport.
+
 ## L’arbre du prototype
 
 L’onglet **Arbre** est le point de départ : chaque carte est un écran du parcours, et l’on y range les maquettes Figma.

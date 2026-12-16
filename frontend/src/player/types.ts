@@ -25,6 +25,10 @@ export interface PNode {
   overlay?: OverlaySettings;
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
+  /** Hidden in ProtoLab (layout): left out in test, faded in the editor. */
+  layout_hidden?: boolean;
+  /** A copy made in ProtoLab (layout). */
+  layout_copy?: boolean;
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
   nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; rule?: "back" | "next"; transition?: Transition };
 }
@@ -153,6 +157,8 @@ export interface Screen {
   overlay?: OverlaySettings | null;
   /** Containers whose children repeat (lists, cards): the first child is the template. */
   groups?: { container: string; template: string; texts: string[] }[];
+  /** Layout changes made in ProtoLab, said for the user. */
+  layout_changes?: string[];
   /** Render of the frame by Figma, for the comparison. */
   reference?: string | null;
 }
