@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Arbre du prototype** (nouvel onglet, avant « Écrans ») : des cartes venues de Mapline ou créées à la main, sur lesquelles on glisse les maquettes Figma depuis un tiroir. La première maquette d’une carte est son écran, les suivantes ses états (vide, erreur, filtre ouvert…). Les maquettes de même nom sont rangées d’office, les autres proposées.
+- Les liens se déduisent de l’arbre (parent → enfants, écrans globaux, parcours Mapline) ; un état « vide », « erreur » ou « chargement » est montré dans le scénario de test correspondant.
+
 ## [0.2.0] — 2026-12-10
 
 Un éditeur dans l’esprit de Figma Make, mais fidèle à la maquette et avec le modèle de l’entreprise.

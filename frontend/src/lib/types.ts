@@ -222,7 +222,7 @@ export interface Structure {
   has_figma: boolean;
   analysis: AnalysisSummary | null;
   decisions: string[];
-  source: "mapline" | "mermaid" | null;
+  source: "tree" | "mapline" | "mermaid" | null;
   missing_extras: (MaplinePlace & { id: string; name: string })[];
 }
 
@@ -244,4 +244,53 @@ export interface MatchResult {
   proposals: MatchProposal[];
   with_images: boolean;
   candidates: number;
+}
+
+export type TreeCardKind = "screen" | "modal" | "error" | "success" | "info";
+
+export interface TreeState {
+  frame: string;
+  name: string;
+  frame_name: string;
+  scenario: "empty" | "error" | "loading" | null;
+}
+
+export interface TreeCard {
+  id: string;
+  name: string;
+  parent: string | null;
+  global: boolean;
+  kind: TreeCardKind;
+  kind_label: string;
+  status: "existing" | "new" | "redo" | null;
+  note: string;
+  mapline: boolean;
+  removed_from_mapline?: boolean;
+  screen: string | null;
+  screen_name: string | null;
+  states: TreeState[];
+}
+
+export interface TreeTrayItem {
+  frame: string;
+  name: string;
+  width: number | null;
+  height: number | null;
+  suggestion: { card: string; card_name: string; role: "screen" | "state"; state: string; exact?: boolean } | null;
+}
+
+export interface TreeView {
+  source: "mapline" | "manual";
+  exists: boolean;
+  cards: TreeCard[];
+  tray: TreeTrayItem[];
+  placed: number;
+  frames: number;
+  cards_with_screen: number;
+  has_mapline: boolean;
+  mapline_name: string | null;
+  has_figma: boolean;
+  start: string | null;
+  in_model: string[];
+  warnings: { level: "info" | "warning"; message: string }[];
 }

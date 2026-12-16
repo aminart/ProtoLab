@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Layers, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
+import { Download, Layers, Maximize2, MonitorSmartphone, MousePointerClick, Network, Pencil, Play, RotateCcw } from "lucide-react";
 import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
 import type { Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
@@ -19,6 +19,8 @@ import type { Step } from "./editor/GettingStarted";
 import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
+import { TreePanel } from "./editor/TreePanel";
+import { usePersistentState } from "../lib/usePersistentState";
 import { BusyButton, FileDrop } from "./ui";
 
 type Tab = "properties" | "chat" | "interactions" | "versions";
@@ -65,6 +67,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
+  const [view, setView] = usePersistentState<"tree" | "screens">(`view:${projectId}`, "tree");
 
   const reload = useCallback(async () => {
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
@@ -90,6 +93,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   const onScreenChange = useCallback((id: string) => setScreenId(id), []);
   const pick = (id: string) => {
+    setView("screens");
     setOverview(false);
     setScreenId(id);
     player.current?.goTo(id);
@@ -225,8 +229,31 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     { id: "version", title: "Figer une version pour le test", hint: "Tous les participants verront la même version.", done: project.versions.length > 0, action: { label: "Ouvrir Versions", run: () => setTab("versions") } },
   ];
 
+  const views = [
+    ["tree", "Arbre", Network],
+    ["screens", "Écrans", MonitorSmartphone],
+  ] as const;
+
   return (
-    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)] lg:flex-row">
+    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
+    <nav className="flex items-center gap-1 border-b border-line bg-surface-2 px-3" aria-label="Vues du prototype">
+      {views.map(([value, label, Icon]) => (
+        <button
+          key={value}
+          type="button"
+          aria-current={view === value ? "page" : undefined}
+          onClick={() => setView(value)}
+          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${view === value ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}
+        >
+          <Icon className="h-4 w-4" aria-hidden />
+          {label}
+        </button>
+      ))}
+    </nav>
+    {view === "tree" ? (
+      <TreePanel projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
+    ) : (
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <ScreensPanel
           project={project}
@@ -519,6 +546,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
       >
         <p>« {toDelete?.label} » ne pourra plus être ouverte en mode test. Les exports HTML déjà téléchargés restent utilisables.</p>
       </ConfirmDialog>
+    </div>
+    )}
     </div>
   );
 }

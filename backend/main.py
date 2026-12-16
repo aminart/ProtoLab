@@ -832,6 +832,19 @@ class ScreenPayload(BaseModel):
 @app.put("/api/projects/{project_id}/screens/{screen_id}")
 def update_screen(project_id: str, screen_id: str, payload: ScreenPayload) -> dict[str, Any]:
     project = _project(project_id)
+    current_tree = project.get("tree") or {}
+    if payload.frame is not None and current_tree.get("cards"):
+        # With a tree, choosing the mockup of a screen is placing it on its card.
+        try:
+            card = tree_ops.find(current_tree, screen_id)
+        except tree_ops.TreeError as exc:
+            raise HTTPException(status_code=422, detail="Rangez cette maquette depuis l’arbre.") from exc
+        if payload.frame in ("none", "auto"):
+            if card.get("screen"):
+                tree_ops.unplace(current_tree, card["screen"])
+        else:
+            tree_ops.place(current_tree, payload.frame, screen_id, "screen")
+        payload.frame = None
     overrides = project.setdefault("overrides", {}).setdefault("screens", {})
     override = overrides.setdefault(screen_id, {})
     for key in ("frame", "spec"):

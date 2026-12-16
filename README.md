@@ -10,6 +10,18 @@ Les **états des composants** (erreur, survol, focus, désactivé, coché) vienn
 
 ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, DocAnalyser).
 
+## L’arbre du prototype
+
+L’onglet **Arbre** est le point de départ : chaque carte est un écran du parcours, et l’on y range les maquettes Figma.
+
+- **Créer l’arbre** : depuis l’arborescence Mapline (une carte par écran prévu, avec ses modales et messages), avec une carte par maquette (« Panier – vide » devient un état de « Panier »), ou vide pour créer les cartes à la main.
+- **Ranger les maquettes** : glisser une maquette du tiroir de droite sur une carte. Sur une carte vide, elle devient l’écran ; sur une carte qui a déjà son écran, un **état** (liste vide, erreur, filtre ouvert…). On peut aussi cliquer la maquette puis « Déposer ici ». Les maquettes du même nom que la carte sont rangées d’office ; les autres sont proposées (« Ranger selon les suggestions »).
+- **Cartes** : renommer (clic sur le nom), ajouter une carte enfant, en faire un écran global (menu, compte…), une modale ou un message, la déplacer en la glissant sur une autre carte, la supprimer (ses enfants remontent, ses maquettes retournent au tiroir).
+- **Liens** : chaque carte mène à ses enfants, et tous les écrans aux écrans globaux ; les parcours Mapline choisis s’ajoutent.
+- **États et scénarios** : un état nommé « vide », « erreur » ou « chargement » est montré en test dans le scénario correspondant, à la place de l’écran.
+
+Un nouvel import Mapline ajoute les nouvelles cartes sans déranger les maquettes rangées ni les cartes créées à la main.
+
 ## L’éditeur
 
 | Zone | Contenu |

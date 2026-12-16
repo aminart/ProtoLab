@@ -439,11 +439,11 @@ function FramePicker({ label, frames, allFrames, onPick, compact }: {
 }
 
 /** Miniature fidèle de l'écran, rendue seulement quand elle approche de la zone visible. */
-function Thumbnail({ model, screen }: { model: Model; screen: Screen }) {
+export function Thumbnail({ model, screen, width = THUMB, maxHeight = 220 }: { model: Model; screen: Screen; width?: number; maxHeight?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const scale = THUMB / Math.max(screen.width, 1);
-  const height = Math.min(screen.height * scale, 220);
+  const scale = width / Math.max(screen.width, 1);
+  const height = Math.min(screen.height * scale, maxHeight);
 
   useEffect(() => {
     const element = box.current;
@@ -459,7 +459,7 @@ function Thumbnail({ model, screen }: { model: Model; screen: Screen }) {
   }, [visible]);
 
   return (
-    <div ref={box} className="relative overflow-hidden" style={{ width: THUMB, height }} aria-hidden>
+    <div ref={box} className="relative overflow-hidden" style={{ width, height }} aria-hidden>
       {visible && (
         <div className="pointer-events-none absolute left-0 top-0 origin-top-left" style={{ width: screen.width, transform: `scale(${scale})` }}>
           <Player model={model} initialScreen={screen.id} mode="edit" />

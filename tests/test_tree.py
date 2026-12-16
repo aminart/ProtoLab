@@ -125,3 +125,15 @@ def test_reimporting_mapline_keeps_placed_mockups(client, mockup):
     # Without the tree, the prototype is built as before.
     client.delete(f"/api/projects/{pid}/tree")
     assert client.get(f"/api/projects/{pid}/structure").json()["source"] == "mapline"
+
+
+def test_choosing_a_mockup_from_the_screens_places_it_in_the_tree(client, mockup):
+    pid = project(client, mockup)
+    client.post(f"/api/projects/{pid}/tree", json={"origin": "mapline"})
+    client.put(f"/api/projects/{pid}/screens/ml_liste", json={"frame": "1:2"})
+    assert cards(client.get(f"/api/projects/{pid}/tree").json())["ml_liste"]["screen"] == "1:2"
+    client.put(f"/api/projects/{pid}/screens/ml_liste", json={"frame": "none"})
+    assert cards(client.get(f"/api/projects/{pid}/tree").json())["ml_liste"]["screen"] is None
+    assert client.put(f"/api/projects/{pid}/screens/figma_1_2", json={"frame": "1:2"}).status_code == 422
+    # Other settings of a screen (its name, excluded) still work.
+    assert client.put(f"/api/projects/{pid}/screens/ml_cnx", json={"excluded": True}).status_code == 200
