@@ -22,6 +22,23 @@ L’onglet **Arbre** est le point de départ : chaque carte est un écran du par
 
 Un nouvel import Mapline ajoute les nouvelles cartes sans déranger les maquettes rangées ni les cartes créées à la main.
 
+## Les composants
+
+L’onglet **Composants** liste les composants Figma utilisés dans les écrans, rangés en **atomes**, **molécules** (qui contiennent d’autres composants) et **organismes**. Chaque réglage vaut pour toutes les instances.
+
+- **Type** : détecté (bouton, champ, case à cocher, interrupteur, onglet, filtre, carte, personnalisé, statique), modifiable. Il donne la liste des états.
+- **États** : pour chacun, la variante du jeu de composants est trouvée par son nom (« State=Hover ») ou choisie dans la liste. « + État » ajoute un état personnalisé qui s’active au clic (et se désactive au clic suivant) ou au survol.
+- **Animation** : aucune, douce, ou dynamique (léger rebond, enfoncement à l’appui). Les calques de même nom passent d’une variante à l’autre en douceur.
+- **Apparence** : pour un état et un calque, changer le fond, la couleur du texte, la bordure, l’arrondi, les marges, l’espacement, la taille et la graisse du texte, l’opacité, l’ombre. L’apparence du repos vaut pour tous les états. Utile pour un ajustement sans réimporter Figma.
+- **Écarts avec Figma** : chaque retouche est listée (« Repos · Button · Arrondi : 6px → 22px ») ; « Liste à reporter dans Figma » la copie, « Revenir à Figma » retire les retouches et les variantes choisies à la main.
+- Les états d’une molécule pilotent ceux des composants qu’elle contient ; un composant intérieur garde ses propres réglages.
+
+Sans bibliothèque importée, un composant n’a qu’une variante : on règle alors l’apparence de ses états.
+
+**Régler un composant d’avance** : les composants des bibliothèques importées (onglet Design system, ou bibliothèque du projet) qui ne sont encore dans aucun écran sont listés sous « Bibliothèque · pas encore utilisés ». On peut les régler tout de suite, même dans un projet sans maquette. Dès qu’un écran importé contient une instance de ce composant, il est reconnu par sa clé Figma et ses réglages s’appliquent, sans rien refaire.
+
+Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (pour ses variantes), importez-la, puis placez-le dans un écran Figma et réimportez cet écran.
+
 ## L’éditeur
 
 | Zone | Contenu |

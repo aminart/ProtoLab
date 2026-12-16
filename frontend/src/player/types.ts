@@ -196,5 +196,7 @@ export interface Model {
   images?: Record<string, string>;
   /** Variants of the component sets used by the screens, by component-set key. */
   variants?: Record<string, Variant[]>;
+  /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
+  components?: Record<string, import("./components").ComponentSetting>;
   version?: { id: string; label: string; created_at: string; screens: number };
 }

@@ -25,6 +25,7 @@ from library_reader import LibraryError, add_files, library_summary, merged_comp
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import screen_match
 import tree as tree_ops
+import components as component_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
 
@@ -1196,6 +1197,64 @@ def delete_data(project_id: str, entity: str) -> dict[str, Any]:
 
 
 # --- Prototype, versions, export ---------------------------------------------------------------------
+
+
+# --- Components: states, animation and look, set once for all their instances -----------------------
+
+
+def _components_view(project: dict[str, Any]) -> dict[str, Any]:
+    global_library = store.load_global_library()
+    model = build_model(project, _assembly(project), global_library)
+    library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
+    items = component_ops.catalog(model, project.get("components"), library)
+    for item in items:
+        item["report"] = component_ops.figma_report(item)
+    return {"items": items, "kinds": component_ops.KINDS, "states": component_ops.STATE_LABELS, "editable": list(component_ops.EDITABLE)}
+
+
+@app.get("/api/projects/{project_id}/components")
+def list_components(project_id: str) -> dict[str, Any]:
+    return _components_view(_project(project_id))
+
+
+class ComponentChange(BaseModel):
+    kind: str | None = None
+    reset_kind: bool = False
+    animation: str | None = None
+    reviewed: bool | None = None
+    custom_states: list[dict[str, Any]] | None = None
+    # state id → {"props": {...} | None | "auto", "style": {layer path: {css: value}}}, or None to reset the state.
+    states: dict[str, Any] | None = None
+    # Back to Figma: every state as found by name, no change of look.
+    reset: bool = False
+
+
+@app.patch("/api/projects/{project_id}/components/{key}")
+def update_component(project_id: str, key: str, payload: ComponentChange) -> dict[str, Any]:
+    project = _project(project_id)
+    saved = project.setdefault("components", {}) or {}
+    project["components"] = saved
+    if payload.reset:
+        fiche = {k: v for k, v in (saved.get(key) or {}).items() if k in ("kind", "animation", "custom_states")}
+    else:
+        change: dict[str, Any] = {}
+        if payload.reset_kind:
+            change["kind"] = None
+        elif payload.kind is not None:
+            change["kind"] = payload.kind
+        for name in ("animation", "reviewed", "custom_states", "states"):
+            if getattr(payload, name) is not None:
+                change[name] = getattr(payload, name)
+        try:
+            fiche = component_ops.update(saved, key, change)
+        except component_ops.ComponentError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if fiche:
+        saved[key] = fiche
+    else:
+        saved.pop(key, None)
+    store.save_project(project)
+    return _components_view(project)
 
 
 @app.get("/api/projects/{project_id}/prototype")
