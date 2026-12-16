@@ -294,3 +294,67 @@ export interface TreeView {
   in_model: string[];
   warnings: { level: "info" | "warning"; message: string }[];
 }
+
+export interface ComponentStateRow {
+  id: string;
+  name: string;
+  props: Record<string, string> | null;
+  /** The variant was found by its name, not chosen. */
+  auto: boolean;
+  custom: boolean;
+  trigger: "click" | "hover" | null;
+  style: Record<string, Record<string, string>>;
+}
+
+export interface ComponentLayer {
+  path: string;
+  name: string;
+  type: "box" | "text" | "svg";
+  depth: number;
+  style: Record<string, string>;
+  text?: string;
+}
+
+export interface ComponentItem {
+  key: string;
+  name: string;
+  count: number;
+  screens: string[];
+  screen: string;
+  kind: string;
+  kind_auto: boolean;
+  kind_label: string;
+  level: "atom" | "molecule" | "organism";
+  parts: string[];
+  part_keys: string[];
+  inside: string[];
+  variants: Record<string, string>[];
+  has_library: boolean;
+  instance: import("../player/types").PNode;
+  layers: ComponentLayer[];
+  state_layers: Record<string, Record<string, Record<string, string>>>;
+  animation: "none" | "soft" | "dynamic";
+  states: ComponentStateRow[];
+  custom_states: { id: string; name: string; trigger: "click" | "hover" }[];
+  overrides: number;
+  reviewed: boolean;
+  missing_states: string[];
+  report: string;
+}
+
+export interface ComponentsView {
+  items: ComponentItem[];
+  kinds: Record<string, string>;
+  states: Record<string, string>;
+  editable: string[];
+}
+
+export interface ComponentChange {
+  kind?: string;
+  reset_kind?: boolean;
+  animation?: "none" | "soft" | "dynamic";
+  reviewed?: boolean;
+  custom_states?: { id?: string; name: string; trigger: "click" | "hover" }[];
+  states?: Record<string, { props?: Record<string, string> | null | "auto"; style?: Record<string, Record<string, string>> } | null>;
+  reset?: boolean;
+}

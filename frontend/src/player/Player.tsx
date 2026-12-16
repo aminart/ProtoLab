@@ -11,6 +11,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
 import type { Action, Condition, DataRecord, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition } from "./types";
 import { adaptVariant, findVariant, sameProps, type InteractionState } from "./variants";
+import { applyLook, candidateStates, componentKey } from "./components";
 
 export interface PlayerHandle {
   goTo: (screenId: string) => void;
@@ -128,6 +129,7 @@ export const Player = forwardRef<PlayerHandle, {
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [pressed, setPressed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [editHover, setEditHover] = useState<string | null>(null);
   const editing = mode === "edit";
@@ -213,6 +215,10 @@ export const Player = forwardRef<PlayerHandle, {
   };
   indexNodes(screen.root, null);
   const variantKey = (nodeId: string) => `${screen.id}:${nodeId}`;
+  const settingOf = (node: PNode) => {
+    const key = componentKey(node);
+    return key ? model.components?.[key] : undefined;
+  };
   const filterNodes = new Set(Object.values(screen.behaviors.lists ?? {}).flatMap((list) => (list.filters ?? []).map((filter) => filter.node)));
   const failing = scenario === "error" && !editing;
   const emptyData = scenario === "empty" && !editing;
@@ -322,6 +328,13 @@ export const Player = forwardRef<PlayerHandle, {
     if (node.change?.click && node.component && !node.nav) {
       return chooseVariants({ [node.id]: { ...propsOf(node.id), ...node.change.click } });
     }
+    const setting = settingOf(node);
+    const clickProps = setting?.click ? setting.states[setting.click]?.props : null;
+    if (clickProps && node.component && !node.nav) {
+      // A custom state set in ProtoLab: a click shows it, a second click goes back.
+      const rest = setting!.states.rest?.props ?? node.component.props;
+      return chooseVariants({ [node.id]: sameProps(propsOf(node.id), clickProps) ? rest : clickProps });
+    }
     if (node.role === "checkbox") {
       setState((current) => {
         const form = current.forms[screen.id] ?? {};
@@ -370,7 +383,7 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
-    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || filterNodes.has(node.id) || (node.change?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
+    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
 
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
@@ -571,24 +584,38 @@ export const Player = forwardRef<PlayerHandle, {
         variantUsed = true;
       }
     }
-    const hoverChange = node.change?.hover;
+    const setting = settingOf(original);
+    let lookState: string | null = chosen && setting?.click && sameProps(chosen, setting.states[setting.click]?.props ?? {}) ? setting.click : null;
+    const hoverChange = node.change?.hover ?? (setting?.hover ? setting.states[setting.hover]?.props ?? undefined : undefined);
     if (setVariants && hoverChange && hovered === node.id && !editing) {
       const variant = setVariants.find((item) => sameProps(item.props, hoverChange));
       if (variant) {
         node = adaptVariant(variant, node, null).node;
         variantUsed = true;
+        lookState = setting?.hover ?? "hover";
       }
     } else if (setVariants && node.type === "box") {
       const interaction: InteractionState | null = disabled ? "disabled" : fieldError ? "error" : focused === node.id ? "focus" : hovered === node.id && !editing && !node.change?.hover ? "hover" : null;
       const checked = node.role === "checkbox" || filterNodes.has(node.id) ? Boolean(values[node.id]) : null;
-      const variant = interaction || checked !== null ? findVariant(setVariants, node.component?.props ?? {}, interaction, checked) : null;
+      // The states set in ProtoLab first: the variant chosen once for every instance.
+      const situation = { disabled, error: Boolean(fieldError), pressed: pressed === node.id && !editing, focus: focused === node.id, checked: Boolean(checked), hover: hovered === node.id && !editing };
+      const mapped = setting ? candidateStates(situation).find((id) => setting.states[id]?.props) : undefined;
+      const mappedVariant = mapped ? setVariants.find((item) => sameProps(item.props, setting!.states[mapped]!.props!)) : undefined;
+      const variant = mappedVariant ?? (interaction || checked !== null ? findVariant(setVariants, node.component?.props ?? {}, interaction, checked) : null);
       if (variant) {
         const adapted = adaptVariant(variant, node, fieldError);
         node = adapted.node;
         usedMessage = adapted.usedMessage;
         variantUsed = true;
+        lookState = mapped ?? interaction ?? (checked ? "checked" : null);
       }
     }
+    if (setting && !editing && !lookState) {
+      // A state without its own variant can still have its own look (a darker background on hover).
+      const situation = { disabled, error: Boolean(fieldError), pressed: pressed === node.id, focus: focused === node.id, checked: false, hover: hovered === node.id };
+      lookState = candidateStates(situation).find((id) => setting.states[id]?.style) ?? null;
+    }
+    if (setting) node = applyLook(node, setting, lookState, pressed === node.id && !editing && !setting.states.pressed?.props);
     let style: CSSProperties = { ...(node.style as CSSProperties) };
     const key = ctx.key + node.id;
     if (!shown) style.opacity = 0.35;
@@ -697,8 +724,15 @@ export const Player = forwardRef<PlayerHandle, {
     }
 
     if (disabled && !variantUsed) style = { ...style, opacity: 0.45 };
-    const hoverHandlers = setVariants && !editing
-      ? { onMouseEnter: () => setHovered(node.id), onMouseLeave: () => setHovered((current) => (current === node.id ? null : current)) }
+    const hoverHandlers = (setVariants || setting) && !editing
+      ? {
+          onMouseEnter: () => setHovered(node.id),
+          onMouseLeave: () => {
+            setHovered((current) => (current === node.id ? null : current));
+            setPressed((current) => (current === node.id ? null : current));
+          },
+          ...(setting ? { onMouseDown: () => setPressed(node.id), onMouseUp: () => setPressed((current) => (current === node.id ? null : current)) } : {}),
+        }
       : {};
 
     if (editing) {

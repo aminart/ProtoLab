@@ -19,6 +19,8 @@ from library_reader import inventory, theme_from
 from mapline_reader import sitemap_structure
 from mermaid_reader import MermaidError, read_mermaid
 from tree import scenario_of, state_screen_id
+from components import catalog as component_catalog
+from components import model_components
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
 
@@ -404,7 +406,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     for screen, source in zip(screens, [item for item in result.screens if not item["excluded"]]):
         render = renders.get(source["frame"] or "")
         screen["reference"] = base + render if render else None
-    return {
+    model = {
         "images": {ref: base + name for ref, name in (images.get("fills") or {}).items()},
         "variants": _variants(screens, [project.get("library"), global_library]),
         "profiles": [{"id": item["id"], "name": item["name"], "start": item.get("start") if item.get("start") in {s["id"] for s in screens} else None}
@@ -419,6 +421,9 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "seed": analysis.get("seed") or {},
         "theme": theme_from([project.get("library"), global_library]),
     }
+    # The components as set in ProtoLab: the variant of each state, the animation, the changes of look.
+    model["components"] = model_components(component_catalog(model, project.get("components")))
+    return model
 
 
 def _is_control_row(root: dict[str, Any], group: dict[str, Any]) -> bool:

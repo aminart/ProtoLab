@@ -1,6 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -120,6 +120,8 @@ export const api = {
 
   structure: (id: string) => request<Structure>(`${project(id)}/structure`),
   tree: (id: string) => request<TreeView>(`${project(id)}/tree`),
+  components: (id: string) => request<ComponentsView>(`${project(id)}/components`),
+  updateComponent: (id: string, key: string, change: ComponentChange) => request<ComponentsView>(`${project(id)}/components/${encodeURIComponent(key)}`, change, "PATCH"),
   createTree: (id: string, origin: "mapline" | "frames" | "empty", replace = false) => request<TreeView & { auto_placed: number }>(`${project(id)}/tree`, { origin, replace }),
   deleteTree: (id: string) => request<TreeView>(`${project(id)}/tree`, undefined, "DELETE"),
   addCard: (id: string, card: { name: string; parent?: string | null; kind?: TreeCardKind; is_global?: boolean }) => request<TreeView>(`${project(id)}/tree/cards`, card),

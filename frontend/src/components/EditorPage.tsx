@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Layers, Maximize2, MonitorSmartphone, MousePointerClick, Network, Pencil, Play, RotateCcw } from "lucide-react";
+import { Component, Download, Layers, Maximize2, MonitorSmartphone, MousePointerClick, Network, Pencil, Play, RotateCcw } from "lucide-react";
 import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
 import type { Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
@@ -20,6 +20,7 @@ import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { TreePanel } from "./editor/TreePanel";
+import { ComponentsPanel } from "./editor/ComponentsPanel";
 import { usePersistentState } from "../lib/usePersistentState";
 import { BusyButton, FileDrop } from "./ui";
 
@@ -67,7 +68,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
-  const [view, setView] = usePersistentState<"tree" | "screens">(`view:${projectId}`, "tree");
+  const [view, setView] = usePersistentState<"tree" | "components" | "screens">(`view:${projectId}`, "tree");
 
   const reload = useCallback(async () => {
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
@@ -231,6 +232,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   const views = [
     ["tree", "Arbre", Network],
+    ["components", "Composants", Component],
     ["screens", "Écrans", MonitorSmartphone],
   ] as const;
 
@@ -252,6 +254,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     </nav>
     {view === "tree" ? (
       <TreePanel projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
+    ) : view === "components" ? (
+      <ComponentsPanel projectId={projectId} model={model} onChanged={reload} />
     ) : (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">

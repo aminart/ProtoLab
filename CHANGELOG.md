@@ -6,6 +6,12 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ### Ajouté
 - **Arbre du prototype** (nouvel onglet, avant « Écrans ») : des cartes venues de Mapline ou créées à la main, sur lesquelles on glisse les maquettes Figma depuis un tiroir. La première maquette d’une carte est son écran, les suivantes ses états (vide, erreur, filtre ouvert…). Les maquettes de même nom sont rangées d’office, les autres proposées.
+- **Composants** (nouvel onglet) : chaque composant des maquettes, rangé en atomes, molécules et organismes, se règle une fois pour toutes ses instances :
+  - son type (bouton, champ, case à cocher, interrupteur, onglet, carte, personnalisé, statique), détecté puis modifiable ;
+  - la variante de chaque état (repos, survol, appui, focus, désactivé, erreur, coché…), trouvée par son nom ou choisie, et des états personnalisés au clic ou au survol ;
+  - l’animation entre états (aucune, douce, dynamique) ;
+  - l’apparence de chaque calque par état (fond, texte, bordure, arrondi, marges, ombre…) sans réimporter Figma, avec la liste des écarts à reporter dans Figma et « Revenir à Figma ».
+  Un aperçu de l’état et un aperçu « Essayez-moi » montrent le résultat ; les molécules indiquent les composants qu’elles contiennent.
 - Les liens se déduisent de l’arbre (parent → enfants, écrans globaux, parcours Mapline) ; un état « vide », « erreur » ou « chargement » est montré dans le scénario de test correspondant.
 
 ## [0.2.0] — 2026-12-10
