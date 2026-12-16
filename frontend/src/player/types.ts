@@ -145,6 +145,10 @@ export interface Screen {
   note?: string;
   /** Mapline status: the screen exists, is to be made, or to be redone. */
   status?: "existing" | "new" | "redo" | null;
+  /** Other mockups of the same screen, placed on its card in the tree: empty, error, filter open… */
+  states?: { id: string; name: string; scenario: "empty" | "error" | "loading" | null }[];
+  /** For a state: the screen (card) it belongs to. */
+  state_of?: string;
   /** Opens over the current screen (modal, message, menu). */
   overlay?: OverlaySettings | null;
   /** Containers whose children repeat (lists, cards): the first child is the template. */

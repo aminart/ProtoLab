@@ -18,6 +18,8 @@ from library_reader import merged_components
 from library_reader import inventory, theme_from
 from mapline_reader import sitemap_structure
 from mermaid_reader import MermaidError, read_mermaid
+from tree import scenario_of, state_screen_id
+from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
 
 MODEL_VERSION = 1
@@ -90,7 +92,8 @@ class Assembly:
     start: str | None = None
     warnings: list[dict[str, str]] = field(default_factory=list)
     inventory: dict[str, Any] = field(default_factory=dict)
-    # Where the structure comes from: "mapline" (sitemap), "mermaid" (context document) or None.
+    # Where the structure comes from: "tree" (cards placed by the user), "mapline" (sitemap),
+    # "mermaid" (context document) or None.
     source: str | None = None
     # Modals and messages of the sitemap that no frame of the mockup matches.
     missing_extras: list[dict[str, Any]] = field(default_factory=list)
@@ -150,6 +153,13 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             result.figma_error = str(exc)
         result.files.append(summary)
 
+    # The tree, when the user built one, is the structure: its cards say which mockup is which screen.
+    tree_data = project.get("tree") or {}
+    if tree_data.get("cards"):
+        result.structure = tree_structure(tree_data, result.frames, sitemap, flows)
+        result.source = "tree"
+        result.mermaid_error = None
+
     # Frames ↔ screens of the flow: by name, unless the user chose.
     flow_screens = result.structure["screens"]
     automatic_scored = _match_scored(
@@ -166,8 +176,8 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     names = {screen["id"]: screen["name"] for screen in flow_screens}
     for screen in flow_screens:
         override = overrides.get(screen["id"]) or {}
-        manual = override.get("frame") is not None
-        frame_id = override.get("frame") if manual else automatic.get(screen["id"])
+        manual = override.get("frame") is not None or result.source == "tree"
+        frame_id = screen.get("frame") if result.source == "tree" else override.get("frame") if manual else automatic.get(screen["id"])
         frame_id = frame_id if frame_id in result.frames else None
         if screen.get("optional") and not frame_id:
             result.missing_extras.append({"id": screen["id"], "name": screen["name"], **(screen.get("mapline") or {})})
@@ -188,7 +198,25 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             "match": ("manual" if manual else "auto") if frame_id else None,
             "match_score": None if manual or not frame_id else automatic_scored[screen["id"]][1],
             "mapline": screen.get("mapline"),
+            "states": [],
         })
+        # The states of a card: the same screen in another situation (empty, error, filter open…),
+        # each a screen of its own that keeps the links of the card.
+        for state in screen.get("states") or []:
+            if state["frame"] in used_frames:
+                continue
+            used_frames.add(state["frame"])
+            state_id = state_screen_id(screen["id"], state["frame"])
+            state_override = overrides.get(state_id) or {}
+            result.screens[-1]["states"].append({"id": state_id, "name": state["name"], "scenario": scenario_of(state["name"])})
+            result.screens.append({
+                "id": state_id, "name": f"{screen['name']} · {state['name']}", "module": screen["module"], "frame": state["frame"],
+                "spec": spec_id, "kind": "figma", "excluded": bool(state_override.get("excluded")),
+                "links": [{**link, "target_name": names.get(link["target"], link["target"])} for link in screen["links"]],
+                "match": "manual", "match_score": None, "mapline": {**(screen.get("mapline") or {}), "extras": []},
+                "states": [], "state_of": screen["id"],
+            })
+            names[state_id] = result.screens[-1]["name"]
     kept = {screen["id"] for screen in result.screens}
     for screen in result.screens:
         screen["links"] = [link for link in screen["links"] if link["target"] in kept]
@@ -220,6 +248,7 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
                 "match": None,
                 "match_score": None,
                 "mapline": None,
+                "states": [],
             })
 
     start_override = (project.get("overrides") or {}).get("start")
@@ -261,7 +290,9 @@ def _coherence(result: Assembly) -> None:
         result.warnings.append({"level": "info", "message": f"Sans maquette, générés en version simple : {', '.join(deduced)}."})
     outside = [screen["name"] for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]]
     where = "de l’arborescence" if result.source == "mapline" else "du diagramme"
-    if outside:
+    if outside and result.source == "tree":
+        result.warnings.append({"level": "info", "message": f"Maquettes pas encore rangées dans l’arbre : {', '.join(outside)}."})
+    elif outside:
         result.warnings.append({"level": "warning", "message": f"Maquettes absentes {where} : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
     if result.missing_extras:
         result.warnings.append({"level": "info", "message": f"Modales et messages prévus sans maquette : {', '.join(item['name'] for item in result.missing_extras)}."})
@@ -329,6 +360,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     frame_to_screen = _frame_to_screen(result)
     analysis = project.get("analysis") or {}
     behaviors = project.get("behaviors") or {}
+    active_ids = {screen["id"] for screen in result.screens if not screen["excluded"]}
     screens = []
     for screen in result.screens:
         if screen["excluded"]:
@@ -350,6 +382,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
                        for group in repeat_groups(root) if not _is_control_row(root, group)] if root else [],
             "overlay": _overlay(root, screen.get("mapline") or {}),
             "status": (screen.get("mapline") or {}).get("status"),
+            "states": [state for state in screen.get("states") or [] if state["id"] in active_ids],
+            **({"state_of": screen["state_of"]} if screen.get("state_of") else {}),
             "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
         })
     modules = [

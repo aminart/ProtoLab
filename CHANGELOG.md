@@ -5,6 +5,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Arbre du prototype** (nouvel onglet, avant « Écrans ») : des cartes venues de Mapline ou créées à la main, sur lesquelles on glisse les maquettes Figma depuis un tiroir. La première maquette d’une carte est son écran, les suivantes ses états (vide, erreur, filtre ouvert…). Les maquettes de même nom sont rangées d’office, les autres proposées.
+- Les liens se déduisent de l’arbre (parent → enfants, écrans globaux, parcours Mapline) ; un état « vide », « erreur » ou « chargement » est montré dans le scénario de test correspondant.
 - Script d’export Figma : sous Windows, il passe par curl.exe, avec le proxy de Windows, l’authentification de la session (NTLM, Kerberos) et les certificats de Windows, comme un script curl existant. Les options de l’ancienne commande curl se reprennent dans `"curl_options"`. Un fichier d’exemple `export_figma.exemple.json` est fourni.
 
 ## [0.2.0] — 2026-12-10

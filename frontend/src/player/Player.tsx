@@ -185,7 +185,14 @@ export const Player = forwardRef<PlayerHandle, {
     return () => window.clearTimeout(timer);
   }, [alert]);
 
-  const mainScreen = screens.get(state.screen);
+  // A test scenario shows the state of the screen drawn for it, when the tree has one
+  // (« Mes demandes · vide » in the empty scenario), instead of emptying the screen itself.
+  const scenarioState = (screen: Screen | undefined) => {
+    if (!screen || editing || scenario === "normal") return screen;
+    const drawn = screen.states?.find((item) => item.scenario === scenario);
+    return (drawn && screens.get(drawn.id)) || screen;
+  };
+  const mainScreen = scenarioState(screens.get(state.screen));
   const overlayScreen = state.overlay ? screens.get(state.overlay) : undefined;
 
   useEffect(() => {
