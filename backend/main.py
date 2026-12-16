@@ -26,6 +26,7 @@ from openai_client import ModelAnswerError, get_missing_settings, get_model_name
 import screen_match
 import tree as tree_ops
 import components as component_ops
+import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
 
@@ -307,6 +308,48 @@ def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
         store.delete_file(project_id, f"specs/{spec_id}.md")
     store.save_project(project)
     return _overview(project)
+
+
+@app.post("/api/projects/{project_id}/figma/preview")
+def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """What importing these exports would change, without importing them."""
+    from figma_reader import FigmaError, default_page_id, list_pages, load_figma
+    from reimport import compare
+
+    project = _project(project_id)
+    current = store.read_figma_files(project)
+    after = list(current)
+    errors = []
+    for index, upload in enumerate(files):
+        name = (upload.filename or "maquette.json").replace("\\", "/")
+        try:
+            payload = json.loads(_read_upload(upload))
+            pages = list_pages(load_figma(payload))
+        except ValueError as exc:
+            errors.append({"file": name, "message": str(exc) if isinstance(exc, FigmaError) else "JSON invalide"})
+            continue
+        if isinstance(payload, dict):
+            payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
+        position = next((i for i, (meta, _) in enumerate(after) if meta["name"] == name), None)
+        meta = {**(after[position][0] if position is not None else {"id": f"preview{index}", "name": name}), "page_id": default_page_id(pages)}
+        if position is None:
+            after.append((meta, payload))
+        else:
+            after[position] = (meta, payload)
+    if errors and len(errors) == len(files):
+        raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]))
+    global_library = store.load_global_library()
+    context = store.read_text(project["id"], "context.md") if project.get("context") else None
+    before_result = _assembly(project)
+    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project))
+    diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library))
+    if project.get("tree"):
+        suggestions = tree_ops.suggestions(project["tree"], after_result.frames)
+        names = {card["id"]: card["name"] for card in project["tree"].get("cards") or []}
+        for item in diff["added"]:
+            proposal = suggestions.get(item["frame"])
+            item["suggestion"] = f"{names.get(proposal['card'])}{' (état)' if proposal['role'] == 'state' else ''}" if proposal else None
+    return {**diff, "errors": errors, "first_import": not current}
 
 
 @app.post("/api/projects/{project_id}/figma")
@@ -915,6 +958,48 @@ def structure(project_id: str) -> dict[str, Any]:
         "source": result.source,
         "missing_extras": result.missing_extras,
     }
+
+
+class LayoutPayload(BaseModel):
+    node: str
+    # up, down, hide, show, duplicate, unduplicate
+    op: str
+
+
+def _figma_root(project: dict[str, Any], screen_id: str) -> dict[str, Any]:
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    root = result.roots.get((screen or {}).get("frame") or "")
+    if root is None:
+        raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
+    return root
+
+
+@app.put("/api/projects/{project_id}/layout/{screen_id}")
+def change_layout(project_id: str, screen_id: str, payload: LayoutPayload) -> dict[str, Any]:
+    """Moves, hides or duplicates a block of a screen, without going back to Figma."""
+    project = _project(project_id)
+    root = _figma_root(project, screen_id)
+    layouts = project.setdefault("layout", {}) or {}
+    project["layout"] = layouts
+    try:
+        updated = layout_ops.change(layouts.get(screen_id) or {}, root, payload.node, payload.op)
+    except layout_ops.LayoutError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if updated:
+        layouts[screen_id] = updated
+    else:
+        layouts.pop(screen_id, None)
+    store.save_project(project)
+    return {"changes": layout_ops.differences(root, updated)}
+
+
+@app.delete("/api/projects/{project_id}/layout/{screen_id}")
+def reset_layout(project_id: str, screen_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    (project.get("layout") or {}).pop(screen_id, None)
+    store.save_project(project)
+    return {"changes": []}
 
 
 class ScreenPayload(BaseModel):

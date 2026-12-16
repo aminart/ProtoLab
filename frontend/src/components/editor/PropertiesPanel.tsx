@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import { MousePointerClick } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, MousePointerClick, RotateCcw } from "lucide-react";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
 import { LeadsTo } from "./LeadsTo";
@@ -73,23 +73,38 @@ function LazyInput({ value, onCommit, placeholder, type = "text" }: { value: str
  * Propriétés de l'élément sélectionné : ce qu'il fait, réglé avec des menus plutôt qu'en écrivant
  * au chat. Chaque réglage est vérifié, s'inscrit dans l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }: {
+export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, onLayout, onResetLayout }: {
   model: Model;
   screen: Screen;
   node: PNode | null;
   onSelect: (node: PNode) => void;
   onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
   onLink: (target: string | null) => Promise<void>;
+  onLayout: (node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") => Promise<void>;
+  onResetLayout: () => Promise<void>;
 }) {
   if (!screen.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
+  const layoutChanges = screen.layout_changes ?? [];
+  const layoutBox = layoutChanges.length > 0 && (
+    <div className="rounded-lg bg-surface-2 p-3 text-[12px] text-ink-muted">
+      <p className="font-semibold text-ink">Mise en page changée dans ProtoLab</p>
+      <ul className="mt-1 list-disc pl-4">{layoutChanges.map((line) => <li key={line}>{line}</li>)}</ul>
+      <button type="button" className="btn-ghost btn-sm mt-1 min-h-[30px] px-2" onClick={() => void onResetLayout()}>
+        <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+        Revenir à Figma
+      </button>
+    </div>
+  );
   if (!node) {
     return (
-      <div className="flex flex-col items-start gap-2 p-4 text-sm leading-normal text-ink-muted">
+      <div className="flex flex-col items-start gap-3 p-4 text-sm leading-normal text-ink-muted">
         <MousePointerClick className="h-5 w-5 text-ink-subtle" aria-hidden />
         <p>Cliquez un élément de l’aperçu (en mode Éditer) pour régler ce qu’il fait : où il mène, ses règles, ce qu’il affiche, quand il apparaît.</p>
+        {layoutBox}
       </div>
     );
   }
+  const isRoot = node.id === screen.root.id;
   const behaviors = screen.behaviors;
   const entities = model.entities;
   const entity = (name: string | null | undefined) => entities.find((item) => item.name === name);
@@ -140,6 +155,23 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }
       )}
 
       <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
+
+      {!isRoot && (
+        <Section title="Mise en page">
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "up")}><ArrowUp className="h-3.5 w-3.5" aria-hidden />Monter</button>
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "down")}><ArrowDown className="h-3.5 w-3.5" aria-hidden />Descendre</button>
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, isHidden(screen.root, node.id) ? "show" : "hide")}>
+              {isHidden(screen.root, node.id) ? <><Eye className="h-3.5 w-3.5" aria-hidden />Afficher</> : <><EyeOff className="h-3.5 w-3.5" aria-hidden />Masquer</>}
+            </button>
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, node.id.includes("~c") ? "unduplicate" : "duplicate")}>
+              <Copy className="h-3.5 w-3.5" aria-hidden />{node.id.includes("~c") ? "Retirer la copie" : "Dupliquer"}
+            </button>
+          </div>
+          <p className="hint">Pour essayer une variante sans repasser par Figma. Les changements s’ajoutent aux écarts avec Figma.</p>
+          {layoutBox}
+        </Section>
+      )}
     </div>
   );
 }
@@ -482,4 +514,12 @@ function VisibilitySection({ condition, model, entity, onSet }: {
       {!profiles.length && !model.entities.length && <p className="text-[13px] text-ink-muted">Toujours. Ajoutez des profils ou des données pour poser une condition.</p>}
     </Section>
   );
+}
+
+function isHidden(root: PNode | null, id: string): boolean {
+  let hidden = false;
+  walk(root, (child) => {
+    if (child.id === id && child.layout_hidden) hidden = true;
+  });
+  return hidden;
 }
