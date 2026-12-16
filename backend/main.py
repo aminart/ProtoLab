@@ -1203,8 +1203,10 @@ def delete_data(project_id: str, entity: str) -> dict[str, Any]:
 
 
 def _components_view(project: dict[str, Any]) -> dict[str, Any]:
-    model = build_model(project, _assembly(project), store.load_global_library())
-    items = component_ops.catalog(model, project.get("components"))
+    global_library = store.load_global_library()
+    model = build_model(project, _assembly(project), global_library)
+    library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
+    items = component_ops.catalog(model, project.get("components"), library)
     for item in items:
         item["report"] = component_ops.figma_report(item)
     return {"items": items, "kinds": component_ops.KINDS, "states": component_ops.STATE_LABELS, "editable": list(component_ops.EDITABLE)}

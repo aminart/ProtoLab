@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Atom, Boxes, Check, ClipboardCopy, Component, Loader2, MousePointerClick, Plus, RotateCcw, Shapes, Undo2, X } from "lucide-react";
+import { Atom, Boxes, Check, ClipboardCopy, Component, Library, Loader2, MousePointerClick, Plus, RotateCcw, Search, Shapes, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ComponentChange, ComponentItem, ComponentStateRow, ComponentsView } from "../../lib/types";
 import { Player, ScaledFrame } from "../../player/Player";
 import { applyLook, type ComponentSetting } from "../../player/components";
-import type { Model, PNode, Screen } from "../../player/types";
+import type { Model, PNode, Screen, Variant } from "../../player/types";
 import { adaptVariant, sameProps } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useToast } from "../Toasts";
@@ -49,13 +49,14 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
   const [view, setView] = useState<ComponentsView | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     api.components(projectId).then((loaded) => {
       if (cancelled) return;
       setView(loaded);
-      setCurrent((key) => key ?? loaded.items[0]?.key ?? null);
+      setCurrent((key) => key ?? (loaded.items.find((entry) => entry.used) ?? loaded.items[0])?.key ?? null);
     }).catch((error: Error) => toast("error", error.message));
     return () => {
       cancelled = true;
@@ -93,6 +94,12 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
     );
   }
   const item = view.items.find((entry) => entry.key === current) ?? view.items[0];
+  const words = query.trim().toLowerCase();
+  const matching = (entry: ComponentItem) => !words || entry.name.toLowerCase().includes(words) || entry.kind_label.toLowerCase().includes(words);
+  const groups = [
+    ...LEVELS.map(([level, label, Icon]) => ({ id: level, label, Icon, items: view.items.filter((entry) => entry.used && entry.level === level && matching(entry)) })),
+    { id: "library", label: "Bibliothèque · pas encore utilisés", Icon: Library, items: view.items.filter((entry) => !entry.used && matching(entry)) },
+  ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -100,9 +107,13 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
         <div className="border-b border-line px-4 py-3">
           <h1 className="text-base font-bold text-ink">Composants</h1>
           <p className="hint mt-0.5">Réglés une fois, appliqués à toutes les instances.</p>
+          <label className="relative mt-2 block">
+            <span className="sr-only">Chercher un composant</span>
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
+            <input className="input-area h-9 py-0 pl-8 text-[13px]" placeholder="Chercher…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
         </div>
-        {LEVELS.map(([level, label, Icon]) => {
-          const items = view.items.filter((entry) => entry.level === level);
+        {groups.map(({ id: level, label, Icon, items }) => {
           if (!items.length) return null;
           return (
             <section key={level} className="px-2 py-2">
@@ -125,7 +136,7 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
                         <span className="min-w-0 flex-1">
                           <span className={`block truncate text-sm font-medium ${entry.key === item.key ? "text-accent-ink" : "text-ink"}`}>{entry.name}</span>
                           <span className="block truncate text-[12px] text-ink-muted">
-                            {entry.kind_label} · ×{entry.count}
+                            {entry.kind_label}{entry.used ? ` · ×${entry.count}` : ""}
                             {entry.overrides > 0 && ` · ${plural(entry.overrides, "retouche", "retouches")}`}
                           </span>
                         </span>
@@ -203,7 +214,11 @@ function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
             <h2 className="text-lg font-bold text-ink">{item.name}</h2>
             <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted">
               <span className="chip">{LEVEL_LABEL[item.level]}</span>
-              <span>Utilisé {plural(item.count, "fois", "fois")} sur {plural(item.screens.length, "écran", "écrans")}</span>
+              {item.used ? (
+                <span>Utilisé {plural(item.count, "fois", "fois")} sur {plural(item.screens.length, "écran", "écrans")}</span>
+              ) : (
+                <span className="chip chip-accent">Pas encore utilisé : réglé d’avance, il sera reconnu dès qu’un écran importé le contiendra</span>
+              )}
               {!item.has_library && <span className="chip chip-warning">Sans bibliothèque : un seul aspect</span>}
             </p>
             {(item.parts.length > 0 || item.inside.length > 0) && (
@@ -462,20 +477,24 @@ function standalone(instance: PNode): PNode {
   return { ...instance, style, nav: undefined };
 }
 
-function previewModel(model: Model, root: PNode, setting: ComponentSetting | null, key: string): Model {
+function previewModel(model: Model, root: PNode, setting: ComponentSetting | null, key: string, libraryVariants?: Variant[]): Model {
   const width = Math.min(parseFloat(root.style.width ?? "320") || 320, 560) + 48;
   const height = Math.min(parseFloat(root.style.height ?? "120") || 120, 600) + 48;
   const screen: Screen = {
     id: "__component", name: "Composant", module: "", kind: "figma", width, height, links: [], behaviors: {}, groups: [],
     root: { id: "__wrap", name: "Aperçu", type: "box", style: { display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", width: `${width}px`, minHeight: `${height}px`, boxSizing: "border-box", backgroundColor: "#FFFFFF" }, children: [root] },
   };
-  return { ...model, start: screen.id, screens: [screen], modules: [], components: setting ? { ...(model.components ?? {}), [key]: setting } : model.components };
+  return {
+    ...model, start: screen.id, screens: [screen], modules: [],
+    variants: libraryVariants ? { ...(model.variants ?? {}), [key]: libraryVariants } : model.variants,
+    components: setting ? { ...(model.components ?? {}), [key]: setting } : model.components,
+  };
 }
 
 function StaticPreview({ item, model, setting, state }: { item: ComponentItem; model: Model; setting: ComponentSetting; state: ComponentStateRow }) {
   const shown = useMemo(() => {
     let node = standalone(item.instance);
-    const variant = state.props ? (model.variants?.[item.key] ?? []).find((entry) => sameProps(entry.props, state.props!)) : undefined;
+    const variant = state.props ? (item.library_variants ?? model.variants?.[item.key] ?? []).find((entry) => sameProps(entry.props, state.props!)) : undefined;
     if (variant) node = adaptVariant(variant, node, state.id === "error" ? "Message d’erreur" : null).node;
     node = applyLook(node, { ...setting, animation: "none" }, state.id, state.id === "pressed" && !state.props);
     // Drawn as is: no component, so the player changes nothing.
@@ -492,7 +511,7 @@ function StaticPreview({ item, model, setting, state }: { item: ComponentItem; m
 }
 
 function LivePreview({ item, model, setting }: { item: ComponentItem; model: Model; setting: ComponentSetting }) {
-  const preview = useMemo(() => previewModel(model, standalone(item.instance), setting, item.key), [model, item, setting]);
+  const preview = useMemo(() => previewModel(model, standalone(item.instance), setting, item.key, item.library_variants), [model, item, setting]);
   return (
     <ScaledFrame width={preview.screens[0].width}>
       <Player model={preview} initialScreen="__component" mode="test" />

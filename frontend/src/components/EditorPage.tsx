@@ -180,7 +180,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   if (!project || !structure || !model) return <main className="px-7 py-12 text-ink-muted">Chargement du projet…</main>;
 
-  if (!model.screens.length) {
+  if (!model.screens.length && view !== "components") {
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
         <div className="flex flex-col gap-2">
@@ -210,6 +210,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         <p className="text-[13px] text-ink-subtle">
           Conseil : ajoutez <code>geometry=paths</code> à la requête de votre script pour récupérer les icônes, et exportez aussi votre bibliothèque pour les états des composants.
         </p>
+        <button type="button" className="btn-secondary self-start" onClick={() => setView("components")}>
+          <Component className="h-4 w-4" aria-hidden />
+          Régler d’avance les composants de la bibliothèque
+        </button>
       </main>
     );
   }

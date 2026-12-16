@@ -340,6 +340,9 @@ export interface ComponentItem {
   reviewed: boolean;
   missing_states: string[];
   report: string;
+  /** Used in the screens; otherwise only in a library, set in advance. */
+  used: boolean;
+  library_variants?: import("../player/types").Variant[];
 }
 
 export interface ComponentsView {

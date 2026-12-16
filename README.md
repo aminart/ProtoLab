@@ -35,6 +35,10 @@ L’onglet **Composants** liste les composants Figma utilisés dans les écrans,
 
 Sans bibliothèque importée, un composant n’a qu’une variante : on règle alors l’apparence de ses états.
 
+**Régler un composant d’avance** : les composants des bibliothèques importées (onglet Design system, ou bibliothèque du projet) qui ne sont encore dans aucun écran sont listés sous « Bibliothèque · pas encore utilisés ». On peut les régler tout de suite, même dans un projet sans maquette. Dès qu’un écran importé contient une instance de ce composant, il est reconnu par sa clé Figma et ses réglages s’appliquent, sans rien refaire.
+
+Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (pour ses variantes), importez-la, puis placez-le dans un écran Figma et réimportez cet écran.
+
 ## L’éditeur
 
 | Zone | Contenu |

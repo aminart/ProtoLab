@@ -153,11 +153,37 @@ def _paths(tree: dict[str, Any] | None) -> list[dict[str, Any]]:
     return layers
 
 
-def catalog(model: dict[str, Any], saved: dict[str, Any] | None) -> list[dict[str, Any]]:
+def _rest_variant(variants: list[dict[str, Any]]) -> dict[str, Any]:
+    """The variant shown at rest: « State=Default », else the first one."""
+    for variant in variants:
+        props = variant.get("props") or {}
+        if any(norm(value) in WORDS["rest"] for value in props.values()):
+            return variant
+    return variants[0]
+
+
+def library_sets(components: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The components of the libraries, by set (or alone), as variants: the first library wins."""
+    sets: dict[str, list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    for component in components:
+        key = component.get("setKey") or component.get("key")
+        own = component.get("key") or component.get("id")
+        if not key or not component.get("tree") or own in seen:
+            continue
+        seen.add(own)
+        sets.setdefault(key, []).append({"name": component.get("name", ""), "props": component.get("props") or {}, "tree": component["tree"],
+                                         "set": component.get("set") or component.get("name") or "Composant"})
+    return sets
+
+
+def catalog(model: dict[str, Any], saved: dict[str, Any] | None, library: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
     """Every component used in the screens, with its level (atom, molecule, organism), what it is
-    made of, its variants, the variant of each state and the changes made in ProtoLab."""
+    made of, its variants, the variant of each state and the changes made in ProtoLab. With the
+    libraries, their components not used yet come too: set in advance, they are recognised by
+    their key as soon as a screen that uses them is imported."""
     saved = saved or {}
-    variants = model.get("variants") or {}
+    variants = dict(model.get("variants") or {})
     found: dict[str, dict[str, Any]] = {}
     for screen in model.get("screens") or []:
         for node, parents in _walk(screen.get("root")):
@@ -177,7 +203,19 @@ def catalog(model: dict[str, Any], saved: dict[str, Any] | None) -> list[dict[st
             if parents:
                 entry["inside"].add(parents[-1])
             entry["parts"] |= _nested(node, key)
+    unused: set[str] = set()
+    for key, set_variants in (library or {}).items():
+        if key in found:
+            continue
+        rest = _rest_variant(set_variants)
+        tree = rest["tree"]
+        unused.add(key)
+        variants.setdefault(key, [{k: v for k, v in item.items() if k != "set"} for item in set_variants])
+        found[key] = {"key": key, "name": rest["set"], "count": 0, "screens": [], "roles": {tree["role"]} if tree.get("role") else set(),
+                      "instance": {**tree, "component": {"key": key, "name": rest["name"], "set": rest["set"], "setKey": key, "props": rest["props"]}},
+                      "screen": None, "props": rest["props"], "inside": set(), "parts": set()}
     for key, entry in found.items():
+        entry["parts"] |= _nested(entry["instance"], key) if key in unused else set()
         for variant in variants.get(key) or []:
             entry["parts"] |= _nested(variant.get("tree"), key)
         entry["parts"] &= set(found)
@@ -230,9 +268,12 @@ def catalog(model: dict[str, Any], saved: dict[str, Any] | None) -> list[dict[st
             "overrides": overrides,
             "reviewed": bool(fiche.get("reviewed")),
             "missing_states": [row["name"] for row in state_rows if row["id"] != "rest" and not row["props"] and not row["style"] and not row["custom"]],
+            "used": key not in unused,
+            # Not in the screens yet: the variants travel with it, for the previews.
+            **({"library_variants": variants.get(key) or []} if key in unused else {}),
         })
     order = {"organism": 0, "molecule": 1, "atom": 2}
-    items.sort(key=lambda item: (order[item["level"]], -item["count"], item["name"].lower()))
+    items.sort(key=lambda item: (not item["used"], order[item["level"]], -item["count"], item["name"].lower()))
     return items
 
 
@@ -240,6 +281,8 @@ def model_components(items: list[dict[str, Any]]) -> dict[str, Any]:
     """What the player needs, per component key."""
     out = {}
     for item in items:
+        if not item.get("used", True):
+            continue
         states = {row["id"]: {"props": row["props"], "style": row["style"]} for row in item["states"] if row["props"] or row["style"]}
         click = next((row["id"] for row in item["states"] if row["custom"] and row["trigger"] == "click" and row["props"]), None)
         hover = next((row["id"] for row in item["states"] if row["custom"] and row["trigger"] == "hover" and row["props"]), None)

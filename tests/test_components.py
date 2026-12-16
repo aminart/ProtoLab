@@ -101,3 +101,30 @@ def test_components_route(client, mockup):
         assert client.patch(f"/api/projects/{pid}/components/set-input", json={"kind": "rocket"}).status_code == 422
     finally:
         client.delete("/api/libraries/global")
+
+
+def test_library_components_set_before_a_screen_uses_them(client, mockup):
+    """A component of the library not used yet is listed; set in advance, its setting applies as
+    soon as a screen that uses it is imported."""
+    import json
+
+    from library_reader import read_library  # noqa: F401 - the route reads the file
+
+    client.post("/api/libraries/global", files=[("files", ("ds.json", (FIXTURES / "global_components.json").read_bytes()))])
+    try:
+        pid = client.post("/api/projects", json={"name": "Avant"}).json()["id"]
+        items = {item["key"]: item for item in client.get(f"/api/projects/{pid}/components").json()["items"]}
+        field = items["set-input"]
+        assert field["used"] is False and field["count"] == 0 and field["kind"] == "input"
+        assert {tuple(v["props"].items()) for v in field["library_variants"]} == {(("State", "Default"),), (("State", "Error"),)}
+        assert next(row for row in field["states"] if row["id"] == "error")["props"] == {"State": "Error"}
+        client.patch(f"/api/projects/{pid}/components/set-input", json={"animation": "dynamic", "states": {"rest": {"style": {"": {"borderRadius": "10px"}}}}})
+
+        client.post(f"/api/projects/{pid}/figma", files=[("files", ("m.json", json.dumps(mockup).encode()))])
+        field = next(item for item in client.get(f"/api/projects/{pid}/components").json()["items"] if item["key"] == "set-input")
+        assert field["used"] is True and field["count"] > 0 and "library_variants" not in field
+        assert field["animation"] == "dynamic" and field["overrides"] == 1
+        model = client.get(f"/api/projects/{pid}/prototype").json()
+        assert model["components"]["set-input"]["states"]["rest"]["style"] == {"": {"borderRadius": "10px"}}
+    finally:
+        client.delete("/api/libraries/global")
