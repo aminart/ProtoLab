@@ -63,7 +63,15 @@ class FakeFigma(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def test_export_through_the_proxy_then_import(tmp_path, monkeypatch, client):
+import shutil
+
+import pytest
+
+
+@pytest.mark.parametrize("transport", ["--python", "--curl"])
+def test_export_through_the_proxy_then_import(tmp_path, monkeypatch, client, transport):
+    if transport == "--curl" and not shutil.which("curl"):
+        pytest.skip("curl absent")
     server = HTTPServer(("127.0.0.1", 0), FakeFigma)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     proxy = f"http://127.0.0.1:{server.server_port}"
@@ -72,9 +80,9 @@ def test_export_through_the_proxy_then_import(tmp_path, monkeypatch, client):
     monkeypatch.setenv("FIGMA_TOKEN", "figd_test")
     FakeFigma.seen = []
     try:
-        assert script.main(["--test", "--proxy", proxy]) == 0
+        assert script.main(["--test", "--proxy", proxy, transport]) == 0
         output = tmp_path / "portail.json"
-        code = script.main(["https://www.figma.com/design/AbCdEf123456/Portail?t=x", "--page", "prototype", "--proxy", proxy, "-o", str(output)])
+        code = script.main(["https://www.figma.com/design/AbCdEf123456/Portail?t=x", "--page", "prototype", "--proxy", proxy, "-o", str(output), transport])
         assert code == 0
     finally:
         server.shutdown()

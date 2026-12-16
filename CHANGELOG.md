@@ -40,6 +40,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
   Un aperçu de l’état et un aperçu « Essayez-moi » montrent le résultat ; les molécules indiquent les composants qu’elles contiennent.
   Les composants des bibliothèques pas encore utilisés dans un écran se règlent d’avance : ils sont reconnus automatiquement dès qu’un écran importé les contient. Recherche dans la liste.
 - Les liens se déduisent de l’arbre (parent → enfants, écrans globaux, parcours Mapline) ; un état « vide », « erreur » ou « chargement » est montré dans le scénario de test correspondant.
+- Script d’export Figma : sous Windows, il passe par curl.exe, avec le proxy de Windows, l’authentification de la session (NTLM, Kerberos) et les certificats de Windows, comme un script curl existant. Les options de l’ancienne commande curl se reprennent dans `"curl_options"`. Un fichier d’exemple `export_figma.exemple.json` est fourni.
 
 ## [0.2.0] — 2026-12-10
 
