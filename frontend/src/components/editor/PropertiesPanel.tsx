@@ -4,6 +4,7 @@ import { MousePointerClick } from "lucide-react";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
 import { LeadsTo } from "./LeadsTo";
+import { QuickActions } from "./QuickActions";
 
 /** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
 function useDraft<T>(value: T): [T, (next: T) => void] {
@@ -113,6 +114,7 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }
 
       {node.type !== "text" && !group && (
         <Section title="Au clic">
+          <QuickActions model={model} screen={screen} node={node} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
           <LeadsTo model={model} screen={screen} node={node} onSet={onLink} />
           <VariantClick node={node} model={model} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
         </Section>

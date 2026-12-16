@@ -329,12 +329,55 @@ def _texts(node: dict[str, Any]) -> str:
     return " ".join(child.get("text", "") for child in iter_nodes(node) if child.get("type") == "text").strip()
 
 
-def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_screen: dict[str, str]) -> dict[str, Any]:
+AUTOWIRE_DEFAULT = {"children": True, "back": True, "next": True}
+BACK_WORDS = ("retour", "annuler", "fermer", "precedent", "abandonner", "back", "cancel", "close", "previous")
+NEXT_WORDS = ("valider", "envoyer", "enregistrer", "confirmer", "continuer", "suivant", "terminer", "submit", "send", "save", "next", "continue")
+
+
+def autowire_rules(project: dict[str, Any]) -> dict[str, bool]:
+    return {**AUTOWIRE_DEFAULT, **{key: bool(value) for key, value in (project.get("autowire") or {}).items() if key in AUTOWIRE_DEFAULT}}
+
+
+def _starts_with(text: str, words: tuple[str, ...]) -> bool:
+    key = normalize(text)
+    return any(key == word or key.startswith(word + " ") for word in words)
+
+
+def _tree_places(screens: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """For each screen: where « Retour » and « Valider » lead, from the tree (or the sitemap)."""
+    by_id = {screen["id"]: screen for screen in screens}
+    parent_of = {screen["id"]: (screen.get("mapline") or {}).get("parent") for screen in screens}
+    children: dict[str | None, list[str]] = {}
+    for screen in screens:
+        if screen.get("state_of") or (screen.get("mapline") or {}).get("extra_kind"):
+            continue
+        children.setdefault(parent_of[screen["id"]], []).append(screen["id"])
+    places = {}
+    for screen in screens:
+        own = screen.get("state_of") or screen["id"]
+        parent = parent_of.get(own)
+        siblings = children.get(parent, [])
+        following = siblings[siblings.index(own) + 1:] if own in siblings else []
+        kids = children.get(own, [])
+        places[screen["id"]] = {
+            "parent": parent if parent in by_id else None,
+            "next": kids[0] if kids else (following[0] if following else None),
+            "overlay": bool((screen.get("mapline") or {}).get("extra_kind")),
+        }
+    return places
+
+
+def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_screen: dict[str, str],
+                        place: dict[str, Any] | None = None, rules: dict[str, bool] | None = None) -> dict[str, Any]:
     """Figma links point to frames: point them to screens. A button without a Figma link whose
-    text is the label of a link of the flow ("Envoyer") leads where the flow says."""
+    text is the label of a link of the flow ("Envoyer") leads where the flow says. With the tree,
+    « Retour », « Annuler » lead back to the parent card (or close the modal), and « Valider »,
+    « Envoyer » to the next card."""
+    rules = rules or AUTOWIRE_DEFAULT
+    place = place or {}
     by_label: dict[str, dict[str, Any]] = {}
     for link in screen["links"]:
-        if link["label"] and not link.get("conditions"):
+        if link["label"] and not link.get("conditions") and (rules["children"] or link.get("source") not in ("sitemap", "tree")):
             by_label.setdefault(normalize(link["label"]), link)
 
     def visit(node: dict[str, Any]) -> dict[str, Any]:
@@ -345,11 +388,20 @@ def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_s
             node["nav"] = {**nav, "screen": target} if target else None
             if not target:
                 node.pop("nav")
-        elif not nav and by_label and (node.get("role") == "button" or (node.get("component") and node.get("role") != "input")):
-            link = by_label.get(normalize(_texts(node)))
+        elif not nav and (node.get("role") == "button" or (node.get("component") and node.get("role") not in ("input", "checkbox"))):
+            text = _texts(node)
+            link = by_label.get(normalize(text))
             if link:
                 # The outermost element whose text is the name of a planned link leads there.
                 node["nav"] = {"kind": "navigate", "screen": link["target"], "from_flow": True, "source": link.get("source") or "flow"}
+                return node
+            if rules["back"] and text and _starts_with(text, BACK_WORDS):
+                parent = place.get("parent")
+                node["nav"] = ({"kind": "back", "from_flow": True, "source": "auto", "rule": "back"} if place.get("overlay") or not parent
+                               else {"kind": "navigate", "screen": parent, "from_flow": True, "source": "auto", "rule": "back"})
+                return node
+            if rules["next"] and text and place.get("next") and _starts_with(text, NEXT_WORDS):
+                node["nav"] = {"kind": "navigate", "screen": place["next"], "from_flow": True, "source": "auto", "rule": "next"}
                 return node
         if node.get("children"):
             node["children"] = [visit(child) for child in node["children"]]
@@ -363,6 +415,11 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     analysis = project.get("analysis") or {}
     behaviors = project.get("behaviors") or {}
     active_ids = {screen["id"] for screen in result.screens if not screen["excluded"]}
+    rules = autowire_rules(project)
+    # Wiring by the tree: only when the structure has a tree of screens (tree or sitemap).
+    places = _tree_places([screen for screen in result.screens if not screen["excluded"]]) if result.source in ("tree", "mapline") else {}
+    if not places:
+        rules = {**rules, "back": False, "next": False}
     screens = []
     for screen in result.screens:
         if screen["excluded"]:
@@ -377,7 +434,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "kind": "figma" if root else "deduced",
             "width": frame.get("width") or 390,
             "height": frame.get("height") or 844,
-            "root": _resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen) if root else None,
+            "root": _resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen, places.get(screen["id"]), rules) if root else None,
             "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"], "source": link.get("source") or "flow"} for link in active_links],
             "note": (screen.get("mapline") or {}).get("note") or "",
             "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}

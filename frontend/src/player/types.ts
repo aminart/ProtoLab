@@ -26,7 +26,7 @@ export interface PNode {
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
-  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; transition?: Transition };
+  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; rule?: "back" | "next"; transition?: Transition };
 }
 
 export interface Transition {
@@ -122,7 +122,7 @@ export interface Behaviors {
 }
 
 /** Where a planned link comes from: the Mermaid or Mapline flow, the Mapline tree, a global screen. */
-export type LinkSource = "flow" | "sitemap" | "global";
+export type LinkSource = "flow" | "sitemap" | "global" | "auto";
 
 export interface Link {
   target: string;

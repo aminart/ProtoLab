@@ -10,6 +10,14 @@ Les **états des composants** (erreur, survol, focus, désactivé, coché) vienn
 
 ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, DocAnalyser).
 
+## Le parcours de construction
+
+En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**, **Interactions**, **Tester**. Le chiffre orange à côté d’une étape dit ce qui reste à faire ; un clic dessus montre quoi.
+
+- **Câblage auto** (à droite) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
+- **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
+- **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Les fichiers importés (Figma, Mapline, images) ne sont pas annulés.
+
 ## L’arbre du prototype
 
 L’onglet **Arbre** est le point de départ : chaque carte est un écran du parcours, et l’on y range les maquettes Figma.

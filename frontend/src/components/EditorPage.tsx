@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Component, Download, Layers, Maximize2, MonitorSmartphone, MousePointerClick, Network, Pencil, Play, RotateCcw } from "lucide-react";
+import { Component, Download, Layers, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
 import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
 import type { Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
@@ -7,7 +7,7 @@ import { captureElement, compareWithReference } from "../lib/capture";
 import { SCENARIOS } from "../player/TestShell";
 import type { Scenario } from "../player/types";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
-import type { ChatEntry, ProjectOverview, Structure, VersionInfo } from "../lib/types";
+import type { ChatEntry, HistoryView, ProjectOverview, Structure, VersionInfo } from "../lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ChatPanel } from "./editor/ChatPanel";
 import { findNode } from "./editor/describe";
@@ -20,6 +20,7 @@ import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { TreePanel } from "./editor/TreePanel";
+import { StepsBar, type StepId, type StepInfo } from "./editor/StepsBar";
 import { ComponentsPanel } from "./editor/ComponentsPanel";
 import { usePersistentState } from "../lib/usePersistentState";
 import { BusyButton, FileDrop } from "./ui";
@@ -69,6 +70,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [busy, setBusy] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
   const [view, setView] = usePersistentState<"tree" | "components" | "screens">(`view:${projectId}`, "tree");
+  const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
+  // Bumped after « Annuler » : the views that keep their own copy reload it.
+  const [revision, setRevision] = useState(0);
+  const [componentsTodo, setComponentsTodo] = useState(0);
 
   const reload = useCallback(async () => {
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
@@ -76,7 +81,26 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     setStructure(loadedStructure);
     setModel(loadedModel);
     setScreenId((current) => (current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null));
+    api.history(projectId).then(setChanges).catch(() => undefined);
   }, [projectId]);
+
+  useEffect(() => {
+    if (view === "components") return;
+    api.components(projectId)
+      .then((loaded) => setComponentsTodo(loaded.items.filter((item) => item.used && !item.reviewed && item.missing_states.length).length))
+      .catch(() => undefined);
+  }, [projectId, view, revision]);
+
+  const stepHistory = useCallback(async (backwards: boolean) => {
+    try {
+      const result = backwards ? await api.undoChange(projectId) : await api.redoChange(projectId);
+      toast("info", `${backwards ? "Annulé" : "Rétabli"} : ${result.label}`);
+      await reload();
+      setRevision((value) => value + 1);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  }, [projectId, reload, toast]);
 
   useEffect(() => {
     reload().catch((error: Error) => toast("error", error.message));
@@ -111,17 +135,18 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     }
   };
 
-  /** Ctrl+Z (⌘Z) : annule le dernier changement de l'écran, hors des champs de saisie. */
+  /** Ctrl+Z (⌘Z) annule le dernier changement du projet, Ctrl+Maj+Z ou Ctrl+Y le rétablit, hors des champs de saisie. */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== "z") return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      const redo = (key === "z" && event.shiftKey) || key === "y";
+      if (key !== "z" && key !== "y") return;
       const target = event.target as HTMLElement | null;
       if (target && (target.closest("input, textarea, select, [contenteditable=true]"))) return;
-      const last = [...history].reverse().find((entry) => entry.changes.length && !entry.undone);
-      if (!last) return;
+      if (redo ? !changes.redo.length : !changes.undo.length) return;
       event.preventDefault();
-      void undo(last);
-      toast("info", `Annulé : ${last.changes[0]?.label ?? last.message}`);
+      void stepHistory(!redo);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -225,7 +250,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     setOverview(true);
     setTool(value);
   };
-  const steps: Step[] = [
+  const startSteps: Step[] = [
     { id: "figma", title: "Importer les maquettes", hint: "Les exports Figma de vos écrans.", done: model.screens.some((item) => item.root) },
     { id: "mapline", title: "Importer l’arborescence Mapline", hint: "Elle liste les écrans prévus et signale ceux qui manquent.", done: Boolean(project.mapline), optional: true },
     { id: "data", title: "Ajouter des données fictives", hint: "Un tableau .csv, ou demandez au chat : « génère 15 demandes ».", done: model.entities.length > 0, optional: true },
@@ -234,32 +259,42 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     { id: "version", title: "Figer une version pour le test", hint: "Tous les participants verront la même version.", done: project.versions.length > 0, action: { label: "Ouvrir Versions", run: () => setTab("versions") } },
   ];
 
-  const views = [
-    ["tree", "Arbre", Network],
-    ["components", "Composants", Component],
-    ["screens", "Écrans", MonitorSmartphone],
-  ] as const;
+  const treeTodo = structure.source === "tree"
+    ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
+    : 0;
+  const steps: StepInfo[] = [
+    { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
+    { id: "tree", label: "Arbre", done: structure.source === "tree", todo: treeTodo },
+    { id: "components", label: "Composants", done: componentsTodo === 0, todo: componentsTodo },
+    { id: "interactions", label: "Interactions", done: interactive, todo: warnings },
+    { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
+  ];
+  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : mode === "test" ? "test" : "interactions";
+  const goStep = (step: StepId) => {
+    if (step === "tree" || step === "components") return setView(step);
+    setView("screens");
+    setMode(step === "test" ? "test" : "edit");
+    setSelection(null);
+    if (step === "import") setOverview(false);
+  };
 
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
-    <nav className="flex items-center gap-1 border-b border-line bg-surface-2 px-3" aria-label="Vues du prototype">
-      {views.map(([value, label, Icon]) => (
-        <button
-          key={value}
-          type="button"
-          aria-current={view === value ? "page" : undefined}
-          onClick={() => setView(value)}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${view === value ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}
-        >
-          <Icon className="h-4 w-4" aria-hidden />
-          {label}
-        </button>
-      ))}
-    </nav>
+    <StepsBar
+      projectId={projectId}
+      steps={steps}
+      current={currentStep}
+      onStep={goStep}
+      onTodo={(step) => (step === "interactions" ? (setView("screens"), openTool("readiness")) : goStep(step))}
+      history={changes}
+      onUndo={() => void stepHistory(true)}
+      onRedo={() => void stepHistory(false)}
+      onChanged={reload}
+    />
     {view === "tree" ? (
-      <TreePanel projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
+      <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
     ) : view === "components" ? (
-      <ComponentsPanel projectId={projectId} model={model} onChanged={reload} />
+      <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
     ) : (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
@@ -276,7 +311,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           onChanged={reload}
           onLibraries={onLibraries}
           onDropLink={(target) => void setLink(target)}
-          steps={steps}
+          steps={startSteps}
         />
       </aside>
 
