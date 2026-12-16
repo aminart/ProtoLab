@@ -4,33 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
-### Sécurité
-- Une page web ouverte dans le navigateur ne peut plus rien modifier dans ProtoLab (supprimer un projet, changer l’adresse du modèle IA ou le certificat de l’entreprise) : seules les actions venues de l’interface de ProtoLab sont acceptées.
-- Un site ne peut plus lire les projets en faisant pointer son adresse vers cet ordinateur : ProtoLab ne répond qu’à 127.0.0.1 et localhost. Son interface ne peut plus être affichée dans une autre page.
-- Une image SVG piégée ne peut plus exécuter de script ; un lien « javascript: » d’une maquette n’est plus repris ; un nom d’écran ne peut plus casser l’export HTML.
-- Les archives .zip et les fichiers envoyés sont plafonnés (une archive faite pour saturer la mémoire est arrêtée).
-- La clé API, l’URL du service et le nom du modèle refusent les retours à la ligne et caractères de contrôle.
-- Versions minimales des dépendances relevées (FastAPI, python-multipart, cryptography). Voir `SECURITY.md`.
+## [0.3.0] — 2026-12-16
 
-### Corrigé
-- Annuler après un import Figma ne fait plus disparaître l’export importé de la liste.
-- Deux changements envoyés en même temps (clics rapides) sont tous les deux enregistrés, l’un après l’autre.
-- Un écran que le lecteur ne peut pas dessiner affiche un message au lieu de bloquer tout l’éditeur ; une miniature cassée n’empêche plus l’arbre de s’afficher.
-- Un élément visible selon une variable supprimée depuis reste visible.
-- Les cartes dont la carte parente a disparu (ou qui forment une boucle) remontent en haut de l’arbre au lieu de disparaître ; le haut de l’arbre passe à la ligne quand il a beaucoup de cartes.
-- Une carte dont la maquette a été retirée de Figma l’indique (« Maquette absente ») et la retrouve si on la réimporte ; les changements de mise en page sur des blocs retirés ne sont plus listés.
+Construire un prototype sans tout câbler à la main : l’arbre range les maquettes, les composants se règlent une fois, le prototype s’anime.
 
 ### Ajouté
-- **Parcours guidé** : en haut de l’éditeur, les étapes Importer, Arbre, Composants, Interactions et Tester, chacune avec ce qui reste à faire (cartes sans maquette, composants à vérifier, problèmes avant un test).
-- **Câblage par l’arbre** : sans lien Figma, « Retour », « Annuler », « Fermer » reviennent à la carte parente (ou ferment la modale), et « Valider », « Envoyer », « Enregistrer » mènent à la carte suivante ; un bouton au nom d’une carte enfant y mène. Chaque règle se coupe dans « Câblage auto ».
-- **Actions en un clic** dans Propriétés : aller à un écran, ouvrir une modale ou un message, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, aucune action.
-- **Réimport Figma avec différences** : un nouvel export d’écrans déjà importés montre d’abord ce qu’il change (textes, éléments ajoutés ou retirés, écrans nouveaux ou retirés, interactions gardées ou perdues). En cas de conflit avec une retouche de composant, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant validation.
-- **Mise en page dans ProtoLab** (Propriétés › Mise en page) : monter, descendre, masquer ou dupliquer un bloc, pour essayer une variante sans repasser par Figma ; les changements sont listés, avec « Revenir à Figma ».
-- **Transitions entre écrans** (Réglages) : instantané, fondu, glissement (« Retour » repart dans l’autre sens) ou **animation intelligente** : les calques de même nom glissent et changent de taille d’un écran à l’autre, l’élément cliqué devient celui de l’écran suivant. Une transition peut aussi se choisir sur un lien.
-- **Chargement après un clic** : un bouton qui envoie ou avance tourne un instant (variante « Chargement » du composant si elle existe), 3 s dans le scénario « Chargement lent » ; dans « Service en panne », l’écran passe à son état « erreur » après l’envoi.
-- **Variables du prototype** (Réglages) : oui/non, choix ou nombre (connecté, rôle, panier). Un bouton les change (« Changer une variable »), un élément s’affiche selon elles (Visible), et on les change à la main pendant le test.
-- **Mobile et desktop** : une carte de l’arbre reçoit un « autre format » ; les liens et comportements valent pour les deux (calques de même nom). En test, le format suit la largeur de la fenêtre ou se force.
-- **Annuler / Rétablir pour tout le projet** (boutons en haut, Ctrl+Z et Ctrl+Maj+Z) : cartes, maquettes rangées, composants, interactions, chat. Les fichiers importés ne sont pas concernés.
 - **Arbre du prototype** (nouvel onglet, avant « Écrans ») : des cartes venues de Mapline ou créées à la main, sur lesquelles on glisse les maquettes Figma depuis un tiroir. La première maquette d’une carte est son écran, les suivantes ses états (vide, erreur, filtre ouvert…). Les maquettes de même nom sont rangées d’office, les autres proposées.
 - **Composants** (nouvel onglet) : chaque composant des maquettes, rangé en atomes, molécules et organismes, se règle une fois pour toutes ses instances :
   - son type (bouton, champ, case à cocher, interrupteur, onglet, carte, personnalisé, statique), détecté puis modifiable ;
@@ -40,7 +18,33 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
   Un aperçu de l’état et un aperçu « Essayez-moi » montrent le résultat ; les molécules indiquent les composants qu’elles contiennent.
   Les composants des bibliothèques pas encore utilisés dans un écran se règlent d’avance : ils sont reconnus automatiquement dès qu’un écran importé les contient. Recherche dans la liste.
 - Les liens se déduisent de l’arbre (parent → enfants, écrans globaux, parcours Mapline) ; un état « vide », « erreur » ou « chargement » est montré dans le scénario de test correspondant.
+- **Parcours guidé** : en haut de l’éditeur, les étapes Importer, Arbre, Composants, Interactions et Tester, chacune avec ce qui reste à faire (cartes sans maquette, composants à vérifier, problèmes avant un test).
+- **Câblage par l’arbre** : sans lien Figma, « Retour », « Annuler », « Fermer » reviennent à la carte parente (ou ferment la modale), et « Valider », « Envoyer », « Enregistrer » mènent à la carte suivante ; un bouton au nom d’une carte enfant y mène. Chaque règle se coupe dans « Câblage auto ».
+- **Actions en un clic** dans Propriétés : aller à un écran, ouvrir une modale ou un message, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, aucune action.
+- **Annuler / Rétablir pour tout le projet** (boutons en haut, Ctrl+Z et Ctrl+Maj+Z) : cartes, maquettes rangées, composants, interactions, chat. Les fichiers importés ne sont pas concernés.
+- **Réimport Figma avec différences** : un nouvel export d’écrans déjà importés montre d’abord ce qu’il change (textes, éléments ajoutés ou retirés, écrans nouveaux ou retirés, interactions gardées ou perdues). En cas de conflit avec une retouche de composant, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant validation.
+- **Mise en page dans ProtoLab** (Propriétés › Mise en page) : monter, descendre, masquer ou dupliquer un bloc, pour essayer une variante sans repasser par Figma ; les changements sont listés, avec « Revenir à Figma ».
+- **Transitions entre écrans** (Réglages) : instantané, fondu, glissement (« Retour » repart dans l’autre sens) ou **animation intelligente** : les calques de même nom glissent et changent de taille d’un écran à l’autre, l’élément cliqué devient celui de l’écran suivant. Une transition peut aussi se choisir sur un lien.
+- **Chargement après un clic** : un bouton qui envoie ou avance tourne un instant (variante « Chargement » du composant si elle existe), 3 s dans le scénario « Chargement lent » ; dans « Service en panne », l’écran passe à son état « erreur » après l’envoi.
+- **Variables du prototype** (Réglages) : oui/non, choix ou nombre (connecté, rôle, panier). Un bouton les change (« Changer une variable »), un élément s’affiche selon elles (Visible), et on les change à la main pendant le test.
+- **Mobile et desktop** : une carte de l’arbre reçoit un « autre format » ; les liens et comportements valent pour les deux (calques de même nom). En test, le format suit la largeur de la fenêtre ou se force.
 - Script d’export Figma : sous Windows, il passe par curl.exe, avec le proxy de Windows, l’authentification de la session (NTLM, Kerberos) et les certificats de Windows, comme un script curl existant. Les options de l’ancienne commande curl se reprennent dans `"curl_options"`. Un fichier d’exemple `export_figma.exemple.json` est fourni.
+
+### Corrigé
+- Annuler après un import Figma ne fait plus disparaître l’export importé de la liste.
+- Deux changements envoyés en même temps (clics rapides) sont tous les deux enregistrés, l’un après l’autre.
+- Un écran que le lecteur ne peut pas dessiner affiche un message au lieu de bloquer tout l’éditeur ; une miniature cassée n’empêche plus l’arbre de s’afficher.
+- Un élément visible selon une variable supprimée depuis reste visible.
+- Les cartes dont la carte parente a disparu (ou qui forment une boucle) remontent en haut de l’arbre au lieu de disparaître ; le haut de l’arbre passe à la ligne quand il a beaucoup de cartes.
+- Une carte dont la maquette a été retirée de Figma l’indique (« Maquette absente ») et la retrouve si on la réimporte ; les changements de mise en page sur des blocs retirés ne sont plus listés.
+
+### Sécurité
+- Une page web ouverte dans le navigateur ne peut plus rien modifier dans ProtoLab (supprimer un projet, changer l’adresse du modèle IA ou le certificat de l’entreprise) : seules les actions venues de l’interface de ProtoLab sont acceptées.
+- Un site ne peut plus lire les projets en faisant pointer son adresse vers cet ordinateur : ProtoLab ne répond qu’à 127.0.0.1 et localhost. Son interface ne peut plus être affichée dans une autre page.
+- Une image SVG piégée ne peut plus exécuter de script ; un lien « javascript: » d’une maquette n’est plus repris ; un nom d’écran ne peut plus casser l’export HTML.
+- Les archives .zip et les fichiers envoyés sont plafonnés (une archive faite pour saturer la mémoire est arrêtée).
+- La clé API, l’URL du service et le nom du modèle refusent les retours à la ligne et caractères de contrôle.
+- Versions minimales des dépendances relevées (FastAPI, python-multipart, cryptography). Voir `SECURITY.md`.
 
 ## [0.2.0] — 2026-12-10
 
