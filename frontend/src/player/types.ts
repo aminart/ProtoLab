@@ -66,8 +66,24 @@ export interface Branch {
   target: string;
 }
 
+export type TransitionKind = "none" | "fade" | "slide" | "smart";
+
+export interface Variable {
+  name: string;
+  label: string;
+  type: "bool" | "choice" | "number";
+  options: string[];
+  initial: boolean | string | number;
+}
+
 export interface Action {
-  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select";
+  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select" | "variable";
+  /** variable: which one, and how it changes. */
+  variable?: string;
+  op?: "set" | "toggle" | "add";
+  value?: unknown;
+  /** How the next screen comes in (else the setting of the prototype). */
+  transition?: TransitionKind;
   /** toggle / select: the variant properties the component takes. */
   props?: Record<string, string>;
   target: string | null;
@@ -93,6 +109,8 @@ export interface ListBinding {
 
 /** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */
 export interface Condition {
+  /** On a variable of the prototype. */
+  variable?: string;
   entity?: string;
   field?: string;
   op?: Branch["op"];
@@ -157,6 +175,8 @@ export interface Screen {
   overlay?: OverlaySettings | null;
   /** Containers whose children repeat (lists, cards): the first child is the template. */
   groups?: { container: string; template: string; texts: string[] }[];
+  /** The same screen in another format (desktop beside mobile), with the same behaviours. */
+  alt?: { width: number; height: number; root: PNode; behaviors: Behaviors; groups?: Screen["groups"] } | null;
   /** Layout changes made in ProtoLab, said for the user. */
   layout_changes?: string[];
   /** Render of the frame by Figma, for the comparison. */
@@ -202,7 +222,11 @@ export interface Model {
   images?: Record<string, string>;
   /** Variants of the component sets used by the screens, by component-set key. */
   variants?: Record<string, Variant[]>;
+  settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
+  variables?: Variable[];
   /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
   components?: Record<string, import("./components").ComponentSetting>;
   version?: { id: string; label: string; created_at: string; screens: number };
 }
+
+export type Device = "auto" | "mobile" | "desktop";

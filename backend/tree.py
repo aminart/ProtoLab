@@ -154,6 +154,8 @@ def placed_frames(tree: dict[str, Any]) -> dict[str, tuple[str, str]]:
             placed[card["screen"]] = (card["id"], "screen")
         for state in card.get("states") or []:
             placed[state["frame"]] = (card["id"], "state")
+        if card.get("alt"):
+            placed[card["alt"]] = (card["id"], "alt")
     return placed
 
 
@@ -207,6 +209,12 @@ def place(tree: dict[str, Any], frame_id: str, card_id: str, role: str | None = 
     card = find(tree, card_id)
     unplace(tree, frame_id)
     role = role or ("state" if card.get("screen") else "screen")
+    if role == "alt":
+        # The same screen in another format (desktop beside mobile): one set of links and behaviours.
+        if card.get("alt"):
+            unplace(tree, card["alt"])
+        card["alt"] = frame_id
+        return
     if role == "screen":
         if card.get("screen"):
             # The previous screen becomes a state: nothing placed is lost.
@@ -218,6 +226,8 @@ def place(tree: dict[str, Any], frame_id: str, card_id: str, role: str | None = 
 
 def unplace(tree: dict[str, Any], frame_id: str) -> None:
     for card in tree.get("cards") or []:
+        if card.get("alt") == frame_id:
+            card["alt"] = None
         if card.get("screen") == frame_id:
             card["screen"] = None
             if card["states"]:
@@ -349,6 +359,7 @@ def structure(tree: dict[str, Any], frames: dict[str, dict[str, Any]], sitemap: 
         screens.append({
             "id": card["id"], "name": card["name"], "module": module_of[card["id"]], "links": [],
             "frame": card.get("screen") if card.get("screen") in frames else None,
+            "alt": card.get("alt") if card.get("alt") in frames else None,
             "states": [state for state in card.get("states") or [] if state["frame"] in frames],
             "optional": kind != "screen",
             "mapline": {
@@ -400,6 +411,7 @@ def summary(tree: dict[str, Any], frames: dict[str, dict[str, Any]]) -> dict[str
         "source": tree.get("source", "manual"),
         "cards": [
             {**card, "screen_name": frames.get(card.get("screen") or "", {}).get("name"),
+             "alt_name": frames.get(card.get("alt") or "", {}).get("name"),
              "states": [{**state, "frame_name": frames.get(state["frame"], {}).get("name", "?"), "scenario": scenario_of(state["name"])}
                         for state in card.get("states") or []],
              "kind_label": "écran" if card.get("kind", "screen") == "screen" else EXTRA_LABELS.get(card["kind"], card["kind"])}

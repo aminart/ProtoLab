@@ -426,11 +426,61 @@ function VisibilitySection({ condition, model, entity, onSet }: {
   const save = (next: Condition) => {
     setCurrent(next);
     const hasData = next.entity && next.field && next.op;
-    void onSet(hasData || next.profiles?.length ? { ...next } : null);
+    void onSet(hasData || next.variable || next.profiles?.length ? { ...next } : null);
   };
   const fields = entity(current.entity)?.fields ?? [];
+  const variables = model.variables ?? [];
+  const variable = variables.find((item) => item.name === current.variable);
   return (
     <Section title="Visible">
+      {variables.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] text-ink-muted">Seulement si une variable…</span>
+          <select
+            className={control}
+            aria-label="Variable de la condition"
+            value={current.variable ?? ""}
+            onChange={(event) => {
+              const name = event.target.value;
+              const rest = { ...current };
+              delete rest.variable;
+              if (!name) {
+                if (!rest.entity) {
+                  delete rest.op;
+                  delete rest.value;
+                }
+                return save(rest);
+              }
+              const chosen = variables.find((item) => item.name === name)!;
+              save({ ...rest, variable: name, op: "==", value: chosen.type === "bool" ? true : chosen.type === "choice" ? chosen.options[0] : 1 });
+            }}
+          >
+            <option value="">Toujours</option>
+            {variables.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
+          </select>
+          {variable && (
+            <div className="flex gap-1.5">
+              <select className={`${control} w-auto`} aria-label="Comparaison" value={current.op ?? "=="} onChange={(event) => save({ ...current, op: event.target.value as Condition["op"] })}>
+                {(variable.type === "number" ? OPERATORS.filter(([value]) => !["empty", "not_empty"].includes(value)) : OPERATORS.slice(0, 2)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <span className="min-w-0 flex-1">
+                {variable.type === "bool" ? (
+                  <select className={control} aria-label="Valeur" value={String(current.value ?? true)} onChange={(event) => save({ ...current, value: event.target.value === "true" })}>
+                    <option value="true">oui</option>
+                    <option value="false">non</option>
+                  </select>
+                ) : variable.type === "choice" ? (
+                  <select className={control} aria-label="Valeur" value={String(current.value ?? "")} onChange={(event) => save({ ...current, value: event.target.value })}>
+                    {variable.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                ) : (
+                  <LazyInput type="number" value={String(current.value ?? 0)} onCommit={(value) => save({ ...current, value: Number(value) })} />
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
       {profiles.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-[13px] text-ink-muted">Pour les profils (aucun coché : tous)</span>
@@ -511,7 +561,7 @@ function VisibilitySection({ condition, model, entity, onSet }: {
           )}
         </div>
       )}
-      {!profiles.length && !model.entities.length && <p className="text-[13px] text-ink-muted">Toujours. Ajoutez des profils ou des données pour poser une condition.</p>}
+      {!profiles.length && !model.entities.length && !variables.length && <p className="text-[13px] text-ink-muted">Toujours. Ajoutez des profils, des données ou des variables pour poser une condition.</p>}
     </Section>
   );
 }

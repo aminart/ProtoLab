@@ -4,7 +4,8 @@
  * Utilisé dans l'app et dans l'export HTML autonome : styles en ligne uniquement.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { Player, ScaledFrame, type PlayerHandle } from "./Player";
+import { Player, ScaledFrame, inFormat, type PlayerHandle } from "./Player";
+import type { Device } from "./types";
 import type { Model, Scenario } from "./types";
 
 export const SCENARIOS: [Scenario, string][] = [
@@ -38,7 +39,11 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(() => fromAddress(model));
   const select: CSSProperties = { width: "100%", minHeight: 34, borderRadius: 6, border: "1px solid rgba(16,24,40,.18)", padding: "0 8px", font: `400 14px ${FONT}`, color: "#1D2939", background: "#FFFFFF" };
-  const width = model.screens.find((item) => item.id === screen)?.width ?? 390;
+  const [device, setDevice] = useState<Device>("auto");
+  const [vars, setVars] = useState<Record<string, string>>({});
+  const current = model.screens.find((item) => item.id === screen);
+  const width = (current ? inFormat(current, device).width : undefined) ?? 390;
+  const twoFormats = model.screens.some((item) => item.alt);
 
   useEffect(() => {
     if (!confirmReset) return;
@@ -67,7 +72,7 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
       <div style={{ width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
         boxShadow: width < 900 ? "0 0 0 1px rgba(16,24,40,.06), 0 12px 40px rgba(16,24,40,.12)" : undefined }}>
         <ScaledFrame width={width}>
-          <Player key={`${session.profile}`} ref={player} model={model} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} />
+          <Player key={`${session.profile}`} ref={player} model={model} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} />
         </ScaledFrame>
       </div>
 
@@ -97,6 +102,34 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
                 ))}
               </select>
             </label>
+            {twoFormats && (
+              <label style={{ display: "block", padding: "4px 8px 8px", font: `500 12px ${FONT}`, color: "#667085" }}>
+                Format
+                <select style={select} value={device} onChange={(event) => setDevice(event.target.value as Device)}>
+                  <option value="auto">Selon la fenêtre</option>
+                  <option value="mobile">Mobile</option>
+                  <option value="desktop">Desktop</option>
+                </select>
+              </label>
+            )}
+            {(model.variables ?? []).map((variable) => (
+              <label key={variable.name} style={{ display: "block", padding: "4px 8px 8px", font: `500 12px ${FONT}`, color: "#667085" }}>
+                {variable.label}
+                {variable.type === "number" ? (
+                  <input type="number" style={select} value={vars[variable.name] ?? String(variable.initial)} onChange={(event) => {
+                    setVars({ ...vars, [variable.name]: event.target.value });
+                    player.current?.setVariable(variable.name, Number(event.target.value));
+                  }} />
+                ) : (
+                  <select style={select} value={vars[variable.name] ?? String(variable.initial)} onChange={(event) => {
+                    setVars({ ...vars, [variable.name]: event.target.value });
+                    player.current?.setVariable(variable.name, variable.type === "bool" ? event.target.value === "true" : event.target.value);
+                  }}>
+                    {variable.type === "bool" ? <><option value="true">oui</option><option value="false">non</option></> : variable.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                )}
+              </label>
+            ))}
             <div style={{ font: `600 12px ${FONT}`, color: "#667085", padding: "4px 8px", textTransform: "uppercase", letterSpacing: ".04em" }}>Aller à l’écran</div>
             {model.screens.map((item) => (
               <button

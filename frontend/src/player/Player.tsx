@@ -9,13 +9,15 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
-import type { Action, Condition, DataRecord, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition } from "./types";
+import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind } from "./types";
 import { adaptVariant, findVariant, sameProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
 
 export interface PlayerHandle {
   goTo: (screenId: string) => void;
   reset: () => void;
+  /** Changes a variable of the prototype during the test. */
+  setVariable: (name: string, value: unknown) => void;
 }
 
 interface PlayerState {
@@ -31,6 +33,10 @@ interface PlayerState {
   variants: Record<string, Record<string, string>>;
   /** How the last screen came in. */
   transition: Transition | null;
+  /** Variables of the prototype (connecté, rôle, panier…). */
+  vars: Record<string, unknown>;
+  /** Screens where an action failed in the « panne » scenario: their « erreur » state shows. */
+  failed: string[];
 }
 
 interface RenderContext {
@@ -60,14 +66,39 @@ function initialState(model: Model, screen?: string | null, profile?: string | n
     overlay: null,
     variants: {},
     transition: null,
+    vars: Object.fromEntries((model.variables ?? []).map((variable) => [variable.name, variable.initial])),
+    failed: [],
   };
 }
+
+/** The transitions set in ProtoLab, as Figma transitions. Back: the other way. */
+export function appTransition(kind: TransitionKind | undefined, backwards = false): Transition | null {
+  if (kind === "fade") return { type: "DISSOLVE", direction: "", duration: 220 };
+  if (kind === "slide") return { type: "SLIDE_IN", direction: backwards ? "RIGHT" : "LEFT", duration: 280 };
+  if (kind === "smart") return { type: "SMART_ANIMATE", direction: "", duration: 420 };
+  return null;
+}
+
+/** The format of a screen to show: its own, or the other one (desktop beside mobile). */
+export function inFormat(screen: Screen, device: Device): Screen {
+  const alt = screen.alt;
+  if (!alt || !screen.root) return screen;
+  const altWider = alt.width > screen.width;
+  const wantWide = device === "desktop" || (device === "auto" && typeof window !== "undefined" && window.innerWidth >= 768);
+  const useAlt = wantWide === altWider;
+  return useAlt ? { ...screen, width: alt.width, height: alt.height, root: alt.root, behaviors: alt.behaviors, groups: alt.groups ?? [] } : screen;
+}
+
+/** Layer names that mean nothing (Frame 12, Rectangle): not used to pair layers across screens. */
+const GENERIC_NAME = /^(frame|group|groupe|rectangle|vector|ellipse|line|text|auto layout|container)\s*\d*$/i;
 
 const IMAGE_PLACEHOLDER = "linear-gradient(#D0D5DD, #D0D5DD)";
 
 /** Figma transitions, approximated: dissolve, and the screen coming in from a side. */
 function animation(transition: Transition | null | undefined): CSSProperties | undefined {
   if (!transition || transition.type === "INSTANT") return undefined;
+  // Smart animation: the shared layers move (see useLayoutEffect); the rest fades in quickly.
+  if (transition.type === "SMART_ANIMATE") return { animation: "pl-fade 200ms ease-out both" };
   const duration = Math.max(80, Math.min(transition.duration || 300, 1500));
   const moving = /MOVE|PUSH|SLIDE/.test(transition.type) && !/OUT/.test(transition.type);
   const name = moving ? { LEFT: "pl-in-left", RIGHT: "pl-in-right", TOP: "pl-in-up", BOTTOM: "pl-in-down" }[transition.direction] ?? "pl-fade" : "pl-fade";
@@ -103,6 +134,8 @@ function playerCss(primary: string): string {
 .pl-loading .pl-img{background:#EAECF0 !important;animation:pl-pulse 1s ease-in-out infinite}
 @keyframes pl-pulse{50%{opacity:.55}}
 @keyframes pl-fade{from{opacity:0}to{opacity:1}}
+@keyframes pl-spin{to{transform:rotate(360deg)}}
+.pl-spinner{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2.5px solid rgba(255,255,255,.45);border-top-color:#FFFFFF;box-shadow:0 0 0 1px rgba(16,24,40,.08);animation:pl-spin .8s linear infinite;pointer-events:none}
 @keyframes pl-in-left{from{transform:translateX(100%)}to{transform:none}}
 @keyframes pl-in-right{from{transform:translateX(-100%)}to{transform:none}}
 @keyframes pl-in-up{from{transform:translateY(100%)}to{transform:none}}
@@ -124,8 +157,16 @@ export const Player = forwardRef<PlayerHandle, {
   scenario?: Scenario;
   /** Test profile: its start screen, and the elements shown to it only. */
   profile?: string | null;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null }, ref) {
+  /** Format shown when a screen has two (mobile and desktop). */
+  device?: Device;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto" }, ref) {
   const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
+  // Element clicked while it loads (a button that turns), before its action runs.
+  const [busy, setBusy] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const lastClick = useRef<HTMLElement | null>(null);
+  // Smart animation: where the named layers were on the previous screen.
+  const flip = useRef<{ rects: Map<string, DOMRect>; clicked: { name: string; rect: DOMRect } | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -136,7 +177,7 @@ export const Player = forwardRef<PlayerHandle, {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, screen])), [model]);
+  const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, inFormat(screen, device)])), [model, device]);
   const entities = useMemo(() => new Map(model.entities.map((entity) => [entity.name, entity])), [model]);
 
   useEffect(() => {
@@ -148,29 +189,93 @@ export const Player = forwardRef<PlayerHandle, {
     onScreenChange?.(state.screen);
   }, [state.screen, onScreenChange]);
 
-  const go = useCallback((target: string | null | undefined, options: { overlay?: boolean; transition?: Transition } = {}) => {
+  /** Where the named layers of the current screen are, for the smart animation. */
+  const snapshot = useCallback(() => {
+    const container = rootRef.current?.querySelector<HTMLElement>(":scope > .pl-anim");
+    if (!container) return;
+    const counts = new Map<string, number>();
+    const rects = new Map<string, DOMRect>();
+    container.querySelectorAll<HTMLElement>("[data-pl-name]").forEach((element) => {
+      const name = element.dataset.plName ?? "";
+      if (!name || GENERIC_NAME.test(name)) return;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      rects.set(name, element.getBoundingClientRect());
+    });
+    for (const [name, count] of counts) if (count > 1) rects.delete(name);
+    const clicked = lastClick.current && container.contains(lastClick.current) && lastClick.current.dataset.plName
+      ? { name: lastClick.current.dataset.plName, rect: lastClick.current.getBoundingClientRect() } : null;
+    flip.current = { rects, clicked };
+  }, []);
+
+  const go = useCallback((target: string | null | undefined, options: { overlay?: boolean; transition?: Transition | null } = {}) => {
     const next = target ? screens.get(target) : undefined;
     if (!target || !next) return;
     const asOverlay = Boolean(options.overlay || next.overlay);
+    if (options.transition === undefined) options = { ...options, transition: appTransition(model.settings?.transition) };
+    if (options.transition?.type === "SMART_ANIMATE" && !asOverlay) snapshot();
     setState((current) => {
       if (asOverlay) return current.overlay === target ? current : { ...current, overlay: target, transition: options.transition ?? null };
       if (current.screen === target) return current.overlay ? { ...current, overlay: null } : current;
       return { ...current, screen: target, overlay: null, history: [...current.history, current.screen], transition: options.transition ?? null };
     });
-  }, [screens]);
+  }, [screens, model.settings?.transition, snapshot]);
 
   const back = useCallback(() => {
+    const transition = appTransition(model.settings?.transition, true);
+    if (transition?.type === "SMART_ANIMATE" && !stateRef.current.overlay) snapshot();
     setState((current) => {
       if (current.overlay) return { ...current, overlay: null };
       if (!current.history.length) return current;
       const history = current.history.slice(0, -1);
-      return { ...current, screen: current.history[current.history.length - 1], history };
+      return { ...current, screen: current.history[current.history.length - 1], history, transition };
     });
-  }, []);
+  }, [model.settings?.transition, snapshot]);
+
+  // Smart animation: the layers found on both screens move and resize from where they were.
+  useLayoutEffect(() => {
+    const before = flip.current;
+    flip.current = null;
+    if (!before || state.transition?.type !== "SMART_ANIMATE" || editing) return;
+    const root = rootRef.current;
+    const container = root?.querySelector<HTMLElement>(":scope > .pl-anim");
+    if (!root || !container) return;
+    const scale = root.getBoundingClientRect().width / Math.max(root.offsetWidth, 1) || 1;
+    const seen = new Map<string, HTMLElement[]>();
+    container.querySelectorAll<HTMLElement>("[data-pl-name]").forEach((element) => {
+      const name = element.dataset.plName ?? "";
+      seen.set(name, [...(seen.get(name) ?? []), element]);
+    });
+    const duration = state.transition.duration || 420;
+    const move = (element: HTMLElement, from: DOMRect) => {
+      const to = element.getBoundingClientRect();
+      if (!to.width || !to.height || typeof element.animate !== "function") return;
+      const dx = (from.left - to.left) / scale;
+      const dy = (from.top - to.top) / scale;
+      const sx = from.width / to.width;
+      const sy = from.height / to.height;
+      element.animate(
+        [{ transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: "0 0", transform: "none" }],
+        { duration, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+      );
+    };
+    const moved = new Set<HTMLElement>();
+    if (before.clicked) {
+      const target = seen.get(before.clicked.name)?.[0];
+      if (target) {
+        move(target, before.clicked.rect);
+        moved.add(target);
+      }
+    }
+    for (const [name, rect] of before.rects) {
+      const found = seen.get(name);
+      if (found?.length === 1 && !moved.has(found[0]) && ![...moved].some((element) => element.contains(found[0]) || found[0].contains(element))) move(found[0], rect);
+    }
+  }, [state.screen, state.transition, editing]);
 
   useImperativeHandle(ref, () => ({
     goTo: (screenId: string) => setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] })),
     reset: () => setState(initialState(model, null, profile)),
+    setVariable: (name: string, value: unknown) => setState((current) => ({ ...current, vars: { ...current.vars, [name]: value } })),
   }), [model, profile]);
 
   // Loading scenario: every screen shows its skeleton for a moment.
@@ -191,6 +296,8 @@ export const Player = forwardRef<PlayerHandle, {
   // (« Mes demandes · vide » in the empty scenario), instead of emptying the screen itself.
   const scenarioState = (screen: Screen | undefined) => {
     if (!screen || editing || scenario === "normal") return screen;
+    // The « erreur » state shows once an action of the screen failed; « vide » and « chargement » at once.
+    if (scenario === "error" && !state.failed.includes(screen.id)) return screen;
     const drawn = screen.states?.find((item) => item.scenario === scenario);
     return (drawn && screens.get(drawn.id)) || screen;
   };
@@ -256,12 +363,27 @@ export const Player = forwardRef<PlayerHandle, {
       }
       return chooseVariants(changes);
     }
-    if (action.type === "navigate") return go(action.target);
+    if (action.type === "variable" && action.variable) {
+      const name = action.variable;
+      setState((current) => {
+        const value = current.vars[name];
+        const next = action.op === "toggle" ? !value : action.op === "add" ? Number(value ?? 0) + Number(action.value ?? 1) : action.value;
+        return { ...current, vars: { ...current.vars, [name]: next } };
+      });
+      return action.target ? go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined }) : undefined;
+    }
+    if (action.type === "navigate") return go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined });
     if (action.type === "back") return back();
     if (action.type === "submit") {
       const errors = validateScreen(screen);
       if (failing && !Object.keys(errors).length) {
-        setAlert("Le service ne répond pas. Réessayez dans un instant.");
+        // The « panne » scenario: the « erreur » state of the screen when there is one, else a message.
+        const card = screen.state_of ?? screen.id;
+        if (screens.get(card)?.states?.some((item) => item.scenario === "error")) {
+          setState((current) => ({ ...current, failed: [...new Set([...current.failed, card])] }));
+        } else {
+          setAlert("Le service ne répond pas. Réessayez dans un instant.");
+        }
         return;
       }
       if (Object.keys(errors).length) {
@@ -313,7 +435,25 @@ export const Player = forwardRef<PlayerHandle, {
     }
   };
 
+  /** A click on a button that sends or goes on: it loads for a moment first (longer in the « chargement lent » scenario). */
   const onClickNode = (node: PNode, ctx: RenderContext) => {
+    const action = screen.behaviors.actions?.[node.id];
+    const key = componentKey(node);
+    const isButton = node.role === "button" || (key && model.components?.[key]?.kind === "button");
+    const sends = action?.type === "submit" ? !Object.keys(validateScreen(screen)).length : (action?.type === "navigate" || (!action && node.nav?.kind === "navigate" && !node.nav.overlay));
+    if (model.settings?.loading !== false && isButton && sends && !ctx.record) {
+      const wait = scenario === "loading" ? 3000 : model.settings?.loading_ms ?? 800;
+      setBusy(node.id);
+      window.setTimeout(() => {
+        setBusy(null);
+        act(node, ctx);
+      }, wait);
+      return;
+    }
+    act(node, ctx);
+  };
+
+  const act = (node: PNode, ctx: RenderContext) => {
     const action = screen.behaviors.actions?.[node.id];
     if (ctx.record) {
       setState((current) => ({ ...current, current: { ...current.current, [ctx.record!.entity]: ctx.record!.record.id } }));
@@ -389,6 +529,7 @@ export const Player = forwardRef<PlayerHandle, {
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
     if (condition.profiles?.length && !(profile && condition.profiles.includes(profile))) return false;
+    if (condition.variable && condition.op && !compare(state.vars[condition.variable] as never, condition.op, condition.value)) return false;
     if (condition.entity && condition.field && condition.op) {
       const record = ctx.record?.entity === condition.entity ? ctx.record.record : currentRecord(condition.entity);
       if (!compare(record?.[condition.field], condition.op, condition.value)) return false;
@@ -542,7 +683,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={ctx.key + node.id} className="pl-text" style={node.style as CSSProperties}>
+      <div key={ctx.key + node.id} className="pl-text" style={node.style as CSSProperties} data-pl-name={node.name}>
         {content}
       </div>
     );
@@ -605,7 +746,8 @@ export const Player = forwardRef<PlayerHandle, {
       const checked = node.role === "checkbox" || filterNodes.has(node.id) ? Boolean(values[node.id]) : null;
       // The states set in ProtoLab first: the variant chosen once for every instance.
       const situation = { disabled, error: Boolean(fieldError), pressed: pressed === node.id && !editing, focus: focused === node.id, checked: Boolean(checked), hover: hovered === node.id && !editing };
-      const mapped = setting ? candidateStates(situation).find((id) => setting.states[id]?.props) : undefined;
+      const candidates = busy === node.id ? ["loading", ...candidateStates(situation)] : candidateStates(situation);
+      const mapped = setting ? candidates.find((id) => setting.states[id]?.props) : undefined;
       const mappedVariant = mapped ? setVariants.find((item) => sameProps(item.props, setting!.states[mapped]!.props!)) : undefined;
       const variant = mappedVariant ?? (interaction || checked !== null ? findVariant(setVariants, node.component?.props ?? {}, interaction, checked) : null);
       if (variant) {
@@ -625,6 +767,7 @@ export const Player = forwardRef<PlayerHandle, {
     let style: CSSProperties = { ...(node.style as CSSProperties) };
     const key = ctx.key + node.id;
     if (!shown) style.opacity = 0.35;
+    const loadingHere = busy === node.id && !(setting?.states.loading?.props && variantUsed);
     if (filterNodes.has(node.id) && values[node.id] && !variantUsed) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
 
     if (node.type === "svg") {
@@ -730,6 +873,16 @@ export const Player = forwardRef<PlayerHandle, {
     }
 
     if (disabled && !variantUsed) style = { ...style, opacity: 0.45 };
+    if (loadingHere) {
+      // No « Chargement » variant: the button keeps its look, a spinner covers its label.
+      if (!style.position) style.position = "relative";
+      style = { ...style, cursor: "progress" };
+      extra.push(
+        <span key={key + ":spin"} aria-hidden style={{ position: "absolute", inset: 0, background: "inherit", borderRadius: "inherit", zIndex: 1 }}>
+          <span className="pl-spinner" />
+        </span>,
+      );
+    }
     const hoverHandlers = (setVariants || setting) && !editing
       ? {
           onMouseEnter: () => setHovered(node.id),
@@ -765,9 +918,12 @@ export const Player = forwardRef<PlayerHandle, {
           aria-pressed={node.role === "checkbox" ? Boolean(values[node.id]) : undefined}
           aria-disabled={disabled || undefined}
           {...hoverHandlers}
+          data-pl-name={node.name}
+          aria-busy={busy === node.id || undefined}
           onClick={(event) => {
             event.stopPropagation();
-            if (!disabled) onClickNode(node, ctx);
+            lastClick.current = event.currentTarget;
+            if (!disabled && busy === null) onClickNode(node, ctx);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -783,7 +939,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={key} className={className} style={style} {...hoverHandlers}>
+      <div key={key} className={className} style={style} {...hoverHandlers} data-pl-name={node.name}>
         {children}
         {extra}
       </div>
@@ -813,6 +969,7 @@ export const Player = forwardRef<PlayerHandle, {
 
   return (
     <div
+      ref={rootRef}
       className={`pl-root${showHotspots && !editing ? " pl-hotspots" : ""}${editing ? " pl-edit" : ""}`}
       data-screen={mainScreen.id}
       style={{ position: "relative", overflow: "hidden" }}
