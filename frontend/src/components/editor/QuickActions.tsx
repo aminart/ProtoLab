@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Eye, Layers, MessageSquare, Send, SquareStack, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, Layers, MessageSquare, Send, SlidersHorizontal, SquareStack, Trash2, X } from "lucide-react";
 import type { Action, Model, PNode, Screen } from "../../player/types";
 
 type Tile = { id: string; label: string; hint: string; icon: typeof ArrowRight };
@@ -11,6 +11,7 @@ const TILES: Tile[] = [
   { id: "delete", label: "Supprimer la ligne", hint: "dans une liste", icon: Trash2 },
   { id: "back", label: "Revenir", hint: "écran précédent", icon: ArrowLeft },
   { id: "message", label: "Afficher un message", hint: "succès, info", icon: MessageSquare },
+  { id: "variable", label: "Changer une variable", hint: "connecté, rôle, panier…", icon: SlidersHorizontal },
   { id: "none", label: "Aucune action", hint: "ne fait rien", icon: X },
 ];
 
@@ -19,6 +20,7 @@ function currentTile(model: Model, screen: Screen, node: PNode, action: Action |
   const target = action?.target ?? (node.nav?.kind === "navigate" ? node.nav.screen : null);
   const goal = target ? model.screens.find((item) => item.id === target) : undefined;
   if (action?.type === "submit") return "submit";
+  if (action?.type === "variable") return "variable";
   if (action?.type === "delete") return "delete";
   if (action?.type === "back" || node.nav?.kind === "back") return "back";
   if (goal?.state_of === screen.id || (screen.state_of && goal?.state_of === screen.state_of)) return "state";
@@ -109,8 +111,70 @@ export function QuickActions({ model, screen, node, action, onSet }: {
           </label>
         </div>
       )}
+      {(shown === "go" || shown === "modal" || shown === "state") && action?.type === "navigate" && (
+        <label className="flex items-center gap-2 text-[12px] text-ink-muted">
+          Animation
+          <select className="input-area min-h-[30px] flex-1 py-0.5 text-[12px]" value={action.transition ?? ""} onChange={(event) => void onSet({ ...action, transition: event.target.value || undefined } as Record<string, unknown>)}>
+            <option value="">Celle du prototype</option>
+            <option value="none">Instantané</option>
+            <option value="fade">Fondu</option>
+            <option value="slide">Glissement</option>
+            <option value="smart">Intelligente</option>
+          </select>
+        </label>
+      )}
+      {shown === "variable" && <VariableAction model={model} action={action} pages={pages} onSet={onSet} />}
       {shown === "delete" && !lists.length && <p className="hint">Cet écran n’a pas de liste reliée aux données : réglez d’abord la liste (sélectionnez-la).</p>}
       {shown === "back" && <p className="hint flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" aria-hidden />Revient à l’écran précédent, ou ferme la modale.</p>}
+    </div>
+  );
+}
+
+function VariableAction({ model, action, pages, onSet }: { model: Model; action: Action | undefined; pages: Screen[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  const variables = model.variables ?? [];
+  if (!variables.length) return <p className="hint">Aucune variable : créez-en dans « Réglages » en haut (connecté, rôle, panier…).</p>;
+  const current = action?.type === "variable" ? action : null;
+  const variable = variables.find((item) => item.name === current?.variable) ?? variables[0];
+  const op = current?.op ?? (variable.type === "bool" ? "toggle" : variable.type === "number" ? "add" : "set");
+  const save = (next: Partial<Action>) => void onSet({ type: "variable", entity: null, target: current?.target ?? null, variable: variable.name, op, value: current?.value ?? (variable.type === "choice" ? variable.options[0] : 1), ...next });
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg bg-surface-2 p-2.5 text-[12px] text-ink-muted">
+      <label className="flex items-center gap-2">Variable
+        <select className="input-area min-h-[30px] flex-1 py-0.5 text-[12px]" value={variable.name} onChange={(event) => {
+          const chosen = variables.find((item) => item.name === event.target.value)!;
+          save({ variable: chosen.name, op: chosen.type === "bool" ? "toggle" : chosen.type === "number" ? "add" : "set", value: chosen.type === "choice" ? chosen.options[0] : 1 });
+        }}>
+          {variables.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
+        </select>
+      </label>
+      {variable.type === "bool" && (
+        <select className="input-area min-h-[30px] py-0.5 text-[12px]" aria-label="Changement" value={op === "toggle" ? "toggle" : String(current?.value)} onChange={(event) => event.target.value === "toggle" ? save({ op: "toggle" }) : save({ op: "set", value: event.target.value === "true" })}>
+          <option value="toggle">Bascule oui / non</option>
+          <option value="true">Passe à oui</option>
+          <option value="false">Passe à non</option>
+        </select>
+      )}
+      {variable.type === "choice" && (
+        <select className="input-area min-h-[30px] py-0.5 text-[12px]" aria-label="Nouvelle valeur" value={String(current?.value ?? variable.options[0])} onChange={(event) => save({ op: "set", value: event.target.value })}>
+          {variable.options.map((option) => <option key={option} value={option}>Passe à {option}</option>)}
+        </select>
+      )}
+      {variable.type === "number" && (
+        <select className="input-area min-h-[30px] py-0.5 text-[12px]" aria-label="Changement" value={`${op}:${String(current?.value ?? 1)}`} onChange={(event) => {
+          const [nextOp, value] = event.target.value.split(":");
+          save({ op: nextOp as Action["op"], value: Number(value) });
+        }}>
+          <option value="add:1">Ajoute 1</option>
+          <option value="add:-1">Retire 1</option>
+          <option value="set:0">Remet à 0</option>
+        </select>
+      )}
+      <label className="flex items-center gap-2">Puis
+        <select className="input-area min-h-[30px] flex-1 py-0.5 text-[12px]" value={current?.target ?? ""} onChange={(event) => save({ target: event.target.value || null })}>
+          <option value="">reste sur l’écran</option>
+          {pages.map((item) => <option key={item.id} value={item.id}>va à {item.name}</option>)}
+        </select>
+      </label>
     </div>
   );
 }

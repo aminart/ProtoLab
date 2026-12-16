@@ -268,6 +268,9 @@ export interface TreeCard {
   removed_from_mapline?: boolean;
   screen: string | null;
   screen_name: string | null;
+  /** The same screen in another format (desktop beside mobile). */
+  alt?: string | null;
+  alt_name?: string | null;
   states: TreeState[];
 }
 
@@ -383,4 +386,9 @@ export interface ReimportDiff {
   unchanged: number;
   errors: { file: string; message: string }[];
   first_import: boolean;
+}
+
+export interface PrototypeSettingsView {
+  settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number };
+  variables: import("../player/types").Variable[];
 }

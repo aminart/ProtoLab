@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Component, Download, Layers, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
-import { Player, ScaledFrame, type PlayerHandle } from "../player/Player";
-import type { Model, PNode } from "../player/types";
+import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
+import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
 import { captureElement, compareWithReference } from "../lib/capture";
 import { SCENARIOS } from "../player/TestShell";
@@ -63,6 +63,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [tool, setTool] = useState<OverviewTool>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
   const [scenario, setScenario] = useState<Scenario>("normal");
+  const [device, setDevice] = useState<Device>("auto");
+  const [testVars, setTestVars] = useState<Record<string, string>>({});
   const [profile, setProfile] = useState<string | null>(null);
   const [selection, setSelection] = useState<PNode | null>(null);
   const [tab, setTab] = useState<Tab>("properties");
@@ -114,6 +116,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   }, [projectId, screenId]);
 
   const screen = model?.screens.find((item) => item.id === screenId) ?? null;
+  const shownWidth = screen ? inFormat(screen, device).width : 390;
   const names = useMemo(() => new Map((model?.screens ?? []).map((item) => [item.id, item.name])), [model]);
 
   const onScreenChange = useCallback((id: string) => setScreenId(id), []);
@@ -376,8 +379,35 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               ))}
             </select>
           )}
+          {model.screens.some((item) => item.alt) && (
+            <select aria-label="Format" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={device} onChange={(event) => setDevice(event.target.value as Device)}>
+              <option value="auto">Format selon la largeur</option>
+              <option value="mobile">Mobile</option>
+              <option value="desktop">Desktop</option>
+            </select>
+          )}
+          {!editing && (model.variables ?? []).map((variable) => (
+            variable.type === "number" ? (
+              <label key={variable.name} className="flex items-center gap-1.5 text-[13px] text-ink-muted">
+                {variable.label}
+                <input type="number" className="input-area h-9 w-20 py-0 text-[13px]" value={testVars[variable.name] ?? String(variable.initial)} onChange={(event) => {
+                  setTestVars({ ...testVars, [variable.name]: event.target.value });
+                  player.current?.setVariable(variable.name, Number(event.target.value));
+                }} />
+              </label>
+            ) : (
+              <select key={variable.name} aria-label={variable.label} className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={testVars[variable.name] ?? String(variable.initial)} onChange={(event) => {
+                setTestVars({ ...testVars, [variable.name]: event.target.value });
+                player.current?.setVariable(variable.name, variable.type === "bool" ? event.target.value === "true" : event.target.value);
+              }}>
+                {variable.type === "bool"
+                  ? <><option value="true">{variable.label} : oui</option><option value="false">{variable.label} : non</option></>
+                  : variable.options.map((option) => <option key={option} value={option}>{variable.label} : {option}</option>)}
+              </select>
+            )
+          ))}
           {!editing && (
-            <button type="button" className="btn-ghost btn-sm" onClick={() => player.current?.reset()}>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => { setTestVars({}); player.current?.reset(); }}>
               <RotateCcw className="h-4 w-4" aria-hidden />
               Réinitialiser
             </button>
@@ -440,12 +470,13 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         )}
 
         <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
-          <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: screen?.width }}>
-            <ScaledFrame width={screen?.width ?? 390}>
+          <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: shownWidth }}>
+            <ScaledFrame width={shownWidth}>
               <Player
                 key={editing ? "edit" : `test:${profile}`}
                 ref={player}
                 model={model}
+                device={device}
                 profile={profile}
                 scenario={editing ? "normal" : scenario}
                 initialScreen={screenId}

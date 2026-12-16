@@ -3,6 +3,7 @@ import { Check, Redo2, Undo2, Workflow } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { AutowireView } from "../../lib/types";
+import { PrototypeSettings } from "./PrototypeSettings";
 
 export type StepId = "import" | "tree" | "components" | "interactions" | "test";
 export interface StepInfo {
@@ -78,6 +79,7 @@ export function StepsBar({ projectId, steps, current, onStep, onTodo, history, o
         );
       })}
       <div className="ml-auto flex items-center gap-1">
+        <PrototypeSettings projectId={projectId} onChanged={onChanged} />
         <div className="relative" ref={box}>
           <button type="button" className="btn-ghost btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
             <Workflow className="h-4 w-4" aria-hidden />

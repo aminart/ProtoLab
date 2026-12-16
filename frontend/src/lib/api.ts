@@ -1,6 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -124,6 +124,9 @@ export const api = {
 
   structure: (id: string) => request<Structure>(`${project(id)}/structure`),
   tree: (id: string) => request<TreeView>(`${project(id)}/tree`),
+  prototypeSettings: (id: string) => request<PrototypeSettingsView>(`${project(id)}/settings`),
+  setPrototypeSettings: (id: string, change: Partial<PrototypeSettingsView["settings"]>) => request<PrototypeSettingsView>(`${project(id)}/settings`, change, "PUT"),
+  setVariables: (id: string, variables: Record<string, unknown>[]) => request<PrototypeSettingsView>(`${project(id)}/variables`, { variables }, "PUT"),
   autowire: (id: string) => request<AutowireView>(`${project(id)}/autowire`),
   setAutowire: (id: string, rules: Partial<AutowireView["rules"]>) => request<AutowireView>(`${project(id)}/autowire`, rules, "PUT"),
   history: (id: string) => request<HistoryView>(`${project(id)}/history`),
@@ -137,7 +140,7 @@ export const api = {
   updateCard: (id: string, cardId: string, update: { name?: string; parent?: string; is_global?: boolean; kind?: TreeCardKind; before?: string }) =>
     request<TreeView>(`${project(id)}/tree/cards/${encodeURIComponent(cardId)}`, update, "PATCH"),
   deleteCard: (id: string, cardId: string) => request<TreeView>(`${project(id)}/tree/cards/${encodeURIComponent(cardId)}`, undefined, "DELETE"),
-  place: (id: string, frame: string, card: string | null, role?: "screen" | "state", state?: string) =>
+  place: (id: string, frame: string, card: string | null, role?: "screen" | "state" | "alt", state?: string) =>
     request<TreeView>(`${project(id)}/tree/place`, { frame, card, role, state }, "PUT"),
   renameState: (id: string, frame: string, name: string) => request<TreeView>(`${project(id)}/tree/states/${encodeURIComponent(frame)}`, { name }, "PUT"),
   acceptSuggestions: (id: string) => request<TreeView>(`${project(id)}/tree/suggestions`, {}),

@@ -187,6 +187,8 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             continue
         if frame_id:
             used_frames.add(frame_id)
+        if screen.get("alt") in result.frames:
+            used_frames.add(screen["alt"])
         spec_id = override.get("spec") if override.get("spec") is not None else automatic_specs.get(screen["id"])
         spec_id = spec_id if spec_id in specs else None
         result.screens.append({
@@ -194,6 +196,7 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             "name": override.get("name") or screen["name"],
             "module": screen["module"],
             "frame": frame_id,
+            "alt": screen.get("alt") if screen.get("alt") in result.frames else None,
             "spec": spec_id,
             "kind": "figma" if frame_id else "deduced",
             "excluded": bool(override.get("excluded")),
@@ -483,7 +486,75 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     }
     # The components as set in ProtoLab: the variant of each state, the animation, the changes of look.
     model["components"] = model_components(component_catalog(model, project.get("components")))
+    model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}
+    model["variables"] = project.get("variables") or []
+    # The other format of a screen (desktop beside mobile): same links and behaviours, by layer names.
+    by_id = {screen["id"]: screen for screen in model["screens"]}
+    for source in result.screens:
+        screen = by_id.get(source["id"])
+        alt_root = result.roots.get(source.get("alt") or "")
+        if not screen or not alt_root or not screen.get("root"):
+            continue
+        frame = result.frames[source["alt"]]
+        resolved = _resolve_navigation(alt_root, {**source, "links": screen["links"]}, frame_to_screen, places.get(screen["id"]), rules)
+        mapping = _same_layers(screen["root"], resolved)
+        screen["alt"] = {
+            "width": frame.get("width") or 1440, "height": frame.get("height") or 900, "root": resolved,
+            "behaviors": _remap(screen["behaviors"], mapping),
+            "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}
+                       for group in repeat_groups(resolved) if not _is_control_row(resolved, group)],
+        }
     return model
+
+
+def _layer_paths(root: dict[str, Any]) -> dict[str, str]:
+    """Node id → path of layer names ("/Header/Button", "/List/Item#2")."""
+    paths: dict[str, str] = {}
+
+    def visit(node: dict[str, Any], path: str) -> None:
+        paths[node["id"]] = path
+        seen: dict[str, int] = {}
+        for child in node.get("children") or []:
+            name = child.get("name") or ""
+            seen[name] = seen.get(name, 0) + 1
+            visit(child, f"{path}/{name}{'#' + str(seen[name]) if seen[name] > 1 else ''}")
+
+    visit(root, "")
+    return paths
+
+
+def _same_layers(main: dict[str, Any], other: dict[str, Any]) -> dict[str, str]:
+    """Node of the main format → node of the other format with the same layer path (or, failing
+    that, the same unique layer name)."""
+    main_paths, other_paths = _layer_paths(main), _layer_paths(other)
+    by_path = {path: node_id for node_id, path in other_paths.items()}
+    names_other: dict[str, list[str]] = {}
+    for node in iter_nodes(other):
+        names_other.setdefault(node.get("name") or "", []).append(node["id"])
+    names_main: dict[str, int] = {}
+    for node in iter_nodes(main):
+        names_main[node.get("name") or ""] = names_main.get(node.get("name") or "", 0) + 1
+    mapping = {}
+    nodes_main = {node["id"]: node for node in iter_nodes(main)}
+    for node_id, path in main_paths.items():
+        if path in by_path:
+            mapping[node_id] = by_path[path]
+        else:
+            name = nodes_main[node_id].get("name") or ""
+            if names_main.get(name) == 1 and len(names_other.get(name, [])) == 1:
+                mapping[node_id] = names_other[name][0]
+    return mapping
+
+
+def _remap(value: Any, mapping: dict[str, str]) -> Any:
+    """The behaviours of a screen, moved onto the layers of its other format."""
+    if isinstance(value, dict):
+        return {mapping.get(key, key): _remap(item, mapping) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_remap(item, mapping) for item in value]
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    return value
 
 
 def _is_control_row(root: dict[str, Any], group: dict[str, Any]) -> bool:

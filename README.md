@@ -18,6 +18,16 @@ En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**,
 - **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
 - **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Les fichiers importés (Figma, Mapline, images) ne sont pas annulés.
 
+## Un prototype vivant
+
+Le bouton **Réglages** (en haut à droite de l’éditeur) règle le prototype entier :
+
+- **Transition entre écrans** : instantané, fondu, glissement (« Retour » repart vers la droite) ou intelligente. L’animation intelligente fait glisser et redimensionner les calques qui portent le même nom sur les deux écrans, et l’élément cliqué (une carte de la liste) devient celui de l’écran suivant. Les noms génériques (« Frame 12 », « Rectangle ») sont ignorés : nommez vos calques dans Figma. Une transition Figma, ou choisie sur un lien (Propriétés › Animation), reste prioritaire.
+- **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans le scénario « Chargement lent »). S’il a une variante « Chargement » dans l’onglet Composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans l’arbre.
+- **Variables** : oui/non, choix parmi des valeurs, ou nombre, avec leur valeur de départ (connecté, rôle, panier). Propriétés › « Changer une variable » les modifie au clic (basculer, choisir une valeur, ajouter ou retirer 1), Propriétés › Visible affiche un élément selon elles. Pendant le test, la barre de l’aperçu (et le menu Session d’un export) permet de les changer à la main.
+
+**Mobile et desktop** : sur une carte de l’arbre, glissez la maquette de l’autre format dans « Autre format ». Les liens et comportements réglés sur l’écran valent pour les deux, d’après les noms de calques. En test, « Format selon la largeur » choisit selon la fenêtre (desktop à partir de 768 px), ou on force mobile ou desktop.
+
 ## Réimporter depuis Figma
 
 Déposer un nouvel export d’écrans déjà importés ouvre « Ce que change ce réimport » : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans l’onglet Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer les changements ».

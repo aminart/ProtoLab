@@ -48,6 +48,7 @@ export function describeAction(action: Action, names: Map<string, string>): stri
     set: `modifie l’élément choisi${target ? `, puis ${target}` : ""}`,
     toggle: `bascule vers ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")} et revient au clic suivant`,
     select: `passe à ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")}, les voisins reviennent`,
+    variable: `${action.op === "toggle" ? `bascule « ${action.variable} »` : action.op === "add" ? `ajoute ${String(action.value ?? 1)} à « ${action.variable} »` : `met « ${action.variable} » à ${String(action.value)}`}${target ? `, puis ${target}` : ""}`,
   }[action.type];
   const branches = (action.branches ?? []).map((b) => `si ${b.field} ${b.op} ${String(b.value ?? "")} → ${names.get(b.target) ?? b.target}`);
   return [what, ...branches, action.disabled_until_valid ? "désactivé tant que le formulaire est incomplet" : ""].filter(Boolean).join(" · ");

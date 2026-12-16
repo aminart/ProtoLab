@@ -751,6 +751,79 @@ def set_autowire(project_id: str, payload: AutowirePayload) -> dict[str, Any]:
     return _autowire_view(project)
 
 
+# --- Settings of the prototype and its variables -------------------------------------------------
+
+PROTOTYPE_DEFAULTS = {"transition": "slide", "loading": True, "loading_ms": 800}
+
+
+def _settings(project: dict[str, Any]) -> dict[str, Any]:
+    return {**PROTOTYPE_DEFAULTS, **(project.get("prototype") or {})}
+
+
+class SettingsPayload(BaseModel):
+    transition: str | None = None
+    loading: bool | None = None
+    loading_ms: int | None = None
+
+
+@app.get("/api/projects/{project_id}/settings")
+def get_settings(project_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    return {"settings": _settings(project), "variables": project.get("variables") or []}
+
+
+@app.put("/api/projects/{project_id}/settings")
+def put_settings(project_id: str, payload: SettingsPayload) -> dict[str, Any]:
+    project = _project(project_id)
+    settings = dict(project.get("prototype") or {})
+    if payload.transition is not None:
+        if payload.transition not in ("none", "fade", "slide", "smart"):
+            raise HTTPException(status_code=422, detail="Transition inconnue.")
+        settings["transition"] = payload.transition
+    if payload.loading is not None:
+        settings["loading"] = payload.loading
+    if payload.loading_ms is not None:
+        settings["loading_ms"] = max(200, min(payload.loading_ms, 5000))
+    project["prototype"] = settings
+    store.save_project(project)
+    return {"settings": _settings(project), "variables": project.get("variables") or []}
+
+
+class VariablesPayload(BaseModel):
+    variables: list[dict[str, Any]]
+
+
+@app.put("/api/projects/{project_id}/variables")
+def put_variables(project_id: str, payload: VariablesPayload) -> dict[str, Any]:
+    """The variables of the prototype: oui/non, a choice among values, or a number."""
+    project = _project(project_id)
+    cleaned, seen = [], set()
+    for item in payload.variables:
+        name = re.sub(r"[^a-z0-9_]", "", unicodedata.normalize("NFKD", str(item.get("name") or "")).encode("ascii", "ignore").decode().lower().replace(" ", "_"))[:30]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        kind = item.get("type") if item.get("type") in ("bool", "choice", "number") else "bool"
+        options = [str(option).strip()[:40] for option in item.get("options") or [] if str(option).strip()][:12] if kind == "choice" else []
+        if kind == "choice" and not options:
+            raise HTTPException(status_code=422, detail=f"« {name} » : donnez au moins une valeur.")
+        initial = item.get("initial")
+        if kind == "bool":
+            initial = bool(initial)
+        elif kind == "number":
+            try:
+                initial = float(initial or 0)
+            except (TypeError, ValueError):
+                initial = 0
+            initial = int(initial) if float(initial).is_integer() else initial
+        else:
+            initial = initial if initial in options else options[0]
+        cleaned.append({"name": name, "label": str(item.get("label") or name)[:40], "type": kind, "options": options, "initial": initial})
+    project["variables"] = cleaned
+    store.save_project(project)
+    return {"settings": _settings(project), "variables": cleaned}
+
+
 # --- Tree: cards and the mockups placed on them ---------------------------------------------------
 
 
@@ -893,7 +966,7 @@ def place_frame(project_id: str, payload: Placement) -> dict[str, Any]:
     frames = _assembly(project).frames
     if payload.frame not in frames:
         raise HTTPException(status_code=404, detail="Maquette introuvable : réimportez-la depuis Figma.")
-    if payload.role not in (None, "screen", "state"):
+    if payload.role not in (None, "screen", "state", "alt"):
         raise HTTPException(status_code=422, detail="Rôle inconnu.")
 
     def change(current: dict[str, Any]) -> None:

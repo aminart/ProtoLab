@@ -20,7 +20,9 @@ MAX_CONTEXT_CHARS = 24_000
 MAX_SPEC_CHARS = 14_000
 FIELD_TYPES = {"text", "long_text", "number", "date", "email", "phone", "enum", "boolean"}
 FORMATS = {"text", "long_text", "number", "date", "email", "phone"}
-ACTION_TYPES = {"navigate", "submit", "delete", "back", "set", "toggle", "select"}
+ACTION_TYPES = {"navigate", "submit", "delete", "back", "set", "toggle", "select", "variable"}
+TRANSITIONS = {"none", "fade", "slide", "smart"}
+VARIABLE_OPS = {"set", "toggle", "add"}
 # "toggle": the component switches between its variant and `props` at each click (accordion, switch);
 # "select": it takes `props` and the components of the same set beside it go back (tabs, segmented control).
 OPERATORS = {">", ">=", "<", "<=", "==", "!=", "empty", "not_empty"}
@@ -236,9 +238,12 @@ def _number(value: Any) -> float | None:
         return None
 
 
-def _condition(item: dict[str, Any], entity_field: Any, profiles: set[str]) -> dict[str, Any] | None:
-    """A condition on the data (field of the chosen or listed item) and/or on the profile of the test."""
+def _condition(item: dict[str, Any], entity_field: Any, profiles: set[str], variables: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """A condition on the data (field of the chosen or listed item), on a variable of the
+    prototype, and/or on the profile of the test."""
     condition: dict[str, Any] = {}
+    if item.get("variable") in (variables or {}) and item.get("op") in OPERATORS:
+        condition.update({"variable": item["variable"], "op": item["op"], "value": item.get("value")})
     entity, field = entity_field(item.get("entity"), item.get("field"))
     if entity and field and item.get("op") in OPERATORS:
         condition.update({"entity": entity, "field": field, "op": item["op"], "value": item.get("value")})
@@ -249,8 +254,10 @@ def _condition(item: dict[str, Any], entity_field: Any, profiles: set[str]) -> d
 
 
 def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[dict[str, Any]],
-                    screen_ids: set[str], profiles: set[str] | None = None) -> tuple[dict[str, Any], list[str]]:
+                    screen_ids: set[str], profiles: set[str] | None = None,
+                    variables: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
     profiles = profiles or set()
+    variables = variables or {}
     ids = _ids(root)
     nodes = {node["id"]: node for node in iter_nodes(root)}
     groups = {group["container"]: group for group in repeat_groups(root)}
@@ -296,6 +303,15 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
                 continue
             actions[item["node"]] = {"type": item["type"], "target": None, "entity": None, "props": props}
             continue
+        if item["type"] == "variable":
+            # Changes a variable of the prototype (connecté, rôle, panier…), then goes on if asked.
+            if item.get("variable") not in variables or item.get("op", "set") not in VARIABLE_OPS:
+                dropped.append(f"variable inconnue ({item.get('variable')})")
+                continue
+            action = {"type": "variable", "target": item.get("target") if item.get("target") in screen_ids else None, "entity": None,
+                      "variable": item["variable"], "op": item.get("op", "set"), "value": item.get("value")}
+            actions[item["node"]] = action
+            continue
         target = item.get("target") if item.get("target") in screen_ids else None
         if item["type"] == "navigate" and not target:
             dropped.append(f"navigation vers un écran inconnu ({item.get('target')})")
@@ -304,6 +320,8 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
         action: dict[str, Any] = {"type": item["type"], "target": target, "entity": entity}
         if item.get("disabled_until_valid") is True:
             action["disabled_until_valid"] = True
+        if item.get("transition") in TRANSITIONS:
+            action["transition"] = item["transition"]
         if isinstance(item.get("set"), dict) and entity:
             action["set"] = {slug(key): value for key, value in item["set"].items() if slug(key) in entity_fields[entity]}
         branches = []
@@ -373,7 +391,7 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
     for item in raw.get("visibility") or []:
         if not isinstance(item, dict) or item.get("node") not in ids["all"]:
             continue
-        condition = _condition(item, entity_field, profiles)
+        condition = _condition(item, entity_field, profiles, variables)
         if condition:
             visibility[item["node"]] = condition
         else:

@@ -55,6 +55,8 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
             "set": "modifie l’élément choisi" + (f", puis {target}" if target else ""),
             "toggle": "bascule vers " + ", ".join(f"{k}={v}" for k, v in (value.get("props") or {}).items()) + " et revient au clic suivant",
             "select": "passe à " + ", ".join(f"{k}={v}" for k, v in (value.get("props") or {}).items()) + " (les voisins reviennent)",
+            "variable": ({"toggle": f"bascule « {value.get('variable')} »", "add": f"ajoute {value.get('value')} à « {value.get('variable')} »"}
+                         .get(value.get("op", "set"), f"met « {value.get('variable')} » à {value.get('value')}")) + (f", puis {target}" if target else ""),
         }.get(value.get("type", ""), value.get("type", ""))
         if value.get("branches"):
             what += " (" + ", ".join(f"si {b['field']} {b['op']} {b.get('value', '')} → {screens.get(b['target'], b['target'])}".strip() for b in value["branches"]) + ")"
@@ -247,7 +249,8 @@ def apply_answer(project: dict[str, Any], screen: dict[str, Any], root: dict[str
         project["analysis"] = {**analysis, "at": analysis.get("at") or datetime.now(timezone.utc).isoformat()}
 
     entities = (project.get("analysis") or {}).get("entities") or []
-    cleaned, more_dropped = clean_behaviors(raw, root, entities, set(names), {item["id"] for item in project.get("profiles") or []})
+    cleaned, more_dropped = clean_behaviors(raw, root, entities, set(names), {item["id"] for item in project.get("profiles") or []},
+                                             {item["name"]: item for item in project.get("variables") or []})
     dropped += more_dropped
     behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
     for key in raw.get("remove") or []:
@@ -407,7 +410,8 @@ def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str
     else:
         entities = (project.get("analysis") or {}).get("entities") or []
         item = {**value, ("container" if kind == "lists" else "node"): key}
-        cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []})
+        cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []},
+                                           {v["name"]: v for v in project.get("variables") or []})
         after = cleaned[kind].get(key)
         if after is None:
             raise ValueError("Réglage incomplet ou incohérent : " + ("; ".join(dropped) if dropped else "vérifiez les valeurs choisies."))
