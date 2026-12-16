@@ -16,6 +16,14 @@ Jeton Figma : variable d'environnement FIGMA_TOKEN (sinon il est demandé, sans 
     Windows : setx FIGMA_TOKEN "figd_…"   puis rouvrir l'invite de commandes.
     Mac     : export FIGMA_TOKEN="figd_…"  (dans ~/.zshrc pour le garder).
 
+Deux façons de joindre Figma :
+    - curl.exe (par défaut sous Windows, s'il est présent : il est fourni avec Windows 10 et 11).
+      Il passe par le proxy avec l'authentification de votre session Windows, sans mot de passe
+      à donner, et utilise les certificats de Windows : comme un script qui marche déjà avec curl.exe ;
+    - Python seul (par défaut sur Mac et Linux).
+    --curl ou --python pour choisir ; ou "transport": "curl" | "python" dans export_figma.json.
+    Options de curl à reprendre d'un script existant : "curl_options": ["--proxy-ntlm", "--ssl-no-revoke"].
+
 Proxy de l'entreprise, dans cet ordre :
     1. --proxy http://proxy.entreprise.fr:8080  (ou http://identifiant:motdepasse@proxy:8080)
     2. les variables HTTPS_PROXY / HTTP_PROXY ;
@@ -40,9 +48,12 @@ import getpass
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -87,6 +98,8 @@ def explain(error: BaseException, url: str) -> ExportError:
         return ExportError("Certificat refusé : le proxy inspecte le HTTPS. Ajoutez --ca avec le certificat de l'entreprise (.crt).")
     if isinstance(error, (socket.timeout, TimeoutError)) or "timed out" in text:
         return ExportError("Pas de réponse à temps : le proxy est-il le bon ? Essayez --proxy, ou augmentez --delai.")
+    if "CRYPT_E" in text or "SEC_E_UNTRUSTED_ROOT" in text:
+        return ExportError(f"Certificat refusé par Windows ({text}). Ajoutez \"--ssl-no-revoke\" dans \"curl_options\", ou le certificat de l'entreprise avec --ca.")
     if "Tunnel connection failed" in text:
         return ExportError(f"Le proxy refuse la connexion vers Figma ({text}).")
     return ExportError(f"Connexion impossible : {text}. Vérifiez le proxy (--proxy) et le réseau.")
@@ -99,6 +112,9 @@ class Figma:
         self.timeout = timeout
 
     def _open(self, url: str, headers: dict[str, str]) -> bytes:
+        return self._open_python(url, headers)
+
+    def _open_python(self, url: str, headers: dict[str, str]) -> bytes:
         for attempt in range(RETRIES):
             request = urllib.request.Request(url, headers={"User-Agent": "ProtoLab-export/1.0", **headers})
             try:
@@ -130,6 +146,113 @@ class Figma:
     def download(self, url: str) -> bytes:
         """Images et rendus : servis par le stockage de Figma, sans le jeton."""
         return self._open(url, {})
+
+
+class CurlError(Exception):
+    def __init__(self, code: int, retry_after: float, body: bytes) -> None:
+        super().__init__(code)
+        self.code, self.retry_after, self.body = code, retry_after, body
+
+
+class CurlFigma(Figma):
+    """Les mêmes requêtes, faites par curl.exe : proxy avec l'authentification de la session Windows
+    (« -U : »), certificats du système. Le jeton passe par un fichier d'en-têtes temporaire, pour ne
+    pas apparaître dans la liste des processus."""
+
+    def __init__(self, token: str, curl: str, proxy: str | None, ca: str | None, options: list[str], timeout: float = TIMEOUT) -> None:
+        super().__init__(token, None, timeout)  # type: ignore[arg-type]
+        self.curl = curl
+        self.proxy = proxy or _system_proxy()
+        self.ca = ca
+        self.options = options
+        self.no_revoke = "--ssl-no-revoke" in options
+
+    def _command(self, url: str, header_file: str | None, body: str, received: str) -> list[str]:
+        command = [self.curl, "--silent", "--show-error", "--location", "--max-time", str(int(self.timeout)),
+                   "--output", body, "--dump-header", received, "--write-out", "%{http_code}", "--user-agent", "ProtoLab-export/1.0"]
+        if self.proxy:
+            command += ["--proxy", self.proxy]
+            # Authentification du proxy avec la session Windows (« -U : »), quelle que soit la méthode
+            # (NTLM, Kerberos), sauf si les options de l'ancien script en choisissent une.
+            methods = ("--proxy-anyauth", "--proxy-ntlm", "--proxy-negotiate", "--proxy-basic", "--proxy-digest")
+            if not any(option in methods for option in self.options):
+                command.append("--proxy-anyauth")
+            has_user = "@" in self.proxy.split("://", 1)[-1] or any(option in ("--proxy-user", "-U") for option in self.options)
+            if not has_user:
+                command += ["--proxy-user", ":"]
+        if self.ca:
+            command += ["--cacert", self.ca]
+        if self.no_revoke and "--ssl-no-revoke" not in self.options:
+            command.append("--ssl-no-revoke")
+        command += self.options
+        if header_file:
+            command += ["--header", f"@{header_file}"]
+        return command + [url]
+
+    def _once(self, url: str, headers: dict[str, str]) -> bytes:
+        with tempfile.TemporaryDirectory(prefix="protolab-figma-") as folder:
+            body, received = os.path.join(folder, "corps"), os.path.join(folder, "entetes")
+            header_file = None
+            if headers:
+                header_file = os.path.join(folder, "envoi")
+                Path(header_file).write_text("".join(f"{key}: {value}\n" for key, value in headers.items()), encoding="utf-8")
+            result = subprocess.run(self._command(url, header_file, body, received), capture_output=True, text=True, timeout=self.timeout + 30)
+            if result.returncode != 0:
+                message = (result.stderr or "").strip()
+                if not self.no_revoke and ("CRYPT_E_NO_REVOCATION_CHECK" in message or "CRYPT_E_REVOCATION_OFFLINE" in message):
+                    # Le proxy empêche Windows de vérifier la révocation du certificat : on réessaie sans.
+                    print("  Vérification de révocation impossible derrière le proxy : nouvel essai avec --ssl-no-revoke.")
+                    self.no_revoke = True
+                    return self._once(url, headers)
+                raise CurlError(-result.returncode, 0, message.encode())
+            code = int((result.stdout or "0").strip()[-3:] or 0)
+            content = Path(body).read_bytes() if os.path.exists(body) else b""
+            if code >= 400:
+                retry = re.search(r"(?im)^retry-after:\s*(\d+)", Path(received).read_text(errors="replace")) if os.path.exists(received) else None
+                raise CurlError(code, float(retry.group(1)) if retry else 0, content)
+            return content
+
+    def _open(self, url: str, headers: dict[str, str]) -> bytes:
+        for attempt in range(RETRIES):
+            try:
+                return self._once(url, headers)
+            except CurlError as error:
+                if error.code in (429, 500, 502, 503, 504) and attempt < RETRIES - 1:
+                    wait = error.retry_after or 5 * (attempt + 1)
+                    print(f"  Figma demande d'attendre ({error.code}) : nouvel essai dans {wait:.0f} s…")
+                    time.sleep(min(wait, 60))
+                    continue
+                if error.code > 0:
+                    raise explain(urllib.error.HTTPError(url, error.code, "", {}, None), url) from None  # type: ignore[arg-type]
+                message = error.body.decode(errors="replace")
+                if "407" in message:
+                    raise ExportError("Le proxy refuse l'authentification (407) : reprenez les options de curl de votre ancien script dans \"curl_options\".") from None
+                if attempt < RETRIES - 1 and "SSL" not in message and "certificate" not in message.lower():
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                raise explain(OSError(message or f"curl a échoué (code {-error.code})"), url) from None
+            except subprocess.TimeoutExpired:
+                if attempt < RETRIES - 1:
+                    continue
+                raise ExportError("Pas de réponse à temps : augmentez --delai.") from None
+        raise ExportError("Figma ne répond pas après plusieurs essais.")
+
+
+def _system_proxy() -> str | None:
+    """Le proxy du système (Windows : réglages Internet), que curl.exe ne lit pas seul."""
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get("https") or proxies.get("http")
+    if proxy and "://" not in proxy:
+        proxy = "http://" + proxy
+    return proxy
+
+
+def find_curl() -> str | None:
+    for name in ("curl.exe", "curl"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
 
 
 # --- Lien Figma -------------------------------------------------------------------------
@@ -275,7 +398,7 @@ def write(output: Path, payload: dict[str, Any]) -> None:
     print(f"Écrit : {output} ({size:.1f} Mo)")
 
 
-def read_settings() -> dict[str, str]:
+def read_settings() -> dict[str, Any]:
     path = Path(__file__).with_name("export_figma.json")
     if not path.is_file():
         return {}
@@ -283,7 +406,10 @@ def read_settings() -> dict[str, str]:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except ValueError as error:
         raise ExportError(f"export_figma.json illisible : {error}") from error
-    return {key: str(value) for key, value in data.items() if key in ("proxy", "ca", "dossier") and value}
+    settings = {key: str(value) for key, value in data.items() if key in ("proxy", "ca", "dossier", "transport", "curl") and value}
+    if isinstance(data.get("curl_options"), list):
+        settings["curl_options"] = [str(option) for option in data["curl_options"]]  # type: ignore[assignment]
+    return settings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -301,6 +427,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ca", help="certificat de l'entreprise (.crt), si le proxy inspecte le HTTPS")
     parser.add_argument("--delai", type=float, default=TIMEOUT, help="délai maximal d'une requête, en secondes")
     parser.add_argument("--test", action="store_true", help="vérifier la connexion à Figma et s'arrêter")
+    way = parser.add_mutually_exclusive_group()
+    way.add_argument("--curl", action="store_true", help="passer par curl.exe (authentification du proxy par la session Windows)")
+    way.add_argument("--python", action="store_true", help="passer par Python seul")
     args = parser.parse_args(argv)
     settings = read_settings()
     args.proxy = args.proxy or settings.get("proxy")
@@ -310,7 +439,19 @@ def main(argv: list[str] | None = None) -> int:
         token = os.environ.get("FIGMA_TOKEN") or getpass.getpass("Jeton Figma (figd_…) : ").strip()
         if not token:
             raise ExportError("Jeton Figma manquant : définissez FIGMA_TOKEN, ou collez-le quand il est demandé.")
-        figma = Figma(token, build_opener(args.proxy, args.ca), args.delai)
+        transport = "curl" if args.curl else "python" if args.python else settings.get("transport") or ("curl" if os.name == "nt" else "python")
+        curl = settings.get("curl") or find_curl()
+        if transport == "curl" and not curl:
+            if args.curl or settings.get("transport") == "curl":
+                raise ExportError("curl.exe introuvable : indiquez son chemin dans export_figma.json (\"curl\"), ou passez par --python.")
+            transport = "python"
+        if transport == "curl":
+            shown = args.proxy or _system_proxy()
+            shown = re.sub(r"//[^@/]+@", "//***@", shown) if shown else None
+            print(f"Connexion par curl ({curl})" + (f", proxy {shown}" if shown else ", sans proxy"))
+            figma = CurlFigma(token, curl, args.proxy, args.ca, list(settings.get("curl_options") or []), args.delai)
+        else:
+            figma = Figma(token, build_opener(args.proxy, args.ca), args.delai)
         if args.test:
             me = figma.get("/me")
             print(f"Connexion à Figma réussie : {me.get('handle') or me.get('email') or 'compte reconnu'}.")

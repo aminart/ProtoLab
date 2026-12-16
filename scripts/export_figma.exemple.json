@@ -1,0 +1,7 @@
+{
+  "transport": "curl",
+  "proxy": "",
+  "curl_options": [],
+  "ca": "",
+  "dossier": ""
+}
