@@ -281,7 +281,8 @@ export const Player = forwardRef<PlayerHandle, {
         next = { ...snapshot.data, [entity]: [created as DataRecord, ...(snapshot.data[entity] ?? [])] };
         current = { ...snapshot.current, [entity]: String(created.id) };
       }
-      const target = branchTarget(created, action.branches) ?? action.target;
+      // Without a target of its own, « Envoyer » goes where its link says (the next card of the tree).
+      const target = branchTarget(created, action.branches) ?? action.target ?? (nodeId ? nodesById.get(nodeId)?.node.nav?.screen : undefined) ?? null;
       setState((state) => ({
         ...state,
         data: next,

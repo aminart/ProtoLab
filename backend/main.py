@@ -34,6 +34,36 @@ FRONTEND_DIST = frontend_dist_dir()
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
 
+# The changes « Annuler » can take back, named for the user.
+UNDOABLE = [
+    ("PUT", r"/tree/place$", "Maquette rangée"), ("POST", r"/tree/suggestions$", "Maquettes rangées selon les suggestions"),
+    ("POST", r"/tree/cards$", "Carte ajoutée"), ("PATCH", r"/tree/cards/[^/]+$", "Carte modifiée"), ("DELETE", r"/tree/cards/[^/]+$", "Carte supprimée"),
+    ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Arbre créé"), ("DELETE", r"/tree$", "Arbre supprimé"),
+    ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Câblage automatique modifié"),
+    ("PUT", r"/screens/[^/]+$", "Écran modifié"), ("PUT", r"/start$", "Écran de départ changé"),
+    ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
+    ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
+    ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
+    ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
+    ("POST", r"/data$", "Données importées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
+    ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
+]
+PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
+
+
+@app.middleware("http")
+async def name_the_change(request, call_next):
+    """Names the change a request makes, so that its save can be undone."""
+    label = None
+    match = PROJECT_PATH.match(request.url.path)
+    if match and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        label = next((name for method, pattern, name in UNDOABLE if method == request.method and re.search(pattern, match.group(1))), None)
+    token = store.CHANGE.set({"label": label} if label else None)
+    try:
+        return await call_next(request)
+    finally:
+        store.CHANGE.reset(token)
+
 
 # --- Helpers ---------------------------------------------------------------------------
 
@@ -611,6 +641,71 @@ def delete_global_library_file(file_id: str) -> dict[str, Any] | None:
 @app.delete("/api/libraries/global")
 def delete_global_library() -> None:
     store.save_global_library(None)
+
+
+# --- Undo / redo, and the wiring by the tree -------------------------------------------------------
+
+
+@app.get("/api/projects/{project_id}/history")
+def get_history(project_id: str) -> dict[str, Any]:
+    _project(project_id)
+    return store.history(project_id)
+
+
+@app.post("/api/projects/{project_id}/undo")
+def undo_change(project_id: str) -> dict[str, Any]:
+    _project(project_id)
+    label = store.step_history(project_id, backwards=True)
+    if label is None:
+        raise HTTPException(status_code=409, detail="Rien à annuler.")
+    return {"label": label, **store.history(project_id)}
+
+
+@app.post("/api/projects/{project_id}/redo")
+def redo_change(project_id: str) -> dict[str, Any]:
+    _project(project_id)
+    label = store.step_history(project_id, backwards=False)
+    if label is None:
+        raise HTTPException(status_code=409, detail="Rien à rétablir.")
+    return {"label": label, **store.history(project_id)}
+
+
+def _autowire_view(project: dict[str, Any]) -> dict[str, Any]:
+    from figma_reader import iter_nodes
+    from prototype_builder import autowire_rules
+
+    model = build_model(project, _assembly(project), store.load_global_library())
+    counts = {"children": 0, "back": 0, "next": 0}
+    for screen in model["screens"]:
+        for node in iter_nodes(screen.get("root") or {}):
+            nav = node.get("nav") or {}
+            if nav.get("from_flow"):
+                kind = nav.get("rule") or "children"
+                counts[kind] = counts.get(kind, 0) + 1
+    return {"rules": autowire_rules(project), "counts": counts, "total": sum(counts.values())}
+
+
+@app.get("/api/projects/{project_id}/autowire")
+def get_autowire(project_id: str) -> dict[str, Any]:
+    return _autowire_view(_project(project_id))
+
+
+class AutowirePayload(BaseModel):
+    children: bool | None = None
+    back: bool | None = None
+    next: bool | None = None
+
+
+@app.put("/api/projects/{project_id}/autowire")
+def set_autowire(project_id: str, payload: AutowirePayload) -> dict[str, Any]:
+    project = _project(project_id)
+    rules = dict(project.get("autowire") or {})
+    for key in ("children", "back", "next"):
+        if getattr(payload, key) is not None:
+            rules[key] = getattr(payload, key)
+    project["autowire"] = rules
+    store.save_project(project)
+    return _autowire_view(project)
 
 
 # --- Tree: cards and the mockups placed on them ---------------------------------------------------

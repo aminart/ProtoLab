@@ -361,3 +361,14 @@ export interface ComponentChange {
   states?: Record<string, { props?: Record<string, string> | null | "auto"; style?: Record<string, Record<string, string>> } | null>;
   reset?: boolean;
 }
+
+export interface AutowireView {
+  rules: { children: boolean; back: boolean; next: boolean };
+  counts: Record<string, number>;
+  total: number;
+}
+
+export interface HistoryView {
+  undo: string[];
+  redo: string[];
+}

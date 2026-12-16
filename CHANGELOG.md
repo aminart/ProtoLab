@@ -5,6 +5,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Parcours guidé** : en haut de l’éditeur, les étapes Importer, Arbre, Composants, Interactions et Tester, chacune avec ce qui reste à faire (cartes sans maquette, composants à vérifier, problèmes avant un test).
+- **Câblage par l’arbre** : sans lien Figma, « Retour », « Annuler », « Fermer » reviennent à la carte parente (ou ferment la modale), et « Valider », « Envoyer », « Enregistrer » mènent à la carte suivante ; un bouton au nom d’une carte enfant y mène. Chaque règle se coupe dans « Câblage auto ».
+- **Actions en un clic** dans Propriétés : aller à un écran, ouvrir une modale ou un message, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, aucune action.
+- **Annuler / Rétablir pour tout le projet** (boutons en haut, Ctrl+Z et Ctrl+Maj+Z) : cartes, maquettes rangées, composants, interactions, chat. Les fichiers importés ne sont pas concernés.
 - **Arbre du prototype** (nouvel onglet, avant « Écrans ») : des cartes venues de Mapline ou créées à la main, sur lesquelles on glisse les maquettes Figma depuis un tiroir. La première maquette d’une carte est son écran, les suivantes ses états (vide, erreur, filtre ouvert…). Les maquettes de même nom sont rangées d’office, les autres proposées.
 - **Composants** (nouvel onglet) : chaque composant des maquettes, rangé en atomes, molécules et organismes, se règle une fois pour toutes ses instances :
   - son type (bouton, champ, case à cocher, interrupteur, onglet, carte, personnalisé, statique), détecté puis modifiable ;
