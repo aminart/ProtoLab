@@ -4,6 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- Script d’export Figma : sous Windows, il passe par curl.exe, avec le proxy de Windows, l’authentification de la session (NTLM, Kerberos) et les certificats de Windows, comme un script curl existant. Les options de l’ancienne commande curl se reprennent dans `"curl_options"`. Un fichier d’exemple `export_figma.exemple.json` est fourni.
+
 ## [0.2.0] — 2026-12-10
 
 Un éditeur dans l’esprit de Figma Make, mais fidèle à la maquette et avec le modèle de l’entreprise.

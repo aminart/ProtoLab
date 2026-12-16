@@ -155,13 +155,20 @@ Les zones sans auto-layout sont affichées à taille fixe et signalées à l’i
 `scripts/export_figma.py` produit un seul fichier à déposer dans ProtoLab : les écrans (avec les icônes), les images des calques et le rendu de chaque écran pour la comparaison. Il marche avec Python 3.9 ou plus, sans rien à installer, et passe par le proxy de l’entreprise.
 
 1. **Jeton Figma** : Figma → Paramètres → Security → *Personal access tokens*, avec la lecture des fichiers. Ensuite, `setx FIGMA_TOKEN "figd_…"` sur Windows (rouvrir l’invite de commandes), ou `export FIGMA_TOKEN="figd_…"` sur Mac. Sinon, le script le demande à chaque fois.
-2. **Proxy et certificat**, une fois pour toutes : copier `export_figma.json` à côté du script :
+2. **Connexion à Figma** : sous Windows, le script passe par **curl.exe** (fourni avec Windows 10 et 11), comme un script qui marche déjà avec curl. Il prend le proxy de Windows avec l’authentification de ta session (sans mot de passe à donner) et les certificats de Windows. Sur Mac, il passe par Python. Pour régler autre chose, copie `export_figma.exemple.json` en `export_figma.json`, à côté du script :
    ```json
-   {"proxy": "http://proxy.entreprise.fr:8080", "ca": "C:\\Users\\moi\\certificat-entreprise.crt", "dossier": "C:\\Users\\moi\\Exports Figma"}
+   {
+     "transport": "curl",
+     "proxy": "http://proxy.entreprise.fr:8080",
+     "curl_options": ["--proxy-ntlm", "--ssl-no-revoke"],
+     "ca": "",
+     "dossier": "C:\\Users\\moi\\Exports Figma"
+   }
    ```
-   - Sans `proxy`, le script prend `HTTPS_PROXY` ou le proxy du système. Un fichier PAC (configuration automatique) n’est pas lu : donnez l’adresse du proxy.
-   - Sans `ca`, il utilise les certificats du système. Ajoutez `ca` si l’erreur « Certificat refusé » apparaît : c’est le même `.crt` que dans les paramètres de ProtoLab.
-   - Un proxy qui exige l’authentification Windows (NTLM) passe par un relais local comme *px*, avec `"proxy": "http://127.0.0.1:3128"`.
+   - `proxy` : à remplir seulement si Windows passe par un fichier de configuration automatique (PAC). Sinon, le proxy de Windows est repris.
+   - `curl_options` : les options de ton ancienne commande curl, si elle en utilisait (`--proxy-ntlm`, `--proxy-negotiate`, `--ssl-no-revoke`…). Sans option, curl négocie seul l’authentification avec ta session Windows.
+   - `transport` : `"python"` pour se passer de curl ; `--curl` / `--python` en ligne de commande.
+   - `ca` : le certificat de l’entreprise, si l’erreur « Certificat refusé » apparaît.
 3. **Vérifier** : `python export_figma.py --test` affiche « Connexion à Figma réussie ».
 4. **Exporter** : double-clic sur « Exporter depuis Figma.bat » (Windows) ou « Exporter depuis Figma.command » (Mac), puis coller le lien. Ou en ligne de commande :
    ```bash
