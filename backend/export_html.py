@@ -14,6 +14,7 @@ class PlayerMissing(RuntimeError):
 
 
 def _script_safe(text: str) -> str:
+    """The player's own code placed in a <script>: « </script> » cannot end it."""
     return text.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
@@ -22,7 +23,8 @@ def build_html(model: dict[str, Any], title: str) -> str:
         bundle = player_bundle().read_text(encoding="utf-8")
     except OSError as exc:
         raise PlayerMissing("Le lecteur de prototype n’est pas compilé (npm run build dans frontend).") from exc
-    data = _script_safe(json.dumps(model, ensure_ascii=False, separators=(",", ":")))
+    # In the data, every « < » is written \u003c: names and texts of the mockup cannot open a tag.
+    data = json.dumps(model, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     return f"""<!doctype html>
 <html lang="fr">
 <head>

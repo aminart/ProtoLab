@@ -25,6 +25,7 @@ from mapline_reader import MaplineError, count_screens, linked_cards, read_mapli
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import screen_match
+import securite
 import tree as tree_ops
 import components as component_ops
 import layout as layout_ops
@@ -76,6 +77,10 @@ async def name_the_change(request, call_next):
         store.CHANGE.reset(token)
 
 
+# Added last, so it runs first: a request refused here never reaches the project.
+securite.proteger(app, APP_NAME)
+
+
 # --- Helpers ---------------------------------------------------------------------------
 
 
@@ -86,8 +91,37 @@ def _project(project_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Projet introuvable.") from exc
 
 
+MAX_UPLOAD = 300 * 1024 * 1024
+MAX_ZIP_ENTRY = 50 * 1024 * 1024
+MAX_ZIP_TOTAL = 500 * 1024 * 1024
+
+
+def _read_bytes(file: UploadFile) -> bytes:
+    """An uploaded file, refused beyond 300 Mo (a Figma export of a whole project stays far below)."""
+    raw = file.file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail=f"« {file.filename} » est trop lourd (300 Mo au plus).")
+    return raw
+
+
+def _zip_entries(archive: zipfile.ZipFile, errors: list[dict[str, str]], name: str) -> list[zipfile.ZipInfo]:
+    """The entries of an archive that can be read safely: none over 50 Mo once unpacked, 500 Mo in all
+    (an archive made to explode in memory is stopped)."""
+    entries, total = [], 0
+    for info in archive.infolist():
+        if info.file_size > MAX_ZIP_ENTRY:
+            errors.append({"file": f"{name} › {info.filename}", "message": "fichier trop lourd une fois décompressé (50 Mo au plus)"})
+            continue
+        total += info.file_size
+        if total > MAX_ZIP_TOTAL:
+            errors.append({"file": name, "message": "archive trop lourde une fois décompressée (500 Mo au plus)"})
+            break
+        entries.append(info)
+    return entries
+
+
 def _read_upload(file: UploadFile) -> str:
-    raw = file.file.read()
+    raw = _read_bytes(file)
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -476,12 +510,12 @@ def upload_images(project_id: str, files: list[UploadFile] = File(...)) -> dict[
         counts[_save_image(project, stem, extension, content, frames)] += 1
 
     for upload in files:
-        raw = upload.file.read()
+        raw = _read_bytes(upload)
         name = upload.filename or "image.png"
         if name.lower().endswith(".zip"):
             try:
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    for info in archive.infolist():
+                    for info in _zip_entries(archive, errors, name):
                         if not info.is_dir() and not info.filename.startswith("__MACOSX"):
                             take(info.filename, archive.read(info))
             except zipfile.BadZipFile:
@@ -500,8 +534,9 @@ def get_image(project_id: str, name: str) -> FileResponse:
         path = store.image_path(project_id, name)
     except store.NotFound as exc:
         raise HTTPException(status_code=404, detail="Image introuvable.") from exc
+    # An SVG can hold a script: opened on its own, it is shown without running anything.
     return FileResponse(path, media_type=store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png"),
-                        headers={"Cache-Control": "max-age=3600"})
+                        headers={"Cache-Control": "max-age=3600", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"})
 
 
 @app.delete("/api/projects/{project_id}/images")
@@ -613,11 +648,11 @@ def _read_library_files(files: list[UploadFile]) -> tuple[list[dict[str, Any]], 
 
     for upload in files:
         name = (upload.filename or "bibliotheque.json").replace("\\", "/")
-        raw = upload.file.read()
+        raw = _read_bytes(upload)
         if name.lower().endswith(".zip"):
             try:
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    for entry in archive.infolist():
+                    for entry in _zip_entries(archive, errors, name):
                         entry_name = entry.filename
                         if entry.is_dir() or not entry_name.lower().endswith(".json") or "__MACOSX" in entry_name or entry_name.rsplit("/", 1)[-1].startswith("."):
                             continue
@@ -1433,7 +1468,7 @@ def upload_data(project_id: str, files: list[UploadFile] = File(...)) -> dict[st
     imported, errors = [], []
     for upload in files:
         try:
-            imported.extend(read_data_file(upload.filename or "donnees.csv", upload.file.read()))
+            imported.extend(read_data_file(upload.filename or "donnees.csv", _read_bytes(upload)))
         except DataError as exc:
             errors.append({"file": upload.filename or "", "message": str(exc)})
     if not imported:
