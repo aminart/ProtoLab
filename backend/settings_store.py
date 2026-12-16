@@ -102,6 +102,8 @@ elif sys.platform == "darwin":
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
     def _encrypt(value: str) -> dict[str, str]:
+        if any(ord(char) < 32 for char in value):
+            raise OSError("La clé API contient un caractère invalide.")
         result = _keychain(f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {KEYCHAIN_ACCOUNT} -w {_quote(value)}")
         if result.returncode != 0 or "error" in (result.stdout + result.stderr).lower():
             raise OSError("Impossible d’enregistrer la clé API dans le trousseau macOS.")

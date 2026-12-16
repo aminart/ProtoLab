@@ -38,6 +38,9 @@ VALUE_TEXT = re.compile(r"\b(value|valeur|placeholder|texte saisi|saisie|input|c
 MULTILINE = re.compile(r"\b(textarea|text area|zone de texte|commentaire|comment|description|message)\b")
 
 
+SAFE_URL = re.compile(r"^(https?://|mailto:|tel:)", re.I)
+
+
 class FigmaError(ValueError):
     """The file is not a Figma JSON this reader understands."""
 
@@ -590,9 +593,10 @@ class Converter:
                 if kind in ("BACK", "CLOSE"):
                     self.report.interactions += 1
                     return {"kind": "back"}
-                if kind == "URL" and action.get("url"):
+                if kind == "URL" and action.get("url") and SAFE_URL.match(str(action["url"]).strip()):
+                    # Only web, mail and phone links: a « javascript: » link of a file is not followed.
                     self.report.interactions += 1
-                    return {"kind": "url", "url": str(action["url"])}
+                    return {"kind": "url", "url": str(action["url"]).strip()}
         if node.get("transitionNodeID"):
             self.report.interactions += 1
             return {"kind": "navigate", "frame": str(node["transitionNodeID"]), "overlay": False}

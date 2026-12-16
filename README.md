@@ -288,6 +288,10 @@ Développement de l’interface : `python backend/launcher.py --no-browser` et `
 
 Tout reste sur le poste, dans `%APPDATA%\ProtoLab` (Windows) ou `~/.config/protolab` (Mac) : `projects/<id>/` (sources, réglages, versions figées) et `libraries/global.json`. `PROTOLAB_CONFIG_DIR` change ce dossier.
 
+## Sécurité
+
+ProtoLab n’écoute que sur `127.0.0.1` et n’accepte de modifications que de sa propre interface : une page web ouverte dans le navigateur ne peut ni lire ni changer les projets. Détails, et ce qui reste à la charge de l’équipe (dossier partagé, signature de l’exe, chiffrement du disque) : [SECURITY.md](SECURITY.md). Les tests utilisent `TestClient(app, base_url="http://127.0.0.1")` : l’hôte `testserver` est refusé, c’est voulu.
+
 ## Contrat du portail
 
 - port réservé **8030** (SpecGen 8010, DocAnalyser 8020, AuditErgo 8501) ;

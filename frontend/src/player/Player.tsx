@@ -488,7 +488,8 @@ export const Player = forwardRef<PlayerHandle, {
     if (!nav) return;
     if (nav.kind === "back") return back();
     if (nav.kind === "url" && nav.url) {
-      window.open(nav.url, "_blank", "noopener");
+      // Only web, mail and phone links (a « javascript: » link of an old model is not followed).
+      if (/^(https?:\/\/|mailto:|tel:)/i.test(nav.url)) window.open(nav.url, "_blank", "noopener,noreferrer");
       return;
     }
     go(nav.screen, { overlay: nav.overlay, transition: nav.transition });

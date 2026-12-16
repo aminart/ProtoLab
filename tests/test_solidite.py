@@ -103,7 +103,7 @@ def test_quick_changes_in_a_row_are_all_kept(mockup):
 
     async def run():
         transport = httpx.ASGITransport(app=main.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
             pid = (await client.post("/api/projects", json={"name": "C"})).json()["id"]
             await client.post(f"/api/projects/{pid}/tree", json={"origin": "empty"})
             await asyncio.gather(*[client.post(f"/api/projects/{pid}/tree/cards", json={"name": f"Carte {i}"}) for i in range(12)])

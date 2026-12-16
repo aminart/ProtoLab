@@ -46,6 +46,11 @@ def read_settings() -> dict[str, Any]:
 
 @router.put("")
 def update_settings(payload: SettingsPayload) -> dict[str, Any]:
+    # A key or an address never holds a line break or a control character (on macOS the key is
+    # handed to the keychain tool line by line: a line break would add a command).
+    for label, value in (("La clé API", payload.api_key), ("L’URL du service", payload.api_base), ("Le modèle", payload.model)):
+        if value and any(ord(char) < 32 or ord(char) == 127 for char in value.strip()):
+            raise HTTPException(status_code=422, detail=f"{label} contient un caractère invalide (retour à la ligne, tabulation…).")
     save_settings(payload.api_base, payload.api_key, payload.model, payload.timeout, payload.vision)
     return public_settings()
 
@@ -56,10 +61,17 @@ def delete_settings() -> dict[str, Any]:
     return public_settings()
 
 
+def _certificate_bytes(file) -> bytes:
+    raw = file.file.read(1_000_001)
+    if len(raw) > 1_000_000:
+        raise ValueError("Ce fichier est trop lourd pour un certificat (1 Mo au plus).")
+    return raw
+
+
 @router.post("/certificate")
 def upload_certificate(file: UploadFile = File(...)) -> dict[str, Any]:
     try:
-        store_certificate(file.filename or "certificat.crt", file.file.read())
+        store_certificate(file.filename or "certificat.crt", _certificate_bytes(file))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return public_settings()

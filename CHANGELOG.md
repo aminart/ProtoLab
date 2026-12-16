@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Sécurité
+- Une page web ouverte dans le navigateur ne peut plus rien modifier dans ProtoLab (supprimer un projet, changer l’adresse du modèle IA ou le certificat de l’entreprise) : seules les actions venues de l’interface de ProtoLab sont acceptées.
+- Un site ne peut plus lire les projets en faisant pointer son adresse vers cet ordinateur : ProtoLab ne répond qu’à 127.0.0.1 et localhost. Son interface ne peut plus être affichée dans une autre page.
+- Une image SVG piégée ne peut plus exécuter de script ; un lien « javascript: » d’une maquette n’est plus repris ; un nom d’écran ne peut plus casser l’export HTML.
+- Les archives .zip et les fichiers envoyés sont plafonnés (une archive faite pour saturer la mémoire est arrêtée).
+- La clé API, l’URL du service et le nom du modèle refusent les retours à la ligne et caractères de contrôle.
+- Versions minimales des dépendances relevées (FastAPI, python-multipart, cryptography). Voir `SECURITY.md`.
+
 ### Corrigé
 - Annuler après un import Figma ne fait plus disparaître l’export importé de la liste.
 - Deux changements envoyés en même temps (clics rapides) sont tous les deux enregistrés, l’un après l’autre.
