@@ -120,11 +120,15 @@ def differences(root: dict[str, Any] | None, layout: dict[str, Any] | None) -> l
         node = stack.pop()
         names[node["id"]] = node.get("name") or "Bloc"
         stack.extend(node.get("children") or [])
+    # Only the changes that still apply: a block removed from Figma since is left out.
     lines = []
     for parent_id in layout.get("order") or {}:
-        lines.append(f"Ordre des blocs changé dans « {names.get(parent_id, 'un groupe')} »")
+        if parent_id in names:
+            lines.append(f"Ordre des blocs changé dans « {names[parent_id]} »")
     for node_id in layout.get("hidden") or []:
-        lines.append(f"« {names.get(node_id.split('~c')[0], 'Bloc')} » masqué")
+        if node_id.split("~c")[0] in names:
+            lines.append(f"« {names[node_id.split('~c')[0]]} » masqué")
     for node_id, count in (layout.get("copies") or {}).items():
-        lines.append(f"« {names.get(node_id, 'Bloc')} » dupliqué ({count})")
+        if node_id in names:
+            lines.append(f"« {names[node_id]} » dupliqué ({count})")
     return lines

@@ -529,7 +529,8 @@ export const Player = forwardRef<PlayerHandle, {
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
     if (condition.profiles?.length && !(profile && condition.profiles.includes(profile))) return false;
-    if (condition.variable && condition.op && !compare(state.vars[condition.variable] as never, condition.op, condition.value)) return false;
+    // A condition on a variable that no longer exists is ignored (the element stays visible).
+    if (condition.variable && condition.op && condition.variable in state.vars && !compare(state.vars[condition.variable] as never, condition.op, condition.value)) return false;
     if (condition.entity && condition.field && condition.op) {
       const record = ctx.record?.entity === condition.entity ? ctx.record.record : currentRecord(condition.entity);
       if (!compare(record?.[condition.field], condition.op, condition.value)) return false;

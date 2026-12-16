@@ -8,6 +8,7 @@ import { applyLook, type ComponentSetting } from "../../player/components";
 import type { Model, PNode, Screen, Variant } from "../../player/types";
 import { adaptVariant, sameProps } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ErrorBoundary } from "../ErrorBoundary";
 import { useToast } from "../Toasts";
 
 const LEVELS = [
@@ -464,7 +465,7 @@ function Preview({ title, hint, icon, children }: { title: string; hint: string;
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">{icon}{title}</h3>
         <p className="hint">{hint}</p>
       </div>
-      <div className="flex min-h-[160px] items-center justify-center bg-[#FFFFFF] p-2"><div className="w-full">{children}</div></div>
+      <div className="flex min-h-[160px] items-center justify-center bg-[#FFFFFF] p-2"><div className="w-full"><ErrorBoundary fallback={<p className="p-4 text-center text-[13px] text-[#475467]">Aperçu indisponible pour ce composant.</p>}>{children}</ErrorBoundary></div></div>
     </div>
   );
 }

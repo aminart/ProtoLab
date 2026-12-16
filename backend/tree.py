@@ -410,7 +410,8 @@ def summary(tree: dict[str, Any], frames: dict[str, dict[str, Any]]) -> dict[str
     return {
         "source": tree.get("source", "manual"),
         "cards": [
-            {**card, "screen_name": frames.get(card.get("screen") or "", {}).get("name"),
+            {"parent": None, "global": False, "kind": "screen", "status": None, "note": "", "mapline": False, "screen": None, "alt": None,
+             **card, "name": card.get("name") or "Sans nom", "screen_name": frames.get(card.get("screen") or "", {}).get("name"),
              "alt_name": frames.get(card.get("alt") or "", {}).get("name"),
              "states": [{**state, "frame_name": frames.get(state["frame"], {}).get("name", "?"), "scenario": scenario_of(state["name"])}
                         for state in card.get("states") or []],
