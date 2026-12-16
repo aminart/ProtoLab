@@ -73,7 +73,7 @@ export function LeadsTo({ model, screen, node, onSet }: {
         </select>
         {busy && <Loader2 className="h-4 w-4 animate-spin text-ink-subtle" aria-hidden />}
       </label>
-      {value && !ownLink && <p className="pl-[70px] text-[11px] text-ink-subtle">{node.nav?.from_flow ? "Lien prévu par la structure, repris d’office." : "Lien venu de Figma."} Choisir un autre écran le remplace.</p>}
+      {value && !ownLink && <p className="pl-[70px] text-[11px] text-ink-subtle">{node.nav?.source === "auto" ? (node.nav.rule === "back" ? "Relié par l’arbre : « Retour » revient à la carte parente." : "Relié par l’arbre : « Valider » mène à la carte suivante.") : node.nav?.from_flow ? "Lien prévu par la structure, repris d’office." : "Lien venu de Figma."} Choisir un autre écran le remplace.</p>}
     </div>
   );
 }

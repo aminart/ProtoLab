@@ -25,8 +25,12 @@ export interface PNode {
   overlay?: OverlaySettings;
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   role?: "input" | "button" | "checkbox";
+  /** Hidden in ProtoLab (layout): left out in test, faded in the editor. */
+  layout_hidden?: boolean;
+  /** A copy made in ProtoLab (layout). */
+  layout_copy?: boolean;
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
-  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; transition?: Transition };
+  nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; rule?: "back" | "next"; transition?: Transition };
 }
 
 export interface Transition {
@@ -62,8 +66,24 @@ export interface Branch {
   target: string;
 }
 
+export type TransitionKind = "none" | "fade" | "slide" | "smart";
+
+export interface Variable {
+  name: string;
+  label: string;
+  type: "bool" | "choice" | "number";
+  options: string[];
+  initial: boolean | string | number;
+}
+
 export interface Action {
-  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select";
+  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select" | "variable";
+  /** variable: which one, and how it changes. */
+  variable?: string;
+  op?: "set" | "toggle" | "add";
+  value?: unknown;
+  /** How the next screen comes in (else the setting of the prototype). */
+  transition?: TransitionKind;
   /** toggle / select: the variant properties the component takes. */
   props?: Record<string, string>;
   target: string | null;
@@ -89,6 +109,8 @@ export interface ListBinding {
 
 /** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */
 export interface Condition {
+  /** On a variable of the prototype. */
+  variable?: string;
   entity?: string;
   field?: string;
   op?: Branch["op"];
@@ -122,7 +144,7 @@ export interface Behaviors {
 }
 
 /** Where a planned link comes from: the Mermaid or Mapline flow, the Mapline tree, a global screen. */
-export type LinkSource = "flow" | "sitemap" | "global";
+export type LinkSource = "flow" | "sitemap" | "global" | "auto";
 
 export interface Link {
   target: string;
@@ -153,6 +175,10 @@ export interface Screen {
   overlay?: OverlaySettings | null;
   /** Containers whose children repeat (lists, cards): the first child is the template. */
   groups?: { container: string; template: string; texts: string[] }[];
+  /** The same screen in another format (desktop beside mobile), with the same behaviours. */
+  alt?: { width: number; height: number; root: PNode; behaviors: Behaviors; groups?: Screen["groups"] } | null;
+  /** Layout changes made in ProtoLab, said for the user. */
+  layout_changes?: string[];
   /** Render of the frame by Figma, for the comparison. */
   reference?: string | null;
 }
@@ -196,5 +222,11 @@ export interface Model {
   images?: Record<string, string>;
   /** Variants of the component sets used by the screens, by component-set key. */
   variants?: Record<string, Variant[]>;
+  settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
+  variables?: Variable[];
+  /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
+  components?: Record<string, import("./components").ComponentSetting>;
   version?: { id: string; label: string; created_at: string; screens: number };
 }
+
+export type Device = "auto" | "mobile" | "desktop";

@@ -10,6 +10,32 @@ Les **états des composants** (erreur, survol, focus, désactivé, coché) vienn
 
 ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, DocAnalyser).
 
+## Le parcours de construction
+
+En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**, **Interactions**, **Tester**. Le chiffre orange à côté d’une étape dit ce qui reste à faire ; un clic dessus montre quoi.
+
+- **Câblage auto** (à droite) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
+- **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
+- **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Les fichiers importés (Figma, Mapline, images) ne sont pas annulés.
+
+## Un prototype vivant
+
+Le bouton **Réglages** (en haut à droite de l’éditeur) règle le prototype entier :
+
+- **Transition entre écrans** : instantané, fondu, glissement (« Retour » repart vers la droite) ou intelligente. L’animation intelligente fait glisser et redimensionner les calques qui portent le même nom sur les deux écrans, et l’élément cliqué (une carte de la liste) devient celui de l’écran suivant. Les noms génériques (« Frame 12 », « Rectangle ») sont ignorés : nommez vos calques dans Figma. Une transition Figma, ou choisie sur un lien (Propriétés › Animation), reste prioritaire.
+- **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans le scénario « Chargement lent »). S’il a une variante « Chargement » dans l’onglet Composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans l’arbre.
+- **Variables** : oui/non, choix parmi des valeurs, ou nombre, avec leur valeur de départ (connecté, rôle, panier). Propriétés › « Changer une variable » les modifie au clic (basculer, choisir une valeur, ajouter ou retirer 1), Propriétés › Visible affiche un élément selon elles. Pendant le test, la barre de l’aperçu (et le menu Session d’un export) permet de les changer à la main.
+
+**Mobile et desktop** : sur une carte de l’arbre, glissez la maquette de l’autre format dans « Autre format ». Les liens et comportements réglés sur l’écran valent pour les deux, d’après les noms de calques. En test, « Format selon la largeur » choisit selon la fenêtre (desktop à partir de 768 px), ou on force mobile ou desktop.
+
+## Réimporter depuis Figma
+
+Déposer un nouvel export d’écrans déjà importés ouvre « Ce que change ce réimport » : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans l’onglet Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer les changements ».
+
+## Mise en page dans ProtoLab
+
+Dans Propriétés › Mise en page, un bloc sélectionné peut être monté, descendu, masqué ou dupliqué, pour essayer une variante sans repasser par Figma. Un bloc masqué disparaît en test et reste visible en pâle dans l’éditeur pour être réaffiché. Les changements d’un écran sont listés, avec « Revenir à Figma ». Ils sont attachés aux calques Figma et tiennent après un réimport.
+
 ## L’arbre du prototype
 
 L’onglet **Arbre** est le point de départ : chaque carte est un écran du parcours, et l’on y range les maquettes Figma.
@@ -21,6 +47,23 @@ L’onglet **Arbre** est le point de départ : chaque carte est un écran du par
 - **États et scénarios** : un état nommé « vide », « erreur » ou « chargement » est montré en test dans le scénario correspondant, à la place de l’écran.
 
 Un nouvel import Mapline ajoute les nouvelles cartes sans déranger les maquettes rangées ni les cartes créées à la main.
+
+## Les composants
+
+L’onglet **Composants** liste les composants Figma utilisés dans les écrans, rangés en **atomes**, **molécules** (qui contiennent d’autres composants) et **organismes**. Chaque réglage vaut pour toutes les instances.
+
+- **Type** : détecté (bouton, champ, case à cocher, interrupteur, onglet, filtre, carte, personnalisé, statique), modifiable. Il donne la liste des états.
+- **États** : pour chacun, la variante du jeu de composants est trouvée par son nom (« State=Hover ») ou choisie dans la liste. « + État » ajoute un état personnalisé qui s’active au clic (et se désactive au clic suivant) ou au survol.
+- **Animation** : aucune, douce, ou dynamique (léger rebond, enfoncement à l’appui). Les calques de même nom passent d’une variante à l’autre en douceur.
+- **Apparence** : pour un état et un calque, changer le fond, la couleur du texte, la bordure, l’arrondi, les marges, l’espacement, la taille et la graisse du texte, l’opacité, l’ombre. L’apparence du repos vaut pour tous les états. Utile pour un ajustement sans réimporter Figma.
+- **Écarts avec Figma** : chaque retouche est listée (« Repos · Button · Arrondi : 6px → 22px ») ; « Liste à reporter dans Figma » la copie, « Revenir à Figma » retire les retouches et les variantes choisies à la main.
+- Les états d’une molécule pilotent ceux des composants qu’elle contient ; un composant intérieur garde ses propres réglages.
+
+Sans bibliothèque importée, un composant n’a qu’une variante : on règle alors l’apparence de ses états.
+
+**Régler un composant d’avance** : les composants des bibliothèques importées (onglet Design system, ou bibliothèque du projet) qui ne sont encore dans aucun écran sont listés sous « Bibliothèque · pas encore utilisés ». On peut les régler tout de suite, même dans un projet sans maquette. Dès qu’un écran importé contient une instance de ce composant, il est reconnu par sa clé Figma et ses réglages s’appliquent, sans rien refaire.
+
+Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (pour ses variantes), importez-la, puis placez-le dans un écran Figma et réimportez cet écran.
 
 ## L’éditeur
 
@@ -251,6 +294,10 @@ Développement de l’interface : `python backend/launcher.py --no-browser` et `
 ### Données
 
 Tout reste sur le poste, dans `%APPDATA%\ProtoLab` (Windows) ou `~/.config/protolab` (Mac) : `projects/<id>/` (sources, réglages, versions figées) et `libraries/global.json`. `PROTOLAB_CONFIG_DIR` change ce dossier.
+
+## Sécurité
+
+ProtoLab n’écoute que sur `127.0.0.1` et n’accepte de modifications que de sa propre interface : une page web ouverte dans le navigateur ne peut ni lire ni changer les projets. Détails, et ce qui reste à la charge de l’équipe (dossier partagé, signature de l’exe, chiffrement du disque) : [SECURITY.md](SECURITY.md). Les tests utilisent `TestClient(app, base_url="http://127.0.0.1")` : l’hôte `testserver` est refusé, c’est voulu.
 
 ## Contrat du portail
 

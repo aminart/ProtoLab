@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowUpRight, Check, Globe, GripVertical, Layers, Loader2, MoreHorizontal, Network, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Check, Globe, GripVertical, Layers, Loader2, MonitorSmartphone, MoreHorizontal, Network, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { Structure, TreeCard, TreeCardKind, TreeTrayItem, TreeView } from "../../lib/types";
@@ -85,7 +85,7 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
     })} />;
   }
 
-  const place = (frame: string, card: string | null, role?: "screen" | "state") => {
+  const place = (frame: string, card: string | null, role?: "screen" | "state" | "alt") => {
     setPicked(null);
     return act("place", () => api.place(projectId, frame, card, role));
   };
@@ -101,7 +101,7 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
     event.dataTransfer.effectAllowed = "move";
     setDragged(item);
   };
-  const dropFrame = (card: string, role?: "screen" | "state") => (event: DragEvent) => {
+  const dropFrame = (card: string, role?: "screen" | "state" | "alt") => (event: DragEvent) => {
     event.preventDefault();
     event.stopPropagation();
     const item = read(event);
@@ -111,10 +111,21 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
   };
 
   const children = new Map<string | null, TreeCard[]>();
-  const ids = new Set(view.cards.map((card) => card.id));
+  const byId = new Map(view.cards.map((card) => [card.id, card]));
+  // A card whose parents loop back on themselves, or lead to a card that is gone, goes to the top.
+  const reachesTop = (card: TreeCard) => {
+    const seen = new Set<string>();
+    let parent = card.parent;
+    while (parent) {
+      if (seen.has(parent) || !byId.has(parent)) return false;
+      seen.add(parent);
+      parent = byId.get(parent)!.parent;
+    }
+    return true;
+  };
   for (const card of view.cards) {
     if (card.global) continue;
-    const parent = card.parent && ids.has(card.parent) ? card.parent : null;
+    const parent = card.parent && reachesTop(card) ? card.parent : null;
     children.set(parent, [...(children.get(parent) ?? []), card]);
   }
   const globals = view.cards.filter((card) => card.global);
@@ -152,7 +163,8 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
     const items = children.get(parent) ?? [];
     if (!items.length) return null;
     return (
-      <ul className="ov-branch">
+      // The top of the tree wraps: many cards without parent (made from the mockups) stay readable.
+      <ul className={parent === null ? "ov-branch flex-wrap gap-y-8" : "ov-branch"}>
         {items.map((card) => (
           <li key={card.id} className="ov-node">
             {cardNode(card)}
@@ -314,8 +326,8 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
   picked: string | null;
   onDragStart: (event: DragEvent, item: Dragged) => void;
   onDragEnd: () => void;
-  onDropFrame: (card: string, role?: "screen" | "state") => (event: DragEvent) => void;
-  onPlacePicked: (role?: "screen" | "state") => void;
+  onDropFrame: (card: string, role?: "screen" | "state" | "alt") => (event: DragEvent) => void;
+  onPlacePicked: (role?: "screen" | "state" | "alt") => void;
   onUnplace: (frame: string) => void;
   onRenameState: (frame: string, name: string) => void;
   onRename: (name: string) => void;
@@ -326,13 +338,13 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
   onOpen: () => void;
   onOpenState: (frame: string) => void;
 }) {
-  const [over, setOver] = useState<"screen" | "state" | "card" | null>(null);
+  const [over, setOver] = useState<"screen" | "state" | "alt" | "card" | null>(null);
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [child, setChild] = useState<string | null>(null);
   const screen = card.screen ? screenOfFrame.get(card.screen) : undefined;
   const accepting = dragging !== null && !(dragging.kind === "card" && dragging.id === card.id);
-  const zone = (name: "screen" | "state" | "card") => ({
+  const zone = (name: "screen" | "state" | "alt" | "card") => ({
     onDragOver: (event: DragEvent) => {
       if (!accepting || (name !== "card" && dragging?.kind !== "frame")) return;
       event.preventDefault();
@@ -386,6 +398,7 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
             {overlay && <span className="chip px-1.5 text-[11px]">{KIND_LABELS[card.kind]}</span>}
             {card.status && <span className={`${STATUS[card.status][1]} px-1.5 text-[11px]`}>{STATUS[card.status][0]}</span>}
             {card.removed_from_mapline && <span className="chip chip-warning px-1.5 text-[11px]">Retirée de Mapline</span>}
+            {card.screen && !card.screen_name && <span className="chip chip-warning px-1.5 text-[11px]" title="La maquette rangée ici n’est plus dans les exports Figma. Elle reviendra si vous la réimportez.">Maquette absente</span>}
           </p>
         </div>
         <div className="relative">
@@ -437,6 +450,25 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
               <>Glissez la maquette {overlay ? "de la modale" : "de l’écran"}</>
             )}
           </div>
+        )}
+
+        {card.screen && card.kind === "screen" && (
+          card.alt ? (
+            <div className={`flex items-center gap-1.5 rounded-md bg-surface-3 py-0.5 pl-2 pr-0.5 text-[12px] ${over === "alt" ? "ring-2 ring-accent" : ""}`} {...zone("alt")}
+              draggable onDragStart={(event) => { event.stopPropagation(); onDragStart(event, { kind: "frame", frame: card.alt! }); }} onDragEnd={onDragEnd}>
+              <MonitorSmartphone className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-ink" title={card.alt_name ?? ""}>Autre format : {card.alt_name}</span>
+              <button type="button" className="nn-icon-btn h-6 w-6" aria-label="Retirer l’autre format" onClick={() => onUnplace(card.alt!)}><X className="h-3.5 w-3.5" aria-hidden /></button>
+            </div>
+          ) : picked ? (
+            <button type="button" className="w-full rounded-md border-[1.5px] border-dashed border-accent px-2 py-1 text-[12px] font-medium text-accent" onClick={() => onPlacePicked("alt")}>
+              Déposer comme autre format
+            </button>
+          ) : dragging?.kind === "frame" ? (
+            <p className={`rounded-md border-[1.5px] border-dashed px-2 py-1 text-center text-[11px] ${over === "alt" ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-ink-subtle"}`} {...zone("alt")}>
+              Autre format (desktop / mobile)
+            </p>
+          ) : null
         )}
 
         {(card.states.length > 0 || card.screen) && (

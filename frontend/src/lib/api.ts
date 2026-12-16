@@ -1,6 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -84,6 +84,10 @@ export const api = {
   uploadSpec: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/specs`, file),
   deleteSpec: (id: string, specId: string) => request<ProjectOverview>(`${project(id)}/specs/${specId}`, undefined, "DELETE"),
   uploadFigma: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files),
+  previewFigma: (id: string, files: File[]) => uploadMany<ReimportDiff>(`${project(id)}/figma/preview`, files),
+  changeLayout: (id: string, screenId: string, node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") =>
+    request<{ changes: string[] }>(`${project(id)}/layout/${encodeURIComponent(screenId)}`, { node, op }, "PUT"),
+  resetLayout: (id: string, screenId: string) => request<{ changes: string[] }>(`${project(id)}/layout/${encodeURIComponent(screenId)}`, undefined, "DELETE"),
   choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
   deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
 
@@ -120,13 +124,23 @@ export const api = {
 
   structure: (id: string) => request<Structure>(`${project(id)}/structure`),
   tree: (id: string) => request<TreeView>(`${project(id)}/tree`),
+  prototypeSettings: (id: string) => request<PrototypeSettingsView>(`${project(id)}/settings`),
+  setPrototypeSettings: (id: string, change: Partial<PrototypeSettingsView["settings"]>) => request<PrototypeSettingsView>(`${project(id)}/settings`, change, "PUT"),
+  setVariables: (id: string, variables: Record<string, unknown>[]) => request<PrototypeSettingsView>(`${project(id)}/variables`, { variables }, "PUT"),
+  autowire: (id: string) => request<AutowireView>(`${project(id)}/autowire`),
+  setAutowire: (id: string, rules: Partial<AutowireView["rules"]>) => request<AutowireView>(`${project(id)}/autowire`, rules, "PUT"),
+  history: (id: string) => request<HistoryView>(`${project(id)}/history`),
+  undoChange: (id: string) => request<HistoryView & { label: string }>(`${project(id)}/undo`, {}),
+  redoChange: (id: string) => request<HistoryView & { label: string }>(`${project(id)}/redo`, {}),
+  components: (id: string) => request<ComponentsView>(`${project(id)}/components`),
+  updateComponent: (id: string, key: string, change: ComponentChange) => request<ComponentsView>(`${project(id)}/components/${encodeURIComponent(key)}`, change, "PATCH"),
   createTree: (id: string, origin: "mapline" | "frames" | "empty", replace = false) => request<TreeView & { auto_placed: number }>(`${project(id)}/tree`, { origin, replace }),
   deleteTree: (id: string) => request<TreeView>(`${project(id)}/tree`, undefined, "DELETE"),
   addCard: (id: string, card: { name: string; parent?: string | null; kind?: TreeCardKind; is_global?: boolean }) => request<TreeView>(`${project(id)}/tree/cards`, card),
   updateCard: (id: string, cardId: string, update: { name?: string; parent?: string; is_global?: boolean; kind?: TreeCardKind; before?: string }) =>
     request<TreeView>(`${project(id)}/tree/cards/${encodeURIComponent(cardId)}`, update, "PATCH"),
   deleteCard: (id: string, cardId: string) => request<TreeView>(`${project(id)}/tree/cards/${encodeURIComponent(cardId)}`, undefined, "DELETE"),
-  place: (id: string, frame: string, card: string | null, role?: "screen" | "state", state?: string) =>
+  place: (id: string, frame: string, card: string | null, role?: "screen" | "state" | "alt", state?: string) =>
     request<TreeView>(`${project(id)}/tree/place`, { frame, card, role, state }, "PUT"),
   renameState: (id: string, frame: string, name: string) => request<TreeView>(`${project(id)}/tree/states/${encodeURIComponent(frame)}`, { name }, "PUT"),
   acceptSuggestions: (id: string) => request<TreeView>(`${project(id)}/tree/suggestions`, {}),

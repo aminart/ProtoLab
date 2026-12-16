@@ -15,6 +15,7 @@ import json
 import re
 import shutil
 import uuid
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -100,9 +101,69 @@ def load_project(project_id: str) -> dict[str, Any]:
         raise NotFound(project_id) from exc
 
 
+# --- Undo and redo for the whole project -----------------------------------------------------------
+# A request that changes the project names its change (see main.py); the first save of the request
+# keeps the project as it was, so that « Annuler » can bring it back. Only the choices made in
+# ProtoLab come back: the imported files (Figma, Mapline, images, specs) stay as they are.
+
+HISTORY_SIZE = 40
+FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "name", "id", "created_at")
+CHANGE: ContextVar[dict[str, Any] | None] = ContextVar("protolab_change", default=None)
+
+
+def _history_path(project_id: str, which: str) -> Path:
+    return _project_dir(project_id) / "history" / f"{which}.json"
+
+
+def _read_history(project_id: str, which: str) -> list[dict[str, Any]]:
+    try:
+        return _read_json(_history_path(project_id, which))
+    except (OSError, ValueError):
+        return []
+
+
+def _remember(project_id: str) -> None:
+    change = CHANGE.get()
+    if not change or change.get("recorded"):
+        return
+    change["recorded"] = True
+    try:
+        before = _read_json(_project_dir(project_id) / "project.json")
+    except (OSError, ValueError):
+        return
+    stack = _read_history(project_id, "undo")[-(HISTORY_SIZE - 1):]
+    stack.append({"label": change["label"], "at": now(), "project": before})
+    _write_json(_history_path(project_id, "undo"), stack)
+    _write_json(_history_path(project_id, "redo"), [])
+
+
 def save_project(project: dict[str, Any]) -> None:
+    _remember(project["id"])
     project["updated_at"] = now()
     _write_json(_project_dir(project["id"]) / "project.json", project)
+
+
+def history(project_id: str) -> dict[str, Any]:
+    undo, redo = _read_history(project_id, "undo"), _read_history(project_id, "redo")
+    return {"undo": [item["label"] for item in reversed(undo)][:10], "redo": [item["label"] for item in reversed(redo)][:10]}
+
+
+def step_history(project_id: str, backwards: bool) -> str | None:
+    """Undoes (or redoes) the last change; returns its label, None when there is nothing to do."""
+    source, target = ("undo", "redo") if backwards else ("redo", "undo")
+    stack = _read_history(project_id, source)
+    if not stack:
+        return None
+    item = stack.pop()
+    current = load_project(project_id)
+    restored = {**item["project"], **{key: current[key] for key in FILE_KEYS if key in current}}
+    other = _read_history(project_id, target)[-(HISTORY_SIZE - 1):]
+    other.append({"label": item["label"], "at": now(), "project": current})
+    _write_json(_history_path(project_id, source), stack)
+    _write_json(_history_path(project_id, target), other)
+    restored["updated_at"] = now()
+    _write_json(_project_dir(project_id) / "project.json", restored)
+    return item["label"]
 
 
 def delete_project(project_id: str) -> None:

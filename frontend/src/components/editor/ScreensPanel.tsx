@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { GettingStarted, type Step } from "./GettingStarted";
+import { ReimportDialog } from "./ReimportDialog";
+import type { ReimportDiff } from "../../lib/types";
 import { Users } from "lucide-react";
 import { ChevronDown, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
@@ -27,6 +29,50 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [reimport, setReimport] = useState<{ files: File[]; diff: ReimportDiff; keep: Record<number, boolean> } | null>(null);
+
+  /** A new export: first what it changes, then applied once validated. */
+  const importFigma = async (files: File[]) => {
+    setBusy("figma");
+    try {
+      const diff = await api.previewFigma(project.id, files);
+      if (diff.first_import) {
+        setBusy(null);
+        return run("figma", () => api.uploadFigma(project.id, files), files.length);
+      }
+      setReimport({ files, diff, keep: {} });
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const applyReimport = async () => {
+    if (!reimport) return;
+    const { files, diff, keep } = reimport;
+    await run("figma", async () => {
+      const result = await api.uploadFigma(project.id, files);
+      // « Prendre Figma » : the change made in ProtoLab is dropped for that property.
+      const taken = diff.conflicts.filter((_, index) => keep[index] === false);
+      const byKey = new Map<string, typeof taken>();
+      for (const conflict of taken) byKey.set(conflict.key, [...(byKey.get(conflict.key) ?? []), conflict]);
+      if (byKey.size) {
+        const view = await api.components(project.id);
+        for (const [key, items] of byKey) {
+          const rest = { ...(view.items.find((item) => item.key === key)?.states.find((row) => row.id === "rest")?.style ?? {}) };
+          for (const conflict of items) {
+            const layer = { ...(rest[conflict.path] ?? {}) };
+            delete layer[conflict.prop];
+            if (Object.keys(layer).length) rest[conflict.path] = layer;
+            else delete rest[conflict.path];
+          }
+          await api.updateComponent(project.id, key, { states: { rest: { style: rest } } });
+        }
+      }
+      return result;
+    }, files.length);
+    setReimport(null);
+  };
 
   const run = async (key: string, task: () => Promise<{ import_errors?: { file: string; message: string }[]; imported?: number } | unknown>, count?: number) => {
     setBusy(key);
@@ -58,6 +104,16 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
 
   return (
     <nav aria-label="Écrans et données" className="flex flex-col gap-5 overflow-y-auto p-3">
+      {reimport && (
+        <ReimportDialog
+          diff={reimport.diff}
+          keep={reimport.keep}
+          busy={busy === "figma"}
+          onKeep={(index, value) => setReimport({ ...reimport, keep: { ...reimport.keep, [index]: value } })}
+          onCancel={() => setReimport(null)}
+          onApply={() => void applyReimport()}
+        />
+      )}
       {steps && <GettingStarted projectId={project.id} steps={steps} />}
       <section className="flex flex-col gap-1">
         <button
@@ -146,7 +202,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
             compact
             label="Ajouter des maquettes (export Figma .json)"
             busy={busy === "figma"}
-            onFiles={(files) => run("figma", () => api.uploadFigma(project.id, files), files.length)}
+            onFiles={(files) => void importFigma(files)}
           />
         </div>
         {(project.figma?.files.length ?? 0) > 0 && (

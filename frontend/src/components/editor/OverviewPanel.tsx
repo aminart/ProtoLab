@@ -3,6 +3,7 @@ import { ArrowRight, Check, Flag, Loader2, Minus, Plus, Sparkles, TriangleAlert,
 import { readiness } from "./readiness";
 import { BatchPanel, ReadinessPanel } from "./ToolsPanels";
 import { Player } from "../../player/Player";
+import { ErrorBoundary } from "../ErrorBoundary";
 import type { Model, Screen } from "../../player/types";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
@@ -462,7 +463,9 @@ export function Thumbnail({ model, screen, width = THUMB, maxHeight = 220 }: { m
     <div ref={box} className="relative overflow-hidden" style={{ width, height }} aria-hidden>
       {visible && (
         <div className="pointer-events-none absolute left-0 top-0 origin-top-left" style={{ width: screen.width, transform: `scale(${scale})` }}>
-          <Player model={model} initialScreen={screen.id} mode="edit" />
+          <ErrorBoundary fallback={<span className="block p-2 text-[11px] text-ink-subtle">Aperçu indisponible</span>}>
+            <Player model={model} initialScreen={screen.id} mode="edit" />
+          </ErrorBoundary>
         </div>
       )}
     </div>

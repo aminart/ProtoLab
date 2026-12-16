@@ -1,6 +1,7 @@
 """HTTP API of ProtoLab, and the compiled interface (frontend/dist) served from the same process."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
@@ -24,7 +25,10 @@ from mapline_reader import MaplineError, count_screens, linked_cards, read_mapli
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import screen_match
+import securite
 import tree as tree_ops
+import components as component_ops
+import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
 
@@ -32,6 +36,49 @@ FRONTEND_DIST = frontend_dist_dir()
 
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
+
+# The changes « Annuler » can take back, named for the user.
+UNDOABLE = [
+    ("PUT", r"/tree/place$", "Maquette rangée"), ("POST", r"/tree/suggestions$", "Maquettes rangées selon les suggestions"),
+    ("POST", r"/tree/cards$", "Carte ajoutée"), ("PATCH", r"/tree/cards/[^/]+$", "Carte modifiée"), ("DELETE", r"/tree/cards/[^/]+$", "Carte supprimée"),
+    ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Arbre créé"), ("DELETE", r"/tree$", "Arbre supprimé"),
+    ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Câblage automatique modifié"),
+    ("PUT", r"/screens/[^/]+$", "Écran modifié"), ("PUT", r"/start$", "Écran de départ changé"),
+    ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
+    ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
+    ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
+    ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
+    ("POST", r"/data$", "Données importées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
+    ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
+]
+PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
+
+
+PROJECT_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+@app.middleware("http")
+async def name_the_change(request, call_next):
+    """Names the change a request makes, so that its save can be undone. The changes of one
+    project are made one after the other: two quick clicks never overwrite each other."""
+    label = None
+    match = PROJECT_PATH.match(request.url.path)
+    changing = request.method in ("POST", "PUT", "PATCH", "DELETE")
+    if match and changing:
+        label = next((name for method, pattern, name in UNDOABLE if method == request.method and re.search(pattern, match.group(1))), None)
+    token = store.CHANGE.set({"label": label} if label else None)
+    try:
+        if match and changing:
+            project_id = request.url.path.split("/")[3]
+            async with PROJECT_LOCKS.setdefault(project_id, asyncio.Lock()):
+                return await call_next(request)
+        return await call_next(request)
+    finally:
+        store.CHANGE.reset(token)
+
+
+# Added last, so it runs first: a request refused here never reaches the project.
+securite.proteger(app, APP_NAME)
 
 
 # --- Helpers ---------------------------------------------------------------------------
@@ -44,8 +91,37 @@ def _project(project_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Projet introuvable.") from exc
 
 
+MAX_UPLOAD = 300 * 1024 * 1024
+MAX_ZIP_ENTRY = 50 * 1024 * 1024
+MAX_ZIP_TOTAL = 500 * 1024 * 1024
+
+
+def _read_bytes(file: UploadFile) -> bytes:
+    """An uploaded file, refused beyond 300 Mo (a Figma export of a whole project stays far below)."""
+    raw = file.file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail=f"« {file.filename} » est trop lourd (300 Mo au plus).")
+    return raw
+
+
+def _zip_entries(archive: zipfile.ZipFile, errors: list[dict[str, str]], name: str) -> list[zipfile.ZipInfo]:
+    """The entries of an archive that can be read safely: none over 50 Mo once unpacked, 500 Mo in all
+    (an archive made to explode in memory is stopped)."""
+    entries, total = [], 0
+    for info in archive.infolist():
+        if info.file_size > MAX_ZIP_ENTRY:
+            errors.append({"file": f"{name} › {info.filename}", "message": "fichier trop lourd une fois décompressé (50 Mo au plus)"})
+            continue
+        total += info.file_size
+        if total > MAX_ZIP_TOTAL:
+            errors.append({"file": name, "message": "archive trop lourde une fois décompressée (500 Mo au plus)"})
+            break
+        entries.append(info)
+    return entries
+
+
 def _read_upload(file: UploadFile) -> str:
-    raw = file.file.read()
+    raw = _read_bytes(file)
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -278,6 +354,48 @@ def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
     return _overview(project)
 
 
+@app.post("/api/projects/{project_id}/figma/preview")
+def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """What importing these exports would change, without importing them."""
+    from figma_reader import FigmaError, default_page_id, list_pages, load_figma
+    from reimport import compare
+
+    project = _project(project_id)
+    current = store.read_figma_files(project)
+    after = list(current)
+    errors = []
+    for index, upload in enumerate(files):
+        name = (upload.filename or "maquette.json").replace("\\", "/")
+        try:
+            payload = json.loads(_read_upload(upload))
+            pages = list_pages(load_figma(payload))
+        except ValueError as exc:
+            errors.append({"file": name, "message": str(exc) if isinstance(exc, FigmaError) else "JSON invalide"})
+            continue
+        if isinstance(payload, dict):
+            payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
+        position = next((i for i, (meta, _) in enumerate(after) if meta["name"] == name), None)
+        meta = {**(after[position][0] if position is not None else {"id": f"preview{index}", "name": name}), "page_id": default_page_id(pages)}
+        if position is None:
+            after.append((meta, payload))
+        else:
+            after[position] = (meta, payload)
+    if errors and len(errors) == len(files):
+        raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]))
+    global_library = store.load_global_library()
+    context = store.read_text(project["id"], "context.md") if project.get("context") else None
+    before_result = _assembly(project)
+    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project))
+    diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library))
+    if project.get("tree"):
+        suggestions = tree_ops.suggestions(project["tree"], after_result.frames)
+        names = {card["id"]: card["name"] for card in project["tree"].get("cards") or []}
+        for item in diff["added"]:
+            proposal = suggestions.get(item["frame"])
+            item["suggestion"] = f"{names.get(proposal['card'])}{' (état)' if proposal['role'] == 'state' else ''}" if proposal else None
+    return {**diff, "errors": errors, "first_import": not current}
+
+
 @app.post("/api/projects/{project_id}/figma")
 def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """Adds Figma exports: one screen, several, or a page per file. A file imported again under the
@@ -392,12 +510,12 @@ def upload_images(project_id: str, files: list[UploadFile] = File(...)) -> dict[
         counts[_save_image(project, stem, extension, content, frames)] += 1
 
     for upload in files:
-        raw = upload.file.read()
+        raw = _read_bytes(upload)
         name = upload.filename or "image.png"
         if name.lower().endswith(".zip"):
             try:
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    for info in archive.infolist():
+                    for info in _zip_entries(archive, errors, name):
                         if not info.is_dir() and not info.filename.startswith("__MACOSX"):
                             take(info.filename, archive.read(info))
             except zipfile.BadZipFile:
@@ -416,8 +534,9 @@ def get_image(project_id: str, name: str) -> FileResponse:
         path = store.image_path(project_id, name)
     except store.NotFound as exc:
         raise HTTPException(status_code=404, detail="Image introuvable.") from exc
+    # An SVG can hold a script: opened on its own, it is shown without running anything.
     return FileResponse(path, media_type=store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png"),
-                        headers={"Cache-Control": "max-age=3600"})
+                        headers={"Cache-Control": "max-age=3600", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"})
 
 
 @app.delete("/api/projects/{project_id}/images")
@@ -529,11 +648,11 @@ def _read_library_files(files: list[UploadFile]) -> tuple[list[dict[str, Any]], 
 
     for upload in files:
         name = (upload.filename or "bibliotheque.json").replace("\\", "/")
-        raw = upload.file.read()
+        raw = _read_bytes(upload)
         if name.lower().endswith(".zip"):
             try:
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    for entry in archive.infolist():
+                    for entry in _zip_entries(archive, errors, name):
                         entry_name = entry.filename
                         if entry.is_dir() or not entry_name.lower().endswith(".json") or "__MACOSX" in entry_name or entry_name.rsplit("/", 1)[-1].startswith("."):
                             continue
@@ -610,6 +729,144 @@ def delete_global_library_file(file_id: str) -> dict[str, Any] | None:
 @app.delete("/api/libraries/global")
 def delete_global_library() -> None:
     store.save_global_library(None)
+
+
+# --- Undo / redo, and the wiring by the tree -------------------------------------------------------
+
+
+@app.get("/api/projects/{project_id}/history")
+def get_history(project_id: str) -> dict[str, Any]:
+    _project(project_id)
+    return store.history(project_id)
+
+
+@app.post("/api/projects/{project_id}/undo")
+def undo_change(project_id: str) -> dict[str, Any]:
+    _project(project_id)
+    label = store.step_history(project_id, backwards=True)
+    if label is None:
+        raise HTTPException(status_code=409, detail="Rien à annuler.")
+    return {"label": label, **store.history(project_id)}
+
+
+@app.post("/api/projects/{project_id}/redo")
+def redo_change(project_id: str) -> dict[str, Any]:
+    _project(project_id)
+    label = store.step_history(project_id, backwards=False)
+    if label is None:
+        raise HTTPException(status_code=409, detail="Rien à rétablir.")
+    return {"label": label, **store.history(project_id)}
+
+
+def _autowire_view(project: dict[str, Any]) -> dict[str, Any]:
+    from figma_reader import iter_nodes
+    from prototype_builder import autowire_rules
+
+    model = build_model(project, _assembly(project), store.load_global_library())
+    counts = {"children": 0, "back": 0, "next": 0}
+    for screen in model["screens"]:
+        for node in iter_nodes(screen.get("root") or {}):
+            nav = node.get("nav") or {}
+            if nav.get("from_flow"):
+                kind = nav.get("rule") or "children"
+                counts[kind] = counts.get(kind, 0) + 1
+    return {"rules": autowire_rules(project), "counts": counts, "total": sum(counts.values())}
+
+
+@app.get("/api/projects/{project_id}/autowire")
+def get_autowire(project_id: str) -> dict[str, Any]:
+    return _autowire_view(_project(project_id))
+
+
+class AutowirePayload(BaseModel):
+    children: bool | None = None
+    back: bool | None = None
+    next: bool | None = None
+
+
+@app.put("/api/projects/{project_id}/autowire")
+def set_autowire(project_id: str, payload: AutowirePayload) -> dict[str, Any]:
+    project = _project(project_id)
+    rules = dict(project.get("autowire") or {})
+    for key in ("children", "back", "next"):
+        if getattr(payload, key) is not None:
+            rules[key] = getattr(payload, key)
+    project["autowire"] = rules
+    store.save_project(project)
+    return _autowire_view(project)
+
+
+# --- Settings of the prototype and its variables -------------------------------------------------
+
+PROTOTYPE_DEFAULTS = {"transition": "slide", "loading": True, "loading_ms": 800}
+
+
+def _settings(project: dict[str, Any]) -> dict[str, Any]:
+    return {**PROTOTYPE_DEFAULTS, **(project.get("prototype") or {})}
+
+
+class SettingsPayload(BaseModel):
+    transition: str | None = None
+    loading: bool | None = None
+    loading_ms: int | None = None
+
+
+@app.get("/api/projects/{project_id}/settings")
+def get_settings(project_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    return {"settings": _settings(project), "variables": project.get("variables") or []}
+
+
+@app.put("/api/projects/{project_id}/settings")
+def put_settings(project_id: str, payload: SettingsPayload) -> dict[str, Any]:
+    project = _project(project_id)
+    settings = dict(project.get("prototype") or {})
+    if payload.transition is not None:
+        if payload.transition not in ("none", "fade", "slide", "smart"):
+            raise HTTPException(status_code=422, detail="Transition inconnue.")
+        settings["transition"] = payload.transition
+    if payload.loading is not None:
+        settings["loading"] = payload.loading
+    if payload.loading_ms is not None:
+        settings["loading_ms"] = max(200, min(payload.loading_ms, 5000))
+    project["prototype"] = settings
+    store.save_project(project)
+    return {"settings": _settings(project), "variables": project.get("variables") or []}
+
+
+class VariablesPayload(BaseModel):
+    variables: list[dict[str, Any]]
+
+
+@app.put("/api/projects/{project_id}/variables")
+def put_variables(project_id: str, payload: VariablesPayload) -> dict[str, Any]:
+    """The variables of the prototype: oui/non, a choice among values, or a number."""
+    project = _project(project_id)
+    cleaned, seen = [], set()
+    for item in payload.variables:
+        name = re.sub(r"[^a-z0-9_]", "", unicodedata.normalize("NFKD", str(item.get("name") or "")).encode("ascii", "ignore").decode().lower().replace(" ", "_"))[:30]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        kind = item.get("type") if item.get("type") in ("bool", "choice", "number") else "bool"
+        options = [str(option).strip()[:40] for option in item.get("options") or [] if str(option).strip()][:12] if kind == "choice" else []
+        if kind == "choice" and not options:
+            raise HTTPException(status_code=422, detail=f"« {name} » : donnez au moins une valeur.")
+        initial = item.get("initial")
+        if kind == "bool":
+            initial = bool(initial)
+        elif kind == "number":
+            try:
+                initial = float(initial or 0)
+            except (TypeError, ValueError):
+                initial = 0
+            initial = int(initial) if float(initial).is_integer() else initial
+        else:
+            initial = initial if initial in options else options[0]
+        cleaned.append({"name": name, "label": str(item.get("label") or name)[:40], "type": kind, "options": options, "initial": initial})
+    project["variables"] = cleaned
+    store.save_project(project)
+    return {"settings": _settings(project), "variables": cleaned}
 
 
 # --- Tree: cards and the mockups placed on them ---------------------------------------------------
@@ -754,7 +1011,7 @@ def place_frame(project_id: str, payload: Placement) -> dict[str, Any]:
     frames = _assembly(project).frames
     if payload.frame not in frames:
         raise HTTPException(status_code=404, detail="Maquette introuvable : réimportez-la depuis Figma.")
-    if payload.role not in (None, "screen", "state"):
+    if payload.role not in (None, "screen", "state", "alt"):
         raise HTTPException(status_code=422, detail="Rôle inconnu.")
 
     def change(current: dict[str, Any]) -> None:
@@ -819,6 +1076,48 @@ def structure(project_id: str) -> dict[str, Any]:
         "source": result.source,
         "missing_extras": result.missing_extras,
     }
+
+
+class LayoutPayload(BaseModel):
+    node: str
+    # up, down, hide, show, duplicate, unduplicate
+    op: str
+
+
+def _figma_root(project: dict[str, Any], screen_id: str) -> dict[str, Any]:
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    root = result.roots.get((screen or {}).get("frame") or "")
+    if root is None:
+        raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
+    return root
+
+
+@app.put("/api/projects/{project_id}/layout/{screen_id}")
+def change_layout(project_id: str, screen_id: str, payload: LayoutPayload) -> dict[str, Any]:
+    """Moves, hides or duplicates a block of a screen, without going back to Figma."""
+    project = _project(project_id)
+    root = _figma_root(project, screen_id)
+    layouts = project.setdefault("layout", {}) or {}
+    project["layout"] = layouts
+    try:
+        updated = layout_ops.change(layouts.get(screen_id) or {}, root, payload.node, payload.op)
+    except layout_ops.LayoutError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if updated:
+        layouts[screen_id] = updated
+    else:
+        layouts.pop(screen_id, None)
+    store.save_project(project)
+    return {"changes": layout_ops.differences(root, updated)}
+
+
+@app.delete("/api/projects/{project_id}/layout/{screen_id}")
+def reset_layout(project_id: str, screen_id: str) -> dict[str, Any]:
+    project = _project(project_id)
+    (project.get("layout") or {}).pop(screen_id, None)
+    store.save_project(project)
+    return {"changes": []}
 
 
 class ScreenPayload(BaseModel):
@@ -1169,7 +1468,7 @@ def upload_data(project_id: str, files: list[UploadFile] = File(...)) -> dict[st
     imported, errors = [], []
     for upload in files:
         try:
-            imported.extend(read_data_file(upload.filename or "donnees.csv", upload.file.read()))
+            imported.extend(read_data_file(upload.filename or "donnees.csv", _read_bytes(upload)))
         except DataError as exc:
             errors.append({"file": upload.filename or "", "message": str(exc)})
     if not imported:
@@ -1196,6 +1495,64 @@ def delete_data(project_id: str, entity: str) -> dict[str, Any]:
 
 
 # --- Prototype, versions, export ---------------------------------------------------------------------
+
+
+# --- Components: states, animation and look, set once for all their instances -----------------------
+
+
+def _components_view(project: dict[str, Any]) -> dict[str, Any]:
+    global_library = store.load_global_library()
+    model = build_model(project, _assembly(project), global_library)
+    library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
+    items = component_ops.catalog(model, project.get("components"), library)
+    for item in items:
+        item["report"] = component_ops.figma_report(item)
+    return {"items": items, "kinds": component_ops.KINDS, "states": component_ops.STATE_LABELS, "editable": list(component_ops.EDITABLE)}
+
+
+@app.get("/api/projects/{project_id}/components")
+def list_components(project_id: str) -> dict[str, Any]:
+    return _components_view(_project(project_id))
+
+
+class ComponentChange(BaseModel):
+    kind: str | None = None
+    reset_kind: bool = False
+    animation: str | None = None
+    reviewed: bool | None = None
+    custom_states: list[dict[str, Any]] | None = None
+    # state id → {"props": {...} | None | "auto", "style": {layer path: {css: value}}}, or None to reset the state.
+    states: dict[str, Any] | None = None
+    # Back to Figma: every state as found by name, no change of look.
+    reset: bool = False
+
+
+@app.patch("/api/projects/{project_id}/components/{key}")
+def update_component(project_id: str, key: str, payload: ComponentChange) -> dict[str, Any]:
+    project = _project(project_id)
+    saved = project.setdefault("components", {}) or {}
+    project["components"] = saved
+    if payload.reset:
+        fiche = {k: v for k, v in (saved.get(key) or {}).items() if k in ("kind", "animation", "custom_states")}
+    else:
+        change: dict[str, Any] = {}
+        if payload.reset_kind:
+            change["kind"] = None
+        elif payload.kind is not None:
+            change["kind"] = payload.kind
+        for name in ("animation", "reviewed", "custom_states", "states"):
+            if getattr(payload, name) is not None:
+                change[name] = getattr(payload, name)
+        try:
+            fiche = component_ops.update(saved, key, change)
+        except component_ops.ComponentError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if fiche:
+        saved[key] = fiche
+    else:
+        saved.pop(key, None)
+    store.save_project(project)
+    return _components_view(project)
 
 
 @app.get("/api/projects/{project_id}/prototype")

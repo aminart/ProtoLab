@@ -268,6 +268,9 @@ export interface TreeCard {
   removed_from_mapline?: boolean;
   screen: string | null;
   screen_name: string | null;
+  /** The same screen in another format (desktop beside mobile). */
+  alt?: string | null;
+  alt_name?: string | null;
   states: TreeState[];
 }
 
@@ -293,4 +296,99 @@ export interface TreeView {
   start: string | null;
   in_model: string[];
   warnings: { level: "info" | "warning"; message: string }[];
+}
+
+export interface ComponentStateRow {
+  id: string;
+  name: string;
+  props: Record<string, string> | null;
+  /** The variant was found by its name, not chosen. */
+  auto: boolean;
+  custom: boolean;
+  trigger: "click" | "hover" | null;
+  style: Record<string, Record<string, string>>;
+}
+
+export interface ComponentLayer {
+  path: string;
+  name: string;
+  type: "box" | "text" | "svg";
+  depth: number;
+  style: Record<string, string>;
+  text?: string;
+}
+
+export interface ComponentItem {
+  key: string;
+  name: string;
+  count: number;
+  screens: string[];
+  screen: string;
+  kind: string;
+  kind_auto: boolean;
+  kind_label: string;
+  level: "atom" | "molecule" | "organism";
+  parts: string[];
+  part_keys: string[];
+  inside: string[];
+  variants: Record<string, string>[];
+  has_library: boolean;
+  instance: import("../player/types").PNode;
+  layers: ComponentLayer[];
+  state_layers: Record<string, Record<string, Record<string, string>>>;
+  animation: "none" | "soft" | "dynamic";
+  states: ComponentStateRow[];
+  custom_states: { id: string; name: string; trigger: "click" | "hover" }[];
+  overrides: number;
+  reviewed: boolean;
+  missing_states: string[];
+  report: string;
+  /** Used in the screens; otherwise only in a library, set in advance. */
+  used: boolean;
+  library_variants?: import("../player/types").Variant[];
+}
+
+export interface ComponentsView {
+  items: ComponentItem[];
+  kinds: Record<string, string>;
+  states: Record<string, string>;
+  editable: string[];
+}
+
+export interface ComponentChange {
+  kind?: string;
+  reset_kind?: boolean;
+  animation?: "none" | "soft" | "dynamic";
+  reviewed?: boolean;
+  custom_states?: { id?: string; name: string; trigger: "click" | "hover" }[];
+  states?: Record<string, { props?: Record<string, string> | null | "auto"; style?: Record<string, Record<string, string>> } | null>;
+  reset?: boolean;
+}
+
+export interface AutowireView {
+  rules: { children: boolean; back: boolean; next: boolean };
+  counts: Record<string, number>;
+  total: number;
+}
+
+export interface HistoryView {
+  undo: string[];
+  redo: string[];
+}
+
+export interface ReimportDiff {
+  modified: { frame: string; name: string; screen: string | null; lines: string[] }[];
+  added: { frame: string; name: string; suggestion?: string | null }[];
+  removed: { frame: string; name: string; screen: string | null; interactions: number }[];
+  conflicts: { key: string; component: string; path: string; layer: string; prop: string; mine: string; before: string | null; after: string | null }[];
+  kept: number;
+  to_check: number;
+  unchanged: number;
+  errors: { file: string; message: string }[];
+  first_import: boolean;
+}
+
+export interface PrototypeSettingsView {
+  settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number };
+  variables: import("../player/types").Variable[];
 }

@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import { MousePointerClick } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, MousePointerClick, RotateCcw } from "lucide-react";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
 import { LeadsTo } from "./LeadsTo";
+import { QuickActions } from "./QuickActions";
 
 /** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
 function useDraft<T>(value: T): [T, (next: T) => void] {
@@ -72,23 +73,38 @@ function LazyInput({ value, onCommit, placeholder, type = "text" }: { value: str
  * Propriétés de l'élément sélectionné : ce qu'il fait, réglé avec des menus plutôt qu'en écrivant
  * au chat. Chaque réglage est vérifié, s'inscrit dans l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }: {
+export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, onLayout, onResetLayout }: {
   model: Model;
   screen: Screen;
   node: PNode | null;
   onSelect: (node: PNode) => void;
   onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
   onLink: (target: string | null) => Promise<void>;
+  onLayout: (node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") => Promise<void>;
+  onResetLayout: () => Promise<void>;
 }) {
   if (!screen.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
+  const layoutChanges = screen.layout_changes ?? [];
+  const layoutBox = layoutChanges.length > 0 && (
+    <div className="rounded-lg bg-surface-2 p-3 text-[12px] text-ink-muted">
+      <p className="font-semibold text-ink">Mise en page changée dans ProtoLab</p>
+      <ul className="mt-1 list-disc pl-4">{layoutChanges.map((line) => <li key={line}>{line}</li>)}</ul>
+      <button type="button" className="btn-ghost btn-sm mt-1 min-h-[30px] px-2" onClick={() => void onResetLayout()}>
+        <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+        Revenir à Figma
+      </button>
+    </div>
+  );
   if (!node) {
     return (
-      <div className="flex flex-col items-start gap-2 p-4 text-sm leading-normal text-ink-muted">
+      <div className="flex flex-col items-start gap-3 p-4 text-sm leading-normal text-ink-muted">
         <MousePointerClick className="h-5 w-5 text-ink-subtle" aria-hidden />
         <p>Cliquez un élément de l’aperçu (en mode Éditer) pour régler ce qu’il fait : où il mène, ses règles, ce qu’il affiche, quand il apparaît.</p>
+        {layoutBox}
       </div>
     );
   }
+  const isRoot = node.id === screen.root.id;
   const behaviors = screen.behaviors;
   const entities = model.entities;
   const entity = (name: string | null | undefined) => entities.find((item) => item.name === name);
@@ -113,6 +129,7 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }
 
       {node.type !== "text" && !group && (
         <Section title="Au clic">
+          <QuickActions model={model} screen={screen} node={node} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
           <LeadsTo model={model} screen={screen} node={node} onSet={onLink} />
           <VariantClick node={node} model={model} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
         </Section>
@@ -138,6 +155,23 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink }
       )}
 
       <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
+
+      {!isRoot && (
+        <Section title="Mise en page">
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "up")}><ArrowUp className="h-3.5 w-3.5" aria-hidden />Monter</button>
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "down")}><ArrowDown className="h-3.5 w-3.5" aria-hidden />Descendre</button>
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, isHidden(screen.root, node.id) ? "show" : "hide")}>
+              {isHidden(screen.root, node.id) ? <><Eye className="h-3.5 w-3.5" aria-hidden />Afficher</> : <><EyeOff className="h-3.5 w-3.5" aria-hidden />Masquer</>}
+            </button>
+            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, node.id.includes("~c") ? "unduplicate" : "duplicate")}>
+              <Copy className="h-3.5 w-3.5" aria-hidden />{node.id.includes("~c") ? "Retirer la copie" : "Dupliquer"}
+            </button>
+          </div>
+          <p className="hint">Pour essayer une variante sans repasser par Figma. Les changements s’ajoutent aux écarts avec Figma.</p>
+          {layoutBox}
+        </Section>
+      )}
     </div>
   );
 }
@@ -392,11 +426,61 @@ function VisibilitySection({ condition, model, entity, onSet }: {
   const save = (next: Condition) => {
     setCurrent(next);
     const hasData = next.entity && next.field && next.op;
-    void onSet(hasData || next.profiles?.length ? { ...next } : null);
+    void onSet(hasData || next.variable || next.profiles?.length ? { ...next } : null);
   };
   const fields = entity(current.entity)?.fields ?? [];
+  const variables = model.variables ?? [];
+  const variable = variables.find((item) => item.name === current.variable);
   return (
     <Section title="Visible">
+      {variables.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] text-ink-muted">Seulement si une variable…</span>
+          <select
+            className={control}
+            aria-label="Variable de la condition"
+            value={current.variable ?? ""}
+            onChange={(event) => {
+              const name = event.target.value;
+              const rest = { ...current };
+              delete rest.variable;
+              if (!name) {
+                if (!rest.entity) {
+                  delete rest.op;
+                  delete rest.value;
+                }
+                return save(rest);
+              }
+              const chosen = variables.find((item) => item.name === name)!;
+              save({ ...rest, variable: name, op: "==", value: chosen.type === "bool" ? true : chosen.type === "choice" ? chosen.options[0] : 1 });
+            }}
+          >
+            <option value="">Toujours</option>
+            {variables.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
+          </select>
+          {variable && (
+            <div className="flex gap-1.5">
+              <select className={`${control} w-auto`} aria-label="Comparaison" value={current.op ?? "=="} onChange={(event) => save({ ...current, op: event.target.value as Condition["op"] })}>
+                {(variable.type === "number" ? OPERATORS.filter(([value]) => !["empty", "not_empty"].includes(value)) : OPERATORS.slice(0, 2)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <span className="min-w-0 flex-1">
+                {variable.type === "bool" ? (
+                  <select className={control} aria-label="Valeur" value={String(current.value ?? true)} onChange={(event) => save({ ...current, value: event.target.value === "true" })}>
+                    <option value="true">oui</option>
+                    <option value="false">non</option>
+                  </select>
+                ) : variable.type === "choice" ? (
+                  <select className={control} aria-label="Valeur" value={String(current.value ?? "")} onChange={(event) => save({ ...current, value: event.target.value })}>
+                    {variable.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                ) : (
+                  <LazyInput type="number" value={String(current.value ?? 0)} onCommit={(value) => save({ ...current, value: Number(value) })} />
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
       {profiles.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-[13px] text-ink-muted">Pour les profils (aucun coché : tous)</span>
@@ -477,7 +561,15 @@ function VisibilitySection({ condition, model, entity, onSet }: {
           )}
         </div>
       )}
-      {!profiles.length && !model.entities.length && <p className="text-[13px] text-ink-muted">Toujours. Ajoutez des profils ou des données pour poser une condition.</p>}
+      {!profiles.length && !model.entities.length && !variables.length && <p className="text-[13px] text-ink-muted">Toujours. Ajoutez des profils, des données ou des variables pour poser une condition.</p>}
     </Section>
   );
+}
+
+function isHidden(root: PNode | null, id: string): boolean {
+  let hidden = false;
+  walk(root, (child) => {
+    if (child.id === id && child.layout_hidden) hidden = true;
+  });
+  return hidden;
 }
