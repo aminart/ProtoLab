@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Corrigé
+- Annuler après un import Figma ne fait plus disparaître l’export importé de la liste.
+- Deux changements envoyés en même temps (clics rapides) sont tous les deux enregistrés, l’un après l’autre.
+- Un écran que le lecteur ne peut pas dessiner affiche un message au lieu de bloquer tout l’éditeur ; une miniature cassée n’empêche plus l’arbre de s’afficher.
+- Un élément visible selon une variable supprimée depuis reste visible.
+- Les cartes dont la carte parente a disparu (ou qui forment une boucle) remontent en haut de l’arbre au lieu de disparaître ; le haut de l’arbre passe à la ligne quand il a beaucoup de cartes.
+- Une carte dont la maquette a été retirée de Figma l’indique (« Maquette absente ») et la retrouve si on la réimporte ; les changements de mise en page sur des blocs retirés ne sont plus listés.
+
 ### Ajouté
 - **Parcours guidé** : en haut de l’éditeur, les étapes Importer, Arbre, Composants, Interactions et Tester, chacune avec ce qui reste à faire (cartes sans maquette, composants à vérifier, problèmes avant un test).
 - **Câblage par l’arbre** : sans lien Figma, « Retour », « Annuler », « Fermer » reviennent à la carte parente (ou ferment la modale), et « Valider », « Envoyer », « Enregistrer » mènent à la carte suivante ; un bouton au nom d’une carte enfant y mène. Chaque règle se coupe dans « Câblage auto ».

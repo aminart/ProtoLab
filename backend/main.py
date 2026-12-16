@@ -1,6 +1,7 @@
 """HTTP API of ProtoLab, and the compiled interface (frontend/dist) served from the same process."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
@@ -52,15 +53,24 @@ UNDOABLE = [
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
 
 
+PROJECT_LOCKS: dict[str, asyncio.Lock] = {}
+
+
 @app.middleware("http")
 async def name_the_change(request, call_next):
-    """Names the change a request makes, so that its save can be undone."""
+    """Names the change a request makes, so that its save can be undone. The changes of one
+    project are made one after the other: two quick clicks never overwrite each other."""
     label = None
     match = PROJECT_PATH.match(request.url.path)
-    if match and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+    changing = request.method in ("POST", "PUT", "PATCH", "DELETE")
+    if match and changing:
         label = next((name for method, pattern, name in UNDOABLE if method == request.method and re.search(pattern, match.group(1))), None)
     token = store.CHANGE.set({"label": label} if label else None)
     try:
+        if match and changing:
+            project_id = request.url.path.split("/")[3]
+            async with PROJECT_LOCKS.setdefault(project_id, asyncio.Lock()):
+                return await call_next(request)
         return await call_next(request)
     finally:
         store.CHANGE.reset(token)

@@ -111,10 +111,21 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
   };
 
   const children = new Map<string | null, TreeCard[]>();
-  const ids = new Set(view.cards.map((card) => card.id));
+  const byId = new Map(view.cards.map((card) => [card.id, card]));
+  // A card whose parents loop back on themselves, or lead to a card that is gone, goes to the top.
+  const reachesTop = (card: TreeCard) => {
+    const seen = new Set<string>();
+    let parent = card.parent;
+    while (parent) {
+      if (seen.has(parent) || !byId.has(parent)) return false;
+      seen.add(parent);
+      parent = byId.get(parent)!.parent;
+    }
+    return true;
+  };
   for (const card of view.cards) {
     if (card.global) continue;
-    const parent = card.parent && ids.has(card.parent) ? card.parent : null;
+    const parent = card.parent && reachesTop(card) ? card.parent : null;
     children.set(parent, [...(children.get(parent) ?? []), card]);
   }
   const globals = view.cards.filter((card) => card.global);
@@ -152,7 +163,8 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
     const items = children.get(parent) ?? [];
     if (!items.length) return null;
     return (
-      <ul className="ov-branch">
+      // The top of the tree wraps: many cards without parent (made from the mockups) stay readable.
+      <ul className={parent === null ? "ov-branch flex-wrap gap-y-8" : "ov-branch"}>
         {items.map((card) => (
           <li key={card.id} className="ov-node">
             {cardNode(card)}
@@ -386,6 +398,7 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
             {overlay && <span className="chip px-1.5 text-[11px]">{KIND_LABELS[card.kind]}</span>}
             {card.status && <span className={`${STATUS[card.status][1]} px-1.5 text-[11px]`}>{STATUS[card.status][0]}</span>}
             {card.removed_from_mapline && <span className="chip chip-warning px-1.5 text-[11px]">Retirée de Mapline</span>}
+            {card.screen && !card.screen_name && <span className="chip chip-warning px-1.5 text-[11px]" title="La maquette rangée ici n’est plus dans les exports Figma. Elle reviendra si vous la réimportez.">Maquette absente</span>}
           </p>
         </div>
         <div className="relative">

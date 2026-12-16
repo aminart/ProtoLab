@@ -107,7 +107,7 @@ def load_project(project_id: str) -> dict[str, Any]:
 # ProtoLab come back: the imported files (Figma, Mapline, images, specs) stay as they are.
 
 HISTORY_SIZE = 40
-FILE_KEYS = ("figma", "mapline", "images", "specs", "context", "library", "versions", "data_files", "name", "id", "created_at")
+FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "name", "id", "created_at")
 CHANGE: ContextVar[dict[str, Any] | None] = ContextVar("protolab_change", default=None)
 
 

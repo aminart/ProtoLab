@@ -19,6 +19,7 @@ import type { Step } from "./editor/GettingStarted";
 import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel } from "./editor/TreePanel";
 import { StepsBar, type StepId, type StepInfo } from "./editor/StepsBar";
 import { ComponentsPanel } from "./editor/ComponentsPanel";
@@ -472,6 +473,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
           <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: shownWidth }}>
             <ScaledFrame width={shownWidth}>
+              <ErrorBoundary resetKey={`${screenId}:${model.generated_at}`}>
               <Player
                 key={editing ? "edit" : `test:${profile}`}
                 ref={player}
@@ -488,6 +490,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 }}
                 onScreenChange={onScreenChange}
               />
+              </ErrorBoundary>
             </ScaledFrame>
             {compare && screen?.reference && (
               <img
