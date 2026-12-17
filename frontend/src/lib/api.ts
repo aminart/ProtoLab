@@ -79,6 +79,8 @@ export const api = {
   createProject: (name: string) => request<ProjectOverview>("/api/projects", { name }),
   project: (id: string) => request<ProjectOverview>(project(id)),
   renameProject: (id: string, name: string) => request<ProjectOverview>(project(id), { name }, "PATCH"),
+  setDirect: (id: string, direct: boolean) => request<ProjectOverview>(project(id), { direct }, "PATCH"),
+  generateData: (id: string, count: number) => request<{ analysis: AnalysisSummary | null; generated: Record<string, number>; warnings: string[] }>(`${project(id)}/data/generate`, { count }),
   deleteProject: (id: string) => request<{ ok: boolean }>(project(id), undefined, "DELETE"),
 
   uploadContext: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/context`, file),

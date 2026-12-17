@@ -41,6 +41,43 @@ MULTILINE = re.compile(r"\b(textarea|text area|zone de texte|commentaire|comment
 SAFE_URL = re.compile(r"^(https?://|mailto:|tel:)", re.I)
 
 
+TRIGGERS = {
+    "ON_CLICK": "click", "ON_TAP": "click", "ON_DRAG": "click",
+    "ON_HOVER": "hover", "ON_PRESS": "press",
+    "MOUSE_ENTER": "enter", "MOUSE_LEAVE": "leave", "MOUSE_DOWN": "down", "MOUSE_UP": "up",
+    "AFTER_TIMEOUT": "timeout", "ON_KEY_DOWN": "key",
+}
+EASINGS = {
+    "LINEAR": "linear",
+    "EASE_IN": "cubic-bezier(0.42, 0, 1, 1)",
+    "EASE_OUT": "cubic-bezier(0, 0, 0.58, 1)",
+    "EASE_IN_AND_OUT": "cubic-bezier(0.42, 0, 0.58, 1)",
+    "EASE_IN_BACK": "cubic-bezier(0.3, -0.05, 0.7, -0.5)",
+    "EASE_OUT_BACK": "cubic-bezier(0.45, 1.45, 0.8, 1)",
+    "EASE_IN_AND_OUT_BACK": "cubic-bezier(0.7, -0.4, 0.4, 1.4)",
+    # Springs, approximated by a curve of the same feel.
+    "GENTLE": "cubic-bezier(0.34, 1.2, 0.64, 1)",
+    "QUICK": "cubic-bezier(0.2, 0.9, 0.3, 1.05)",
+    "BOUNCY": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+    "SLOW": "cubic-bezier(0.25, 1.1, 0.5, 1)",
+}
+
+
+def css_easing(easing: Any) -> str | None:
+    """The easing of a Figma transition, as a CSS timing function."""
+    if not isinstance(easing, dict):
+        return None
+    kind = easing.get("type")
+    if kind == "CUSTOM_CUBIC_BEZIER":
+        curve = easing.get("easingFunctionCubicBezier") or {}
+        try:
+            x1, y1, x2, y2 = (float(curve.get(key, 0)) for key in ("x1", "y1", "x2", "y2"))
+        except (TypeError, ValueError):
+            return None
+        return f"cubic-bezier({_num(min(max(x1, 0), 1))}, {_num(y1)}, {_num(min(max(x2, 0), 1))}, {_num(y2)})"
+    return EASINGS.get(str(kind or ""))
+
+
 class FigmaError(ValueError):
     """The file is not a Figma JSON this reader understands."""
 
@@ -569,8 +606,71 @@ class Converter:
         transition = action.get("transition") or {}
         if not transition.get("type"):
             return None
-        return {"type": str(transition["type"]), "direction": str(transition.get("direction") or ""),
-                "duration": round(float(transition.get("duration") or 0.3) * 1000)}
+        out = {"type": str(transition["type"]), "direction": str(transition.get("direction") or ""),
+               "duration": round(float(transition.get("duration") or 0.3) * 1000)}
+        easing = css_easing(transition.get("easing"))
+        if easing:
+            out["easing"] = easing
+        return out
+
+    def _actions(self, actions: list[Any]) -> list[dict[str, Any]]:
+        """The actions of one Figma interaction, in order, as the player runs them."""
+        out: list[dict[str, Any]] = []
+        for action in actions or []:
+            if not isinstance(action, dict):
+                continue
+            kind = action.get("type")
+            item: dict[str, Any] | None = None
+            if kind == "NODE":
+                navigation = action.get("navigation") or "NAVIGATE"
+                destination = str(action.get("destinationId") or "")
+                if not destination:
+                    continue
+                if navigation in ("NAVIGATE", "OVERLAY", "SWAP"):
+                    item = {"kind": {"NAVIGATE": "navigate", "OVERLAY": "overlay", "SWAP": "swap"}[navigation], "frame": destination}
+                elif navigation == "SCROLL_TO":
+                    item = {"kind": "scroll", "node": destination}
+                elif navigation == "CHANGE_TO":
+                    props = variant_props((self.figma.components.get(destination) or {}).get("name", ""))
+                    if props:
+                        item = {"kind": "change", "props": props}
+                if item:
+                    transition = self._transition(action)
+                    if transition:
+                        item["transition"] = transition
+            elif kind == "BACK":
+                item = {"kind": "back"}
+            elif kind == "CLOSE":
+                item = {"kind": "close"}
+            elif kind == "URL" and action.get("url") and SAFE_URL.match(str(action["url"]).strip()):
+                item = {"kind": "url", "url": str(action["url"]).strip()}
+            if item:
+                out.append(item)
+        return out
+
+    def _reactions(self, node: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every interaction of the layer as in the Figma prototype: its trigger (click, hover, press,
+        delay, key…) and the list of its actions."""
+        reactions: list[dict[str, Any]] = []
+        for interaction in node.get("interactions") or []:
+            if not isinstance(interaction, dict):
+                continue
+            trigger = interaction.get("trigger") or {}
+            kind = TRIGGERS.get(str(trigger.get("type") or ""))
+            actions = self._actions(interaction.get("actions") or [])
+            if not kind or not actions:
+                continue
+            reaction: dict[str, Any] = {"trigger": kind, "actions": actions}
+            delay = trigger.get("timeout") if kind == "timeout" else trigger.get("delay")
+            if isinstance(delay, (int, float)) and delay > 0:
+                reaction["delay"] = round(float(delay) * 1000)
+            if kind == "key":
+                codes = [int(code) for code in trigger.get("keyCodes") or [] if isinstance(code, (int, float))]
+                if not codes:
+                    continue
+                reaction["keys"] = codes
+            reactions.append(reaction)
+        return reactions
 
     def _navigation(self, node: dict[str, Any]) -> dict[str, Any] | None:
         for interaction in node.get("interactions") or []:
@@ -646,6 +746,9 @@ class Converter:
         change = self._change(node)
         if change:
             out["change"] = change
+        reactions = self._reactions(node)
+        if reactions:
+            out["reactions"] = reactions
         # Fixed while the screen scrolls (header, tab bar), or sticky.
         behavior = node.get("scrollBehavior") or ("FIXED" if node.get("isFixed") else None)
         if behavior == "FIXED" and parent is not None and self.root_box is not None:
