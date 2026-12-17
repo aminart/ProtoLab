@@ -215,6 +215,8 @@ Le plugin Figma **Proto Export** (dossier [`figma-plugin/`](figma-plugin/README.
 
 Sans envoi direct, le plugin télécharge un fichier JSON à importer comme un export Figma.
 
+L’onglet **Bibliothèque** du plugin envoie les composants (avec leurs variantes) et les variables d’un fichier Figma au **design system** ou à la **bibliothèque d’un projet**. Les variables sont lues directement dans Figma, sans l’offre Enterprise.
+
 ### Exporter depuis Figma (script fourni)
 
 `scripts/export_figma.py` produit un seul fichier à déposer dans ProtoLab : les écrans (avec les icônes), les images des calques et le rendu de chaque écran pour la comparaison. Il marche avec Python 3.9 ou plus, sans rien à installer, et passe par le proxy de l’entreprise.

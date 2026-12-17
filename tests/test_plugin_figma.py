@@ -116,3 +116,72 @@ def test_wrong_content_refused(client, key):
     assert _send(client, key, {"format": "protolab-figma-plugin", "nodes": {}}).status_code == 422
     response = client.post(PATH, content=b"{pas du json", headers={"origin": "null", "x-protolab-cle": key, "content-type": "application/json"})
     assert response.status_code == 422 and response.headers["access-control-allow-origin"] == "null"
+
+
+def _library(target: str = "design-system", project_id: str | None = None, variables: bool = True) -> dict[str, Any]:
+    mockup = load_fixture("figma_mockup.json")
+    payload: dict[str, Any] = {
+        "format": "protolab-figma-library",
+        "version": 1,
+        "target": target,
+        "source": {"fileName": "DS Groupe", "fileKey": "DS1"},
+        "nodes": {"0:0": {"document": mockup["document"], "components": mockup.get("components") or {}, "componentSets": mockup.get("componentSets") or {}, "styles": {}}},
+    }
+    if project_id:
+        payload["project_id"] = project_id
+    if variables:
+        payload["variables"] = {"meta": {
+            "variableCollections": {"C1": {"id": "C1", "name": "Couleurs", "modes": [{"modeId": "m1", "name": "Clair"}], "defaultModeId": "m1"}},
+            "variables": {
+                "V1": {"id": "V1", "name": "color/primary", "variableCollectionId": "C1", "resolvedType": "COLOR", "valuesByMode": {"m1": {"r": 0.2, "g": 0.3, "b": 0.9, "a": 1}}},
+                "V2": {"id": "V2", "name": "color/action", "variableCollectionId": "C1", "resolvedType": "COLOR", "valuesByMode": {"m1": {"type": "VARIABLE_ALIAS", "id": "V1"}}},
+            },
+        }}
+    return payload
+
+
+def _send_library(client, key, payload, origin="null"):
+    return client.post("/api/import/figma/library", json=payload, headers={"origin": origin, "x-protolab-cle": key})
+
+
+def test_project_list_needs_the_key(client, key):
+    client.post("/api/projects", json={"name": "Liste"})
+    assert client.get("/api/import/figma/projects", headers={"origin": "null"}).status_code == 401
+    response = client.get("/api/import/figma/projects", headers={"origin": "null", "x-protolab-cle": key})
+    assert response.status_code == 200 and response.headers["access-control-allow-origin"] == "null"
+    assert any(item["name"] == "Liste" for item in response.json()["projects"])
+    assert set(response.json()["projects"][0]) == {"id", "name"}
+
+
+def test_library_to_the_design_system(client, key):
+    response = _send_library(client, key, _library())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["tokens"] >= 2 and "design system" in body["message"]
+    files = [item["name"] for item in client.get("/api/libraries/global").json()["files"]]
+    assert "Figma › DS Groupe.json" in files and "Figma › DS Groupe (variables).json" in files
+    _send_library(client, key, _library())  # sent again: replaced, not doubled
+    files = [item["name"] for item in client.get("/api/libraries/global").json()["files"]]
+    assert files.count("Figma › DS Groupe.json") == 1
+
+
+def test_library_to_a_project(client, key):
+    pid = client.post("/api/projects", json={"name": "Avec bibliothèque"}).json()["id"]
+    response = _send_library(client, key, _library("project", pid, variables=False))
+    assert response.status_code == 200, response.text
+    assert response.json()["url"].endswith(f"/?projet={pid}")
+    assert _send_library(client, key, _library("project", "inexistant")).status_code == 404
+    assert _send_library(client, key, _library("project", "../../etc")).status_code == 404
+
+
+def test_library_refused_without_key_or_from_a_site(client, key):
+    assert _send_library(client, "mauvaise", _library()).status_code == 401
+    assert _send_library(client, key, _library(), origin="https://piege.example.com").status_code == 403
+    assert _send_library(client, key, {"format": "autre"}).status_code == 422
+
+
+def test_screens_go_to_the_chosen_project(client, key):
+    pid = client.post("/api/projects", json={"name": "Choisi"}).json()["id"]
+    payload = _payload("1:1", file_key="FK9", file_name="Encore un fichier")
+    payload["project_id"] = pid
+    assert _send(client, key, payload).json()["project_id"] == pid

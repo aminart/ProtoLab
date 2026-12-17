@@ -419,7 +419,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
         </div>
       </section>
 
-      {!isFirstSetup && <FigmaLinkSection />}
+      <FigmaLinkSection />
 
       {isFirstSetup ? (
         <button type="button" onClick={onLater} className="self-center text-sm font-medium text-accent hover:text-accent-ink">

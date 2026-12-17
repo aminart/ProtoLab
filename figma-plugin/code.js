@@ -2,7 +2,7 @@
 // Proto Export — exporte des écrans Figma (structure, auto-layout, liens de prototype,
 // variantes, variables, icônes, images) pour ProtoLab ou tout autre outil.
 
-figma.showUI(__html__, { width: 380, height: 640, themeColors: true });
+figma.showUI(__html__, { width: 380, height: 720, themeColors: true });
 
 var VECTOR_TYPES = ['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON', 'LINE'];
 var CONTAINER_TYPES = ['FRAME', 'GROUP', 'INSTANCE', 'COMPONENT'];
@@ -654,6 +654,94 @@ async function runProtoLabExport(options) {
   };
 }
 
+// ---------- bibliothèque (composants + variables) ----------
+function libraryRootsIn(pages) {
+  var roots = [];
+  function scan(container) {
+    container.children.forEach(function (c) {
+      if (c.type === 'COMPONENT' || c.type === 'COMPONENT_SET') roots.push(c);
+      else if (c.type === 'SECTION') scan(c);
+      else if ((c.type === 'FRAME' || c.type === 'GROUP') &&
+        c.findAllWithCriteria({ types: ['COMPONENT', 'COMPONENT_SET'] }).length) roots.push(c);
+    });
+  }
+  pages.forEach(scan);
+  return roots;
+}
+
+async function localVariables() {
+  var collections = await figma.variables.getLocalVariableCollectionsAsync();
+  var variables = await figma.variables.getLocalVariablesAsync();
+  if (!variables.length) return null;
+  var meta = { variableCollections: {}, variables: {} };
+  collections.forEach(function (c) {
+    meta.variableCollections[c.id] = {
+      id: c.id, name: c.name, defaultModeId: c.defaultModeId,
+      modes: c.modes.map(function (m) { return { modeId: m.modeId, name: m.name }; })
+    };
+  });
+  variables.forEach(function (v) {
+    meta.variables[v.id] = {
+      id: v.id, name: v.name, variableCollectionId: v.variableCollectionId,
+      resolvedType: v.resolvedType, valuesByMode: v.valuesByMode
+    };
+  });
+  return { meta: meta };
+}
+
+async function runLibraryExport(options) {
+  var pages;
+  if (options.libScope === 'page') {
+    pages = [figma.currentPage];
+  } else {
+    progress('Chargement de toutes les pages…');
+    await figma.loadAllPagesAsync();
+    pages = figma.root.children;
+  }
+  var roots = libraryRootsIn(pages);
+  var variables = options.libVariables ? await localVariables() : null;
+  if (!roots.length && !variables) {
+    throw new Error(options.libScope === 'page'
+      ? 'Aucun composant sur cette page.'
+      : 'Aucun composant ni variable dans ce fichier.');
+  }
+  var info = { images: new Set(), destinations: new Set(), warnings: [] };
+  var nodes = {};
+  var components = 0;
+  for (var i = 0; i < roots.length; i++) {
+    progress('Composants ' + (i + 1) + '/' + roots.length + ' : ' + roots[i].name);
+    var rest;
+    try {
+      rest = await roots[i].exportAsync({ format: 'JSON_REST_V1' });
+    } catch (e) {
+      throw new Error('Cette version de Figma ne sait pas exporter au format de l’API. Mets Figma à jour, ou utilise le script d’export.');
+    }
+    await enrichRest(rest.document, info);
+    nodes[roots[i].id] = {
+      document: rest.document,
+      components: rest.components || {},
+      componentSets: rest.componentSets || {},
+      styles: rest.styles || {}
+    };
+    components += Object.keys(rest.components || {}).filter(function (id) { return !(rest.components[id] || {}).remote; }).length;
+  }
+  var fileKey = null;
+  try { fileKey = figma.fileKey || null; } catch (e) { fileKey = null; }
+  var payload = {
+    format: 'protolab-figma-library',
+    version: 1,
+    target: options.libTarget === 'project' ? 'project' : 'design-system',
+    name: figma.root.name,
+    source: { fileName: figma.root.name, fileKey: fileKey, exportedAt: new Date().toISOString(), plugin: 'Proto Export' },
+    nodes: nodes,
+    variables: variables,
+    stats: { roots: roots.length, components: components, variables: variables ? Object.keys(variables.meta.variables).length : 0 },
+    warnings: info.warnings
+  };
+  if (payload.target === 'project') payload.project_id = options.projectId || null;
+  return { payload: payload, files: [] };
+}
+
 // ---------- messages ----------
 async function selectionInfo() {
   var roots = await collectRoots('selection');
@@ -669,7 +757,9 @@ figma.ui.onmessage = async function (msg) {
     try { await figma.clientStorage.setAsync(SETTINGS_KEY, msg.options); } catch (e) { /* ignoré */ }
     try {
       var protolab = msg.options.destination === 'protolab' || msg.options.destination === 'protolab-file';
-      var result = protolab ? await runProtoLabExport(msg.options) : await runExport(msg.options);
+      var result = msg.options.mode === 'library' ? await runLibraryExport(msg.options)
+        : protolab ? await runProtoLabExport(msg.options) : await runExport(msg.options);
+      if (msg.options.mode !== 'library' && protolab && msg.options.projectId) result.payload.project_id = msg.options.projectId;
       figma.ui.postMessage({ type: 'result', payload: result.payload, files: result.files });
     } catch (e) {
       figma.ui.postMessage({ type: 'error', message: String((e && e.message) || e) });

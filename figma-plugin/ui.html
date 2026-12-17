@@ -16,7 +16,7 @@
   fieldset { border: 1px solid var(--figma-color-border, #e5e5e5); border-radius: 8px; padding: 10px 12px; margin: 0 0 var(--gap); }
   legend { padding: 0 4px; font-weight: 600; }
   label { display: flex; align-items: center; gap: 8px; margin: 4px 0; cursor: pointer; }
-  select, input[type=text] {
+  select, input[type=text], input[type=password] {
     width: 100%; padding: 6px 8px; border-radius: 6px;
     border: 1px solid var(--figma-color-border, #ddd);
     background: var(--figma-color-bg, #fff); color: inherit; font: inherit;
@@ -33,14 +33,46 @@
   #status.error { color: var(--figma-color-text-danger, #d00); }
   #summary ul { margin: 6px 0 0; padding-left: 18px; }
   #extra { display: none; margin-top: 8px; }
+  .tabs { display: flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--figma-color-bg-secondary, #f0f0f0); margin-bottom: 12px; }
+  .tabs label { flex: 1; justify-content: center; margin: 0; padding: 6px; border-radius: 6px; font-weight: 500; }
+  .tabs input { display: none; }
+  .tabs label.on { background: var(--figma-color-bg, #fff); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .icon-btn { width: auto; padding: 6px 10px; }
 </style>
 </head>
 <body>
   <h1>Proto Export</h1>
-  <div id="sel" class="muted">Lecture de la sélection…</div>
+  <div class="tabs" role="radiogroup" aria-label="Que veux-tu exporter ?">
+    <label id="tabScreens" class="on"><input type="radio" name="mode" value="screens" checked> Écrans</label>
+    <label id="tabLibrary"><input type="radio" name="mode" value="library"> Bibliothèque</label>
+  </div>
+  <div id="sel" class="muted screens-only">Lecture de la sélection…</div>
   <div style="height:12px"></div>
 
-  <fieldset>
+  <fieldset class="library-only">
+    <legend>Bibliothèque de composants</legend>
+    <select id="libTarget" aria-label="Destination de la bibliothèque">
+      <option value="design-system">Design system (commun à tous les projets)</option>
+      <option value="project">Bibliothèque d’un projet</option>
+    </select>
+    <div style="height:6px"></div>
+    <select id="libScope" aria-label="Ce qu'il faut exporter">
+      <option value="file">Tous les composants du fichier</option>
+      <option value="page">Composants de la page courante</option>
+    </select>
+    <label><input type="checkbox" id="libVariables" checked> Variables du fichier (couleurs, tailles, textes)</label>
+    <p class="muted" style="margin:6px 0 0">Ouvre le fichier Figma de la bibliothèque (design system ou bibliothèque du projet), puis exporte.</p>
+  </fieldset>
+
+  <fieldset id="projectBox">
+    <legend>Projet ProtoLab</legend>
+    <div class="row">
+      <select id="project" aria-label="Projet ProtoLab"><option value="">Automatique (selon le fichier Figma)</option></select>
+      <button class="secondary icon-btn" id="reloadProjects" title="Recharger la liste des projets" aria-label="Recharger la liste des projets">↻</button>
+    </div>
+  </fieldset>
+
+  <fieldset class="screens-only">
     <legend>Écrans</legend>
     <select id="scope">
       <option value="selection">Écrans sélectionnés</option>
@@ -50,7 +82,7 @@
     <label><input type="checkbox" id="followLinks" checked> Ajouter les écrans reliés par les liens</label>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="screens-only">
     <legend>Contenu</legend>
     <label><input type="checkbox" id="includeVariants" checked> États des composants (variantes)</label>
     <label><input type="checkbox" id="exportIcons" checked> Icônes en SVG</label>
@@ -70,11 +102,13 @@
       <div style="height:6px"></div>
       <input type="password" id="key" placeholder="Clé de liaison (ProtoLab › Paramètres)" spellcheck="false" aria-label="Clé de liaison">
     </div>
-    <label><input type="radio" name="dest" value="protolab-file"> Fichier pour ProtoLab (.json à importer)</label>
+    <label><input type="radio" name="dest" value="protolab-file"> Fichier pour ProtoLab (à importer)</label>
+    <div class="screens-only">
     <div class="muted" style="margin:8px 0 2px">Autres outils :</div>
     <label><input type="radio" name="dest" value="zip"> Fichier ZIP (JSON + images séparées)</label>
     <label><input type="radio" name="dest" value="json"> Fichier JSON unique (images intégrées)</label>
     <label><input type="radio" name="dest" value="copy"> Copier le JSON (sans images)</label>
+    </div>
   </fieldset>
 
   <button id="go">Exporter</button>
@@ -90,13 +124,20 @@
 <script>
 var $ = function (id) { return document.getElementById(id); };
 var last = null;      // dernier export { payload, files }
+var savedProject = '';
 var openUrl = null;
 
 function post(msg) { parent.postMessage({ pluginMessage: msg }, '*'); }
 function setStatus(text, isError) { $('status').textContent = text || ''; $('status').className = isError ? 'error' : 'muted'; }
 
+function mode() { return document.querySelector('input[name=mode]:checked').value; }
 function readOptions() {
   return {
+    mode: mode(),
+    libTarget: $('libTarget').value,
+    libScope: $('libScope').value,
+    libVariables: $('libVariables').checked,
+    projectId: $('project').value,
     scope: $('scope').value,
     followLinks: $('followLinks').checked,
     includeVariants: $('includeVariants').checked,
@@ -111,8 +152,10 @@ function readOptions() {
 }
 function applyOptions(o) {
   if (!o) return;
-  ['scope', 'scale', 'url', 'key'].forEach(function (k) { if (o[k] !== undefined) $(k).value = String(o[k]); });
-  ['followLinks', 'includeVariants', 'exportIcons', 'exportImages', 'previews'].forEach(function (k) {
+  ['scope', 'scale', 'url', 'key', 'libTarget', 'libScope'].forEach(function (k) { if (o[k] !== undefined) $(k).value = String(o[k]); });
+  if (o.mode) { var m = document.querySelector('input[name=mode][value="' + o.mode + '"]'); if (m) m.checked = true; }
+  if (o.projectId) savedProject = o.projectId;
+  ['followLinks', 'includeVariants', 'exportIcons', 'exportImages', 'previews', 'libVariables'].forEach(function (k) {
     if (o[k] !== undefined) $(k).checked = !!o[k];
   });
   if (o.destination) {
@@ -193,6 +236,7 @@ function downloadZip() {
   last.files.forEach(function (f) { entries.push({ name: f.path, data: fileBytes(f) }); });
   download(baseName(last.payload) + '.zip', makeZip(entries));
 }
+function protolabUrl(base, suffix) { return base.replace(/\/+$/, '').replace(/\/(library|projects)$/, '') + suffix; }
 async function sendToProtoLab(url, key) {
   if (!key) throw new Error('Colle la clé de liaison : dans ProtoLab, Paramètres › Liaison avec Figma.');
   var res;
@@ -219,6 +263,12 @@ function copyJson() {
 }
 
 function summarize(p) {
+  if (p.format === 'protolab-figma-library') {
+    var items = [p.stats.components + ' composant(s) dans ' + p.stats.roots + ' bloc(s)', p.stats.variables + ' variable(s)'];
+    $('summary').innerHTML = '<ul>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>' +
+      (p.warnings.length ? '<p class="muted">' + p.warnings.length + ' avertissement(s).</p>' : '');
+    return;
+  }
   if (p.format === 'protolab-figma-plugin') {
     var lines = [p.screens.length + ' écran(s) : ' + p.screens.slice(0, 4).map(function (s) { return s.name; }).join(', ') + (p.screens.length > 4 ? '…' : ''),
       Object.keys(p.images).length + ' image(s)', Object.keys(p.renders).length + ' rendu(s)'];
@@ -247,8 +297,17 @@ function summarize(p) {
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+function downloadLibrary() {
+  var p = last.payload, entries = [];
+  if (Object.keys(p.nodes).length) entries.push({ name: p.name + '.json', data: enc.encode(JSON.stringify({ name: p.name, nodes: p.nodes })) });
+  if (p.variables) entries.push({ name: p.name + ' (variables).json', data: enc.encode(JSON.stringify(p.variables)) });
+  download(baseName({ source: { fileName: p.name, page: 'bibliotheque' } }) + '.zip', makeZip(entries));
+  setStatus('ZIP téléchargé : dans ProtoLab, importe-le dans Design system ou dans la bibliothèque du projet.');
+}
 async function deliver(opts) {
-  if (opts.destination === 'protolab-file') {
+  if (opts.destination === 'protolab-file' && last.payload.format === 'protolab-figma-library') {
+    downloadLibrary();
+  } else if (opts.destination === 'protolab-file') {
     download(baseName(last.payload) + '.json', new Blob([JSON.stringify(last.payload)], { type: 'application/json' }));
     setStatus('Fichier téléchargé : dans ProtoLab, importe-le comme un export Figma.');
   } else if (opts.destination === 'zip') { downloadZip(); setStatus('ZIP téléchargé.'); post({ type: 'notify', text: 'Export ZIP prêt' }); }
@@ -259,7 +318,10 @@ async function deliver(opts) {
     setStatus(copyJson() ? 'JSON copié dans le presse-papiers.' : 'Copie impossible, utilise le ZIP.', false);
   } else {
     setStatus('Envoi à ProtoLab…');
-    var data = await sendToProtoLab(opts.url, opts.key);
+    if (last.payload.format === 'protolab-figma-library' && last.payload.target === 'project' && !last.payload.project_id) {
+      throw new Error('Choisis le projet qui reçoit la bibliothèque (bouton ↻ pour charger la liste).');
+    }
+    var data = await sendToProtoLab(protolabUrl(opts.url, last.payload.format === 'protolab-figma-library' ? '/library' : ''), opts.key);
     openUrl = data && (data.url || data.project_url || data.open_url) || null;
     $('openLink').style.display = openUrl ? 'block' : 'none';
     $('extra').style.display = openUrl ? 'block' : 'none';
@@ -277,7 +339,9 @@ $('go').onclick = function () {
 };
 $('fallbackZip').onclick = function () {
   if (!last) return;
-  if (last.payload.format === 'protolab-figma-plugin') {
+  if (last.payload.format === 'protolab-figma-library') {
+    downloadLibrary();
+  } else if (last.payload.format === 'protolab-figma-plugin') {
     download(baseName(last.payload) + '.json', new Blob([JSON.stringify(last.payload)], { type: 'application/json' }));
     setStatus('Fichier téléchargé : dans ProtoLab, importe-le comme un export Figma.');
   } else { downloadZip(); setStatus('ZIP téléchargé.'); }
@@ -287,7 +351,7 @@ $('openLink').onclick = function () { if (openUrl) post({ type: 'open', url: ope
 window.onmessage = async function (ev) {
   var msg = ev.data && ev.data.pluginMessage;
   if (!msg) return;
-  if (msg.type === 'init') { applyOptions(msg.settings); showSelection(msg.selection); }
+  if (msg.type === 'init') { applyOptions(msg.settings); showSelection(msg.selection); refreshMode(); loadProjects(true); }
   else if (msg.type === 'selection') showSelection(msg.selection);
   else if (msg.type === 'progress') setStatus(msg.text);
   else if (msg.type === 'error') { $('go').disabled = false; setStatus(msg.message, true); }
@@ -299,12 +363,48 @@ window.onmessage = async function (ev) {
     catch (e) {
       setStatus(e.message, true);
       $('extra').style.display = 'block'; $('fallbackZip').style.display = 'block'; $('openLink').style.display = 'none';
-      $('fallbackZip').textContent = last.payload.format === 'protolab-figma-plugin'
+      $('fallbackZip').textContent = last.payload.format.indexOf('protolab-') === 0
         ? 'Télécharger le fichier pour ProtoLab à la place' : 'Télécharger en ZIP à la place';
     }
     $('go').disabled = false;
   }
 };
+function refreshMode() {
+  var lib = mode() === 'library';
+  $('tabScreens').className = lib ? '' : 'on';
+  $('tabLibrary').className = lib ? 'on' : '';
+  Array.prototype.forEach.call(document.querySelectorAll('.screens-only'), function (el) { el.style.display = lib ? 'none' : ''; });
+  Array.prototype.forEach.call(document.querySelectorAll('.library-only'), function (el) { el.style.display = lib ? '' : 'none'; });
+  var dest = document.querySelector('input[name=dest]:checked').value;
+  if (lib && dest !== 'protolab' && dest !== 'protolab-file') document.querySelector('input[name=dest][value=protolab]').checked = true;
+  var needsProject = !lib || $('libTarget').value === 'project';
+  $('projectBox').style.display = needsProject ? '' : 'none';
+  $('project').options[0].textContent = lib ? 'Choisir un projet…' : 'Automatique (selon le fichier Figma)';
+}
+async function loadProjects(quiet) {
+  var opts = readOptions();
+  if (!opts.key) { if (!quiet) setStatus('Colle d’abord la clé de liaison (ProtoLab › Paramètres).', true); return; }
+  try {
+    var res = await fetch(protolabUrl(opts.url, '/projects'), { headers: { 'X-ProtoLab-Cle': opts.key } });
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || ('Erreur ' + res.status));
+    var keep = $('project').value || savedProject;
+    var select = $('project');
+    while (select.options.length > 1) select.remove(1);
+    data.projects.forEach(function (pr) { var o = document.createElement('option'); o.value = pr.id; o.textContent = pr.name; select.appendChild(o); });
+    select.value = data.projects.some(function (pr) { return pr.id === keep; }) ? keep : '';
+    if (!quiet) setStatus(data.projects.length + ' projet(s) trouvé(s).');
+  } catch (e) {
+    if (!quiet) setStatus('Liste des projets indisponible : ' + (e.message || 'ProtoLab ne répond pas.'), true);
+  }
+}
+Array.prototype.forEach.call(document.querySelectorAll('input[name=mode]'), function (r) {
+  r.onchange = function () { $('summary').innerHTML = ''; $('extra').style.display = 'none'; setStatus(''); refreshMode(); };
+});
+Array.prototype.forEach.call(document.querySelectorAll('input[name=dest]'), function (r) { r.onchange = refreshMode; });
+$('libTarget').onchange = refreshMode;
+$('reloadProjects').onclick = function () { loadProjects(false); };
+refreshMode();
 post({ type: 'init' });
 </script>
 </body>

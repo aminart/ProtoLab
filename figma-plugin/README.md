@@ -13,6 +13,8 @@ Si ton organisation bloque les plugins en développement, il faut le publier en 
 
 ## Utilisation
 
+Le plugin a deux onglets : **Écrans** (ci-dessous) et **Bibliothèque** (composants et variables, voir plus bas).
+
 1. Sélectionne un ou plusieurs écrans (frames, ou une section entière).
 2. Lance **Proto Export** et choisis :
    - **Écrans** : la sélection, tous les écrans de la page, ou les flows de prototype de la page. Avec « Ajouter les écrans reliés par les liens », le plugin suit tes liens On click → Navigate to et ajoute automatiquement les écrans de destination.
@@ -35,7 +37,7 @@ Si ton organisation bloque les plugins en développement, il faut le publier en 
 
 1. Lance ProtoLab, puis ouvre **Paramètres › Liaison avec Figma**.
 2. Copie l'**adresse** (par défaut `http://127.0.0.1:8030/api/import/figma`) et la **clé de liaison**, et colle-les dans le plugin (destination « ProtoLab, envoi direct »). Le plugin s'en souvient.
-3. Exporte. Les écrans arrivent dans le projet lié à ce fichier Figma (créé au premier envoi, au nom du fichier). Chaque écran est rangé à part : renvoyer un écran remplace seulement celui-là. Le bouton « Ouvrir dans ProtoLab » affiche le projet.
+3. Exporte. Les écrans arrivent dans le projet choisi dans « Projet ProtoLab » ; en « Automatique », dans le projet lié à ce fichier Figma (créé au premier envoi, au nom du fichier). Chaque écran est rangé à part : renvoyer un écran remplace seulement celui-là. Le bouton « Ouvrir dans ProtoLab » affiche le projet.
 
 Pour ProtoLab, le plugin produit le **JSON de l'API Figma** (le même que le script `scripts/export_figma.py`), complété de la géométrie des icônes, des images et des rendus PNG des écrans (pour la comparaison de fidélité). Les options « États des composants » et « Icônes en SVG » ne servent qu'aux exports pour d'autres outils.
 
@@ -44,6 +46,19 @@ Pour ProtoLab, le plugin produit le **JSON de l'API Figma** (le même que le scr
 **La clé de liaison** empêche un site web ouvert dans le navigateur d'envoyer des écrans à ProtoLab à ta place. Si elle a circulé, crée-en une nouvelle dans ProtoLab et recolle-la dans le plugin.
 
 **Port différent** (ProtoLab lancé avec `--port`) : ajoute l'adresse dans `manifest.json`, rubrique `devAllowedDomains`, puis relance le plugin. Figma bloque toute adresse absente de cette liste.
+
+## Exporter une bibliothèque (composants et variables)
+
+Onglet **Bibliothèque** du plugin : ouvre le fichier Figma de la bibliothèque, puis exporte.
+
+- **Design system** : la bibliothèque commune à tous les projets (ProtoLab › Design system).
+- **Bibliothèque d'un projet** : choisis le projet dans la liste (bouton ↻ pour la recharger).
+- **Tous les composants du fichier** ou seulement **ceux de la page courante**.
+- **Variables du fichier** : couleurs, tailles et textes, avec leurs modes. Le plugin les lit directement dans Figma : pas besoin de l'offre Enterprise, contrairement au script.
+
+ProtoLab range les composants (avec toutes leurs variantes, pour rejouer les états) et les variables comme deux fichiers de la bibliothèque. Renvoyer le même fichier Figma remplace l'import précédent.
+
+Sans envoi direct, « Fichier pour ProtoLab » télécharge un ZIP à importer dans Design system ou dans la bibliothèque du projet.
 
 ## Autres outils : format du ZIP
 

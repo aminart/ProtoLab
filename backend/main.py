@@ -79,7 +79,7 @@ async def name_the_change(request, call_next):
 
 
 # Added last, so it runs first: a request refused here never reaches the project.
-securite.proteger(app, APP_NAME, frozenset({figma_link.IMPORT_PATH}))
+securite.proteger(app, APP_NAME, figma_link.PLUGIN_PATHS)
 
 
 # --- Helpers ---------------------------------------------------------------------------
@@ -460,13 +460,12 @@ def _plugin_answer(request: Request, content: dict[str, Any], status: int = 200)
     return JSONResponse(content, status_code=status, headers=_plugin_headers(request))
 
 
-@app.options(figma_link.IMPORT_PATH, include_in_schema=False)
 def plugin_preflight(request: Request) -> Response:
-    """Before its POST, the plugin asks whether it may send the key and JSON (CORS preflight)."""
+    """Before its request, the plugin asks whether it may send the key and JSON (CORS preflight)."""
     headers = _plugin_headers(request)
     if headers:
         headers.update({
-            "Access-Control-Allow-Methods": "POST",
+            "Access-Control-Allow-Methods": "GET, POST",
             "Access-Control-Allow-Headers": f"content-type, {figma_link.HEADER}",
             "Access-Control-Max-Age": "600",
         })
@@ -475,8 +474,50 @@ def plugin_preflight(request: Request) -> Response:
     return Response(status_code=204, headers=headers)
 
 
-def _plugin_project(source: dict[str, Any]) -> dict[str, Any]:
-    """The project fed by this Figma file before (same file key, or same file name), or a new one."""
+for _path in sorted(figma_link.PLUGIN_PATHS):
+    app.add_api_route(_path, plugin_preflight, methods=["OPTIONS"], include_in_schema=False)
+
+
+def _plugin_refusal(request: Request) -> JSONResponse | None:
+    if figma_link.key_matches(request.headers.get(figma_link.HEADER)):
+        return None
+    return _plugin_answer(request, {"detail": "Clé de liaison incorrecte : copiez-la depuis ProtoLab, Paramètres › Liaison avec Figma."}, 401)
+
+
+async def _plugin_json(request: Request) -> tuple[Any, JSONResponse | None]:
+    try:
+        return json.loads(await _read_body(request)), None
+    except HTTPException as exc:
+        return None, _plugin_answer(request, {"detail": exc.detail}, exc.status_code)
+    except ValueError:
+        return None, _plugin_answer(request, {"detail": "JSON invalide."}, 422)
+
+
+def _chosen_project(project_id: Any) -> dict[str, Any] | None:
+    if not isinstance(project_id, str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", project_id):
+        return None
+    try:
+        return store.load_project(project_id)
+    except store.NotFound:
+        return None
+
+
+@app.get(figma_link.PROJECTS_PATH)
+def plugin_projects(request: Request) -> JSONResponse:
+    """The projects the plugin can send to (names only)."""
+    refusal = _plugin_refusal(request)
+    if refusal:
+        return refusal
+    return _plugin_answer(request, {"projects": [{"id": item["id"], "name": item["name"]} for item in store.list_projects()]})
+
+
+def _plugin_project(source: dict[str, Any], project_id: Any = None) -> dict[str, Any]:
+    """The project chosen in the plugin; otherwise the one fed by this Figma file before (same file
+    key, or same file name), or a new one."""
+    chosen = _chosen_project(project_id)
+    if chosen is not None:
+        chosen.setdefault("figma_source", {"file_key": source.get("fileKey") or None, "file_name": str(source.get("fileName") or "")})
+        return chosen
     file_key = str(source.get("fileKey") or "")
     file_name = str(source.get("fileName") or "").strip()
     for item in store.list_projects():
@@ -505,20 +546,18 @@ async def _read_body(request: Request) -> bytes:
 async def import_from_plugin(request: Request) -> JSONResponse:
     """Screens sent by the Figma plugin. Each screen becomes its own export in the project, so sending a
     screen again replaces only that one."""
-    if not figma_link.key_matches(request.headers.get(figma_link.HEADER)):
-        return _plugin_answer(request, {"detail": "Clé de liaison incorrecte : copiez-la depuis ProtoLab, Paramètres › Liaison avec Figma."}, 401)
-    try:
-        payload = json.loads(await _read_body(request))
-    except HTTPException as exc:
-        return _plugin_answer(request, {"detail": exc.detail}, exc.status_code)
-    except ValueError:
-        return _plugin_answer(request, {"detail": "JSON invalide."}, 422)
+    refusal = _plugin_refusal(request)
+    if refusal:
+        return refusal
+    payload, error = await _plugin_json(request)
+    if error:
+        return error
     nodes = payload.get("nodes") if isinstance(payload, dict) else None
     if not isinstance(payload, dict) or payload.get("format") != PLUGIN_FORMAT or not isinstance(nodes, dict) or not nodes:
         return _plugin_answer(request, {"detail": "Ce n’est pas un export du plugin Proto Export (format ProtoLab)."}, 422)
 
     source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
-    project = _plugin_project(source)
+    project = _plugin_project(source, payload.get("project_id"))
     images = _embedded_images(project, {key: payload.get(key) for key in ("images", "renders")})
     errors: list[dict[str, str]] = []
     added = 0
@@ -546,6 +585,67 @@ async def import_from_plugin(request: Request) -> JSONResponse:
         "import_errors": errors,
         "url": f"http://{host}/?projet={project['id']}",
         "message": f"{added} écran{plural} importé{plural} dans « {project['name']} »" + (f", {len(errors)} refusé(s)" if errors else "") + ".",
+    })
+
+
+LIBRARY_FORMAT = "protolab-figma-library"
+
+
+@app.post(figma_link.LIBRARY_PATH)
+async def import_library_from_plugin(request: Request) -> JSONResponse:
+    """A component library (and its variables) sent by the plugin: to the design system shared by all
+    projects, or to one project. Sending the same Figma file again replaces its previous import."""
+    refusal = _plugin_refusal(request)
+    if refusal:
+        return refusal
+    payload, error = await _plugin_json(request)
+    if error:
+        return error
+    if not isinstance(payload, dict) or payload.get("format") != LIBRARY_FORMAT:
+        return _plugin_answer(request, {"detail": "Ce n’est pas une bibliothèque du plugin Proto Export."}, 422)
+    target = payload.get("target")
+    project = None
+    if target == "project":
+        project = _chosen_project(payload.get("project_id"))
+        if project is None:
+            return _plugin_answer(request, {"detail": "Projet introuvable : choisissez un projet dans le plugin (bouton ↻ pour recharger la liste)."}, 404)
+    elif target != "design-system":
+        return _plugin_answer(request, {"detail": "Destination inconnue : « design-system » ou « project »."}, 422)
+
+    source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
+    file_name = re.sub(r"[\\/]+", "-", str(source.get("fileName") or payload.get("name") or "Bibliothèque")).strip()[:80] or "Bibliothèque"
+    imported: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    parts = []
+    if isinstance(payload.get("nodes"), dict) and payload["nodes"]:
+        parts.append((f"Figma › {file_name}.json", {"name": file_name, "nodes": payload["nodes"]}))
+    if isinstance(payload.get("variables"), dict):
+        parts.append((f"Figma › {file_name} (variables).json", payload["variables"]))
+    for name, part in parts:
+        try:
+            imported.append(read_library(part, name))
+        except LibraryError as exc:
+            errors.append({"file": name, "message": str(exc)})
+    if not imported:
+        detail = "; ".join(f"{item['file']} : {item['message']}" for item in errors) or "Rien à importer : ni composant ni variable."
+        return _plugin_answer(request, {"detail": detail}, 422)
+
+    components = sum(len(item["components"]) for item in imported)
+    tokens = sum(len(item["tokens"]) for item in imported)
+    host = request.headers.get("host", "127.0.0.1")
+    if project is None:
+        store.save_global_library(add_files(store.load_global_library(), imported, store.now()))
+        where, url = "le design system", f"http://{host}/?page=libraries"
+    else:
+        project["library"] = add_files(project.get("library"), imported, store.now())
+        store.save_project(project)
+        where, url = f"la bibliothèque de « {project['name']} »", f"http://{host}/?projet={project['id']}"
+    return _plugin_answer(request, {
+        "components": components,
+        "tokens": tokens,
+        "import_errors": errors,
+        "url": url,
+        "message": f"{components} composant(s) et {tokens} variable(s) ou style(s) importés dans {where}.",
     })
 
 

@@ -1,7 +1,7 @@
 """Liaison avec le plugin Figma « Proto Export ».
 
-Le plugin tourne dans Figma : son interface est une page sans origine (en-tête `Origin: null`). Une seule
-route l'accepte, `/api/import/figma`, et seulement avec la clé de liaison affichée dans Paramètres :
+Le plugin tourne dans Figma : son interface est une page sans origine (en-tête `Origin: null`). Seules les
+routes `/api/import/figma…` l'acceptent, et seulement avec la clé de liaison affichée dans Paramètres :
 une page web piégée peut aussi envoyer `Origin: null` (iframe « sandbox »), mais elle ne connaît pas la clé.
 """
 from __future__ import annotations
@@ -12,6 +12,9 @@ import secrets
 from app_paths import config_dir
 
 IMPORT_PATH = "/api/import/figma"
+LIBRARY_PATH = "/api/import/figma/library"
+PROJECTS_PATH = "/api/import/figma/projects"
+PLUGIN_PATHS = frozenset({IMPORT_PATH, LIBRARY_PATH, PROJECTS_PATH})
 HEADER = "x-protolab-cle"
 
 
