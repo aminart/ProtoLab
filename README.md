@@ -209,6 +209,8 @@ Les zones sans auto-layout sont affichées à taille fixe et signalées à l’i
 
 Un projet alimenté par le plugin Figma est en **mode direct** : l’import est un prototype prêt à tester, haute fidélité, sans passer par l’arbre ni les composants.
 
+**Rien à préparer dans Figma** : ProtoLab repère seul les champs (par leur libellé), les boutons qui valident et les listes (des éléments identiques qui ne diffèrent que par leurs textes). Le reste se règle dans ProtoLab : renommer les données et leurs colonnes dans « Données et saisie », réafficher une saisie (« Bonjour Marie ») en cliquant sur le texte, Propriétés › Affiche › Ce qui a été saisi. Les noms de calques `{{…}}` ci-dessous restent possibles, pour qui préfère, mais ne sont jamais nécessaires.
+
 - **Toutes les interactions du prototype Figma** : clic, survol et appui (« tant que »), pointeur qui entre ou sort, après un délai, touche du clavier ; plusieurs actions par interaction, dans l’ordre. Aller à un écran, ouvrir, échanger ou fermer un overlay, revenir, défiler jusqu’à un calque, changer de variante, ouvrir un lien web. Les transitions gardent leur durée et leur courbe (ease-out, ressorts…) ; l’**animation intelligente** joue aussi quand un composant change de variante.
 - **Saisie réelle** : chaque champ prend le nom et la règle de son libellé (« E-mail * » : e-mail obligatoire ; « Montant » : nombre ; « Date de naissance » : date). Ce qui est saisi est retenu pour la suite du parcours : un texte `{{nom}}` l’affiche, un champ du même nom sur un autre écran est prérempli.
 - **Validation** : un bouton « Valider », « Envoyer », « Se connecter »… vérifie les champs avant de suivre son lien Figma, et affiche l’état « erreur » du composant (ou un message).

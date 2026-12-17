@@ -20,7 +20,8 @@ from typing import Any, Iterator
 
 from ai_enrichment import slug
 from context_reader import normalize
-from data_import import DataError, build_entity
+from data_import import DATE, EMAIL, DataError, _number, build_entity
+from figma_reader import repeat_groups
 
 BINDING = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 LIST_SUFFIX = re.compile(r"\[\s*\]$")
@@ -157,13 +158,81 @@ class Harvest:
             elif single:
                 rows = [dict(single)]
             try:
-                result.append(build_entity(name, rows))
+                built = build_entity(name, rows)
             except DataError:
                 continue
+            for field in built["entity"]["fields"]:
+                field["label"] = field["name"].replace("_", " ").capitalize()
+            result.append(built)
         return result
 
 
-def derive_screen(root: dict[str, Any], harvest: Harvest, direct: bool = True) -> dict[str, Any]:
+GENERIC_CONTAINER = re.compile(r"^(frame|group|groupe|container|conteneur|liste|list|items?|content|contenu|auto layout|stack|wrapper|section|body|rows?)\s*\d*$")
+
+
+def _shape(node: dict[str, Any]) -> tuple[Any, ...]:
+    """What an element looks like, its texts aside: two items of a list must differ by their texts only
+    (else the list keeps its own items: icons of a menu, photos of products)."""
+    image = node.get("image")
+    picture = image.get("ref") if isinstance(image, dict) else bool(image)
+    paths = tuple(path.get("d", "") for path in node.get("paths") or [])
+    props = tuple(sorted(((node.get("component") or {}).get("props") or {}).items()))
+    return (node.get("type"), picture, paths, props, tuple(_shape(child) for child in node.get("children") or [] if child.get("type") != "text"),
+            sum(1 for child in node.get("children") or [] if child.get("type") == "text"))
+
+
+def _guess_field(values: list[str], index: int) -> str:
+    """A name for a column of a list whose layers are named « Text »: from what it holds."""
+    texts = [value for value in values if value]
+    if texts and all(EMAIL.match(value) for value in texts):
+        return "email"
+    if texts and all(DATE.match(value) or re.match(r"^\d{1,2} \w+\.? \d{4}$", value) for value in texts):
+        return "date"
+    if texts and all(_number(value) is not None for value in texts):
+        return "montant" if any("€" in value or "$" in value for value in texts) else "nombre"
+    return f"texte_{index + 1}"
+
+
+def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest", behaviors: dict[str, dict[str, Any]], taken: set[int]) -> None:
+    """Lists found without any naming in Figma: elements repeated in a container, that differ by their
+    texts only. Their texts become the fields of an object named after the container (or the screen)."""
+    nodes = {node["id"]: node for node in _walk(root)}
+    allowed = {group["container"] for group in screen.get("groups") or []}
+    for group in repeat_groups(root):
+        container = nodes.get(group["container"])
+        if group["container"] not in allowed or not container or id(container) in taken or group["container"] in behaviors["lists"]:
+            continue
+        items = [nodes[item] for item in group["items"] if item in nodes]
+        template = items[0] if items else None
+        template_texts = _texts(template) if template else []
+        if len(items) < 2 or not template_texts or len({_shape(item) for item in items}) > 1:
+            continue
+        if len({_navigation_target(item) for item in items}) > 1:
+            continue  # a menu: each item leads somewhere else
+        columns = [[str(text.get("text") or "").strip() for text in _texts(item)] for item in items]
+        if all(len(set(column)) <= 1 for column in zip(*columns)):
+            continue  # the same texts everywhere: decoration, not data
+        fields: dict[str, str] = {}
+        names: list[str] = []
+        for index, text in enumerate(template_texts):
+            name = slug(text.get("name", ""))
+            if not name or GENERIC_LAYER.match(name.replace("_", " ")) or len(name) > 30:
+                name = _guess_field([row[index] for row in columns if index < len(row)], index)
+            base, counter = name, 2
+            while name in fields.values():
+                name, counter = f"{base}_{counter}", counter + 1
+            fields[text["id"]] = name
+            names.append(name)
+        own = slug(container.get("name", ""))
+        entity = own if own and not GENERIC_CONTAINER.match(own.replace("_", " ")) else slug(screen.get("name", "")) or "elements"
+        harvest.add_rows(entity, [dict(zip(names, row)) for row in columns if len(row) == len(names)])
+        behaviors["lists"][container["id"]] = {"entity": entity, "template": template["id"], "items": [item["id"] for item in items],
+                                               "fields": fields, "target": _navigation_target(template), "auto": True}
+        for item in _walk(container):
+            taken.add(id(item))
+
+
+def derive_screen(root: dict[str, Any], harvest: Harvest, direct: bool = True, screen: dict[str, Any] | None = None) -> dict[str, Any]:
     """The behaviours a screen gets from its Figma layers: data shown, lists, fields and their rules,
     buttons that check the fields before going on. Outside the direct mode, only the layers named
     with {{…}} count: the fields and buttons are left to the chat and Properties."""
@@ -205,6 +274,8 @@ def derive_screen(root: dict[str, Any], harvest: Harvest, direct: bool = True) -
                                               "fields": fields, "target": _navigation_target(template)}
         for item in _walk(node):
             in_list.add(id(item))
+    if direct and screen is not None:
+        _auto_lists(root, screen, harvest, behaviors, in_list)
 
     for node in _walk(root):
         if id(node) in in_list:
@@ -281,7 +352,7 @@ def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool 
     """Adds the Figma behaviours to the screens of the model. Returns the objects found in the mockups
     (those not already defined by an analysis or an import) and their starting records."""
     harvest = Harvest()
-    derived = {screen["id"]: derive_screen(screen["root"], harvest, direct) for screen in screens if screen.get("root")}
+    derived = {screen["id"]: derive_screen(screen["root"], harvest, direct, screen) for screen in screens if screen.get("root")}
     _link_forms_to_lists(screens, derived)
     for screen in screens:
         if screen["id"] in derived:
@@ -335,3 +406,30 @@ def clean_generated(entities: list[dict[str, Any]], raw: dict[str, Any]) -> tupl
     cleaned, warnings = clean_analysis({"entities": entities, "seed": raw.get("seed") if isinstance(raw, dict) else {}})
     filled = [entity for entity in cleaned["entities"] if cleaned["seed"].get(entity["name"])]
     return filled, {entity["name"]: cleaned["seed"][entity["name"]] for entity in filled}, warnings
+
+
+def typed_fields(screens: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The names under which the fields of the prototype keep what is typed (for « shows what was typed »)."""
+    seen: dict[str, dict[str, str]] = {}
+    for screen in screens:
+        nodes = {node["id"]: node for node in _walk(screen.get("root"))}
+        for node_id, rule in ((screen.get("behaviors") or {}).get("fields") or {}).items():
+            name = rule.get("field") if isinstance(rule, dict) else None
+            if name and name not in seen:
+                label = str(((nodes.get(node_id) or {}).get("input") or {}).get("label") or "").replace("*", "").strip()
+                seen[name] = {"name": name, "label": label or name.replace("_", " ").capitalize(), "type": "text", "screen": screen.get("name", "")}
+    return list(seen.values())
+
+
+def apply_labels(entities: list[dict[str, Any]], labels: dict[str, Any]) -> list[dict[str, Any]]:
+    """The names given in ProtoLab to the objects and their fields (the internal names do not change)."""
+    renamed = []
+    for entity in entities:
+        own = labels.get(entity["name"]) if isinstance(labels, dict) else None
+        if not isinstance(own, dict):
+            renamed.append(entity)
+            continue
+        fields = own.get("fields") if isinstance(own.get("fields"), dict) else {}
+        renamed.append({**entity, "label": own.get("label") or entity["label"],
+                        "fields": [{**field, "label": fields.get(field["name"]) or field["label"]} for field in entity["fields"]]})
+    return renamed

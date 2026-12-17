@@ -195,3 +195,69 @@ def test_model_writes_data_for_the_mockup_objects(client, fake_llm):
 def test_generating_data_needs_objects(client, fake_llm):
     pid = client.post("/api/projects", json={"name": "Vide"}).json()["id"]
     assert client.post(f"/api/projects/{pid}/data/generate", json={}).status_code == 400
+
+
+# --- Nothing to name in Figma: lists found by themselves, the rest set in ProtoLab ---------------
+
+def _plain_row(node_id: str, objet: str, montant: str) -> dict[str, Any]:
+    return {"id": node_id, "name": "Ligne", "type": "FRAME", "layoutMode": "HORIZONTAL",
+            "children": [_text(f"{node_id}a", "Text", objet), _text(f"{node_id}b", "Text", montant)]}
+
+
+PLAIN_FORM = _frame("40:1", "Inscription", [
+    _field("40:2", "Prénom *", "Ex. : Marie"),
+    {"id": "40:8", "name": "Bouton", "type": "FRAME", "children": [_text("40:9", "Label", "Continuer")],
+     "interactions": [{"trigger": {"type": "ON_CLICK"}, "actions": [{"type": "NODE", "destinationId": "50:1", "navigation": "NAVIGATE"}]}]},
+])
+PLAIN_LIST = _frame("50:1", "Mes commandes", [
+    _text("50:9", "Titre", "Bonjour Marie"),
+    {"id": "50:2", "name": "Frame 12", "type": "FRAME", "layoutMode": "VERTICAL",
+     "children": [_plain_row("50:3", "Chaise", "45 €"), _plain_row("50:6", "Table", "120 €"), _plain_row("50:7", "Lampe", "30 €")]},
+    {"id": "50:20", "name": "Menu", "type": "FRAME", "layoutMode": "HORIZONTAL", "children": [
+        {"id": "50:21", "name": "Onglet", "type": "FRAME", "children": [_text("50:22", "Text", "Accueil")],
+         "interactions": [{"trigger": {"type": "ON_CLICK"}, "actions": [{"type": "NODE", "destinationId": "40:1", "navigation": "NAVIGATE"}]}]},
+        {"id": "50:23", "name": "Onglet", "type": "FRAME", "children": [_text("50:24", "Text", "Commandes")],
+         "interactions": [{"trigger": {"type": "ON_CLICK"}, "actions": [{"type": "NODE", "destinationId": "50:1", "navigation": "NAVIGATE"}]}]},
+    ]},
+])
+
+
+@pytest.fixture
+def plain(client) -> tuple[str, dict[str, Any]]:
+    key = client.get("/api/settings/figma-link").json()["key"]
+    def entry(frame: dict[str, Any]) -> dict[str, Any]:
+        return {"document": frame, "components": {}, "componentSets": {}, "styles": {}}
+    payload = {"format": "protolab-figma-plugin", "version": 1, "name": "Sans nommage", "source": {"fileKey": "PLAIN", "fileName": "Sans nommage"},
+               "nodes": {"40:1": entry(PLAIN_FORM), "50:1": entry(PLAIN_LIST)}}
+    pid = _send(client, key, payload).json()["project_id"]
+    return pid, client.get(f"/api/projects/{pid}/prototype").json()
+
+
+def test_lists_are_found_without_naming(plain):
+    _, model = plain
+    lists = _screen(model, "Mes commandes")["behaviors"]["lists"]
+    assert set(lists) == {"50:2"}  # the menu (each tab leads elsewhere) stays as drawn
+    listing = lists["50:2"]
+    assert listing["entity"] == "mes_commandes" and sorted(listing["fields"].values()) == ["montant", "texte_1"]
+    assert [(r["texte_1"], r["montant"]) for r in model["seed"]["mes_commandes"]] == [("Chaise", 45), ("Table", 120), ("Lampe", 30)]
+    assert _screen(model, "Inscription")["behaviors"]["fields"]["40:2"]["required"] is True
+    assert model["typed_fields"][0]["name"] == "prenom"
+
+
+def test_a_text_shows_what_was_typed_set_in_protolab(client, plain):
+    pid, model = plain
+    screen = _screen(model, "Mes commandes")
+    response = client.post(f"/api/projects/{pid}/screens/{screen['id']}/behaviors",
+                           json={"kind": "bindings", "key": "50:9", "value": {"entity": "saisie", "field": "prenom", "part": "Marie"}})
+    assert response.status_code == 200, response.text
+    model = client.get(f"/api/projects/{pid}/prototype").json()
+    assert _screen(model, "Mes commandes")["behaviors"]["bindings"]["50:9"] == {"entity": "saisie", "field": "prenom", "part": "Marie"}
+
+
+def test_data_names_are_set_in_protolab(client, plain):
+    pid, _ = plain
+    response = client.put(f"/api/projects/{pid}/data/mes_commandes/labels", json={"label": "Commandes", "fields": {"texte_1": "Article"}})
+    assert response.status_code == 200
+    entity = next(e for e in client.get(f"/api/projects/{pid}/prototype").json()["entities"] if e["name"] == "mes_commandes")
+    assert entity["label"] == "Commandes" and {f["name"]: f["label"] for f in entity["fields"]} == {"texte_1": "Article", "montant": "Montant"}
+    assert client.put(f"/api/projects/{pid}/data/../labels", json={}).status_code in (404, 405)

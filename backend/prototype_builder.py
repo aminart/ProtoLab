@@ -505,7 +505,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "start": result.start,
         "modules": [module for module in modules if module["screens"]],
         "screens": screens,
-        "entities": (analysis.get("entities") or []) + figma_entities,
+        "entities": figma_data.apply_labels((analysis.get("entities") or []) + figma_entities, project.get("data_labels") or {}),
         "seed": {**figma_seed, **(analysis.get("seed") or {})},
         "theme": theme_from([project.get("library"), global_library]),
     }
@@ -513,6 +513,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     model["components"] = model_components(component_catalog(model, project.get("components")))
     model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}
     model["variables"] = project.get("variables") or []
+    # Fields whose typed value a text can show (« shows what was typed in … »).
+    model["typed_fields"] = figma_data.typed_fields(model["screens"])
     # The other format of a screen (desktop beside mobile): same links and behaviours, by layer names.
     by_id = {screen["id"]: screen for screen in model["screens"]}
     for source in result.screens:

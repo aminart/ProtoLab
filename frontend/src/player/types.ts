@@ -147,6 +147,8 @@ export interface Condition {
 export interface TextBinding {
   entity: string;
   field: string;
+  /** What was typed replaces only this part of the text (« Marie » in « Bonjour Marie »). */
+  part?: string;
   /** Number of items, or total of a numeric field. */
   aggregate?: "count" | "sum";
   where?: { field: string; op: Branch["op"]; value: unknown };
@@ -252,6 +254,8 @@ export interface Model {
   variants?: Record<string, Variant[]>;
   settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
   variables?: Variable[];
+  /** Fields whose typed value a text can show (« ce qui a été saisi dans… »). */
+  typed_fields?: { name: string; label: string; screen: string }[];
   /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
   components?: Record<string, import("./components").ComponentSetting>;
   version?: { id: string; label: string; created_at: string; screens: number };

@@ -379,6 +379,9 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
         aggregate = item.get("aggregate") if item.get("aggregate") in ("count", "sum") else None
         if entity and (field or aggregate == "count"):
             binding: dict[str, Any] = {"entity": entity, "field": field or ""}
+            if entity == "saisie" and isinstance(item.get("part"), str) and item["part"].strip():
+                # Only this part of the text is replaced by what was typed (« Bonjour Marie » → « Marie »).
+                binding["part"] = item["part"][:200]
             if aggregate:
                 binding["aggregate"] = aggregate
                 where = item.get("where") if isinstance(item.get("where"), dict) else {}

@@ -34,6 +34,24 @@ function textOf(root: PNode | null | undefined, id: string): string {
   return id;
 }
 
+/** A name you can change in place: saved when you leave the field. */
+function Rename({ value, label, onCommit, className = "" }: { value: string; label: string; onCommit: (value: string) => void; className?: string }) {
+  return (
+    <input
+      key={value}
+      defaultValue={value}
+      aria-label={label}
+      title="Cliquez pour renommer"
+      className={`min-w-0 rounded border border-transparent bg-transparent px-1 hover:border-line-strong focus:border-accent focus:bg-surface focus:outline-none ${className}`}
+      onBlur={(event) => {
+        const next = event.target.value.trim();
+        if (next && next !== value) onCommit(next);
+      }}
+      onKeyDown={(event) => event.key === "Enter" && (event.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
 function show(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "oui" : "non";
@@ -83,8 +101,8 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
         <div>
           <h1 className="text-[26px] font-bold text-ink">Données et saisie</h1>
           <p className="mt-1 max-w-[640px] text-sm leading-normal text-ink-muted">
-            Ce que ProtoLab a lu dans vos calques Figma, et les données que montre le prototype. Tout se règle depuis Figma : renommez un calque et
-            renvoyez l’écran avec le plugin.
+            Rien à préparer dans Figma : ProtoLab repère seul les champs, les boutons qui valident et les listes. Renommez ici les données,
+            et réglez le reste en cliquant sur un élément (étape Ajuster › Propriétés).
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-ink-body">
@@ -122,8 +140,8 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
         </div>
         {!entities.length ? (
           <p className="text-sm leading-normal text-ink-muted">
-            Aucun objet de données pour l’instant. Dans Figma, nommez un conteneur <code>{"{{commandes[]}}"}</code> : ses enfants deviennent une liste, et
-            leurs textes <code>{"{{montant}}"}</code> ses champs. Un texte <code>{"{{client.nom}}"}</code> affiche une donnée.
+            Aucune liste repérée pour l’instant. ProtoLab reconnaît une liste quand des éléments identiques se répètent et ne diffèrent que par
+            leurs textes. Vous pouvez aussi importer un tableau ci-dessous.
           </p>
         ) : (
           entities.map((entity) => {
@@ -132,7 +150,12 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
             return (
               <div key={entity.name} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-[15px] font-bold text-ink">{entity.label}</h3>
+                  <Rename
+                    value={entity.label}
+                    label={`Nom de l’objet ${entity.label}`}
+                    className="text-[15px] font-bold text-ink"
+                    onCommit={(label) => void run(`label:${entity.name}`, () => api.renameData(project.id, entity.name, { label }))}
+                  />
                   <span className="rounded-full bg-surface-3 px-2 py-0.5 text-xs text-ink-muted">{records.length} élément{records.length > 1 ? "s" : ""} · {origin}</span>
                   {fromImport.has(entity.name) && (
                     <button
@@ -150,7 +173,15 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                     <thead className="bg-surface-2 text-xs text-ink-muted">
                       <tr>
                         {entity.fields.map((field) => (
-                          <th key={field.name} className="px-3 py-2 font-medium">{field.label} <span className="font-normal text-ink-subtle">({field.type})</span></th>
+                          <th key={field.name} className="px-2 py-1.5 font-medium">
+                            <Rename
+                              value={field.label}
+                              label={`Nom de la colonne ${field.label}`}
+                              className="w-full max-w-[160px] font-medium text-ink-body"
+                              onCommit={(label) => void run(`label:${entity.name}`, () => api.renameData(project.id, entity.name, { fields: { [field.name]: label } }))}
+                            />
+                            <span className="px-1 font-normal text-ink-subtle">{field.type}</span>
+                          </th>
                         ))}
                       </tr>
                     </thead>
@@ -217,12 +248,11 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
       <section className="flex gap-3 rounded-[10px] border border-line bg-surface px-5 py-4 text-[13px] leading-relaxed text-ink-muted">
         <Info className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
         <div className="flex flex-col gap-1">
-          <p><b className="font-medium text-ink-body">Conventions de nommage des calques dans Figma</b></p>
-          <p><code>{"{{commandes[]}}"}</code> sur un conteneur : liste répétée pour chaque élément ; le premier enfant est le modèle.</p>
-          <p><code>{"{{montant}}"}</code> sur un texte d’un élément de liste : un champ de l’élément.</p>
-          <p><code>{"{{client.nom}}"}</code> sur un texte : affiche la donnée. <code>{"{{nom}}"}</code> : reprend ce qui a été saisi dans le champ « nom ».</p>
-          <p>Champs : le libellé donne le nom et la règle. « E-mail * » est un e-mail obligatoire ; « Montant », un nombre ; « Date de naissance », une date.</p>
-          <p>Un bouton « Valider », « Envoyer », « Se connecter »… vérifie les champs avant de suivre son lien Figma.</p>
+          <p><b className="font-medium text-ink-body">Régler dans ProtoLab, sans toucher à Figma</b></p>
+          <p>Réafficher une saisie (« Bonjour Marie ») : étape Ajuster, cliquez sur le texte, Propriétés › Affiche › Ce qui a été saisi dans le champ…</p>
+          <p>Un champ : cliquez dessus pour le rendre obligatoire, changer son format ou son message d’erreur.</p>
+          <p>Une liste : cliquez dessus pour choisir l’élément qui s’ouvre au clic, le tri ou un champ de recherche.</p>
+          <p>Renommez ci-dessus un objet ou une colonne (« Texte 1 » → « Article ») : cliquez sur son nom.</p>
         </div>
       </section>
     </div>

@@ -49,7 +49,7 @@ UNDOABLE = [
     ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
-    ("POST", r"/data$", "Données importées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
+    ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
 ]
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
@@ -1560,8 +1560,12 @@ def set_behavior(project_id: str, screen_id: str, payload: BehaviorPayload) -> d
     """The properties panel: one behaviour set without the model, undoable."""
     project = _project(project_id)
     screen, root, screens, _ = _screen_context(project, screen_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    extra = [entity for entity in model["entities"] if entity.get("from_figma")]
+    if model.get("typed_fields"):
+        extra.append({"name": "saisie", "label": "Saisie", "fields": [{"name": item["name"], "label": item["label"], "type": "text"} for item in model["typed_fields"]]})
     try:
-        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens)
+        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens, extra)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     store.save_project(project)
@@ -1703,6 +1707,28 @@ def upload_data(project_id: str, files: list[UploadFile] = File(...)) -> dict[st
     project["analysis"] = analysis
     store.save_project(project)
     return {"analysis": _analysis_summary(project), "import_errors": errors}
+
+
+class LabelsPayload(BaseModel):
+    label: str | None = None
+    fields: dict[str, str] = {}
+
+
+@app.put("/api/projects/{project_id}/data/{entity}/labels")
+def rename_data(project_id: str, entity: str, payload: LabelsPayload) -> dict[str, Any]:
+    """Names shown for an object and its fields (« Texte 1 » → « Objet »). The data keeps its internal names."""
+    if not re.fullmatch(r"[a-z0-9_]{1,40}", entity):
+        raise HTTPException(status_code=404, detail="Objet introuvable.")
+    project = _project(project_id)
+    labels = project.setdefault("data_labels", {})
+    own = labels.setdefault(entity, {"label": None, "fields": {}})
+    if payload.label is not None:
+        own["label"] = payload.label.strip()[:60] or None
+    for name, label in payload.fields.items():
+        if re.fullmatch(r"[a-z0-9_]{1,40}", name):
+            own["fields"][name] = label.strip()[:60] or None
+    store.save_project(project)
+    return {"ok": True}
 
 
 class GeneratePayload(BaseModel):

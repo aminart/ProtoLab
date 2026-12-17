@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Rien à préparer dans Figma** : en mode direct, les listes sont repérées seules (éléments identiques qui ne diffèrent que par leurs textes ; un menu dont chaque élément mène ailleurs reste tel quel), leurs colonnes nommées d’après leur contenu (montant, date, e-mail…) et renommables dans « Données et saisie ». Un texte peut reprendre une saisie depuis Propriétés › Affiche › Ce qui a été saisi, en remplaçant seulement une partie (« Marie » dans « Bonjour Marie »).
 - **Mode direct** (projets alimentés par le plugin Figma) : l’import est un prototype prêt à tester. Le parcours devient Importer → Données → Ajuster → Tester, et le projet s’ouvre directement en test.
 - **Toutes les interactions du prototype Figma** jouent dans ProtoLab : survol et appui (« tant que »), pointeur qui entre ou sort, après un délai, touche du clavier, plusieurs actions par interaction ; ouvrir, échanger ou fermer un overlay, défiler jusqu’à un calque, changer de variante. Les transitions gardent leur durée et leur courbe (ease-out, ressorts…), et l’animation intelligente joue aussi quand un composant change de variante.
 - **Saisie réutilisée** : ce qui est tapé dans un champ est retenu sous son nom ; un texte `{{nom}}` l’affiche, un champ du même nom sur un autre écran est prérempli.

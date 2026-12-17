@@ -816,7 +816,8 @@ export const Player = forwardRef<PlayerHandle, {
       text = formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
     } else if (binding?.entity === "saisie") {
       // {{nom}}: what was typed in the field « nom », else the text of the mockup.
-      text = state.typed[binding.field]?.trim() ? state.typed[binding.field] : text;
+      const typed = state.typed[binding.field]?.trim() ? state.typed[binding.field] : null;
+      if (typed !== null) text = binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
     } else if (binding?.aggregate) {
       text = aggregate(binding);
     } else if (binding) {
