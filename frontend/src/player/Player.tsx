@@ -315,6 +315,12 @@ export const Player = forwardRef<PlayerHandle, {
   // Drag and drop of a list item: what is dragged, and where it would land.
   const dragged = useRef<{ entity: string; id: string; list: string } | null>(null);
   const [dropAt, setDropAt] = useState<{ list: string; index: number } | null>(null);
+  // The latest drop place, read when the finger lifts (the state of the render may be older).
+  const dropRef = useRef<{ list: string; index: number } | null>(null);
+  // How to move a record into each list shown (screen and overlay each have their own).
+  const movers = useRef(new Map<string, (list: string, index: number) => void>());
+  // A drag with the finger just ended: the tap that follows is not a click.
+  const touchDragged = useRef(false);
   const panning = useRef<{ el: HTMLElement; x: number; left: number; moved: boolean; snap: string; behavior: string } | null>(null);
   const editing = mode === "edit";
   const stateRef = useRef(state);
@@ -686,7 +692,7 @@ export const Player = forwardRef<PlayerHandle, {
 
   /** Moves a record to a place in a list of the screen: the same list (new order) or another one,
    * of the same object or not (a card moved from « À faire » to « En cours »). */
-  const moveRecord = (toList: string, index: number) => {
+  function moveRecord(toList: string, index: number) {
     const from = dragged.current;
     dragged.current = null;
     setDropAt(null);
@@ -705,7 +711,7 @@ export const Player = forwardRef<PlayerHandle, {
       destination.splice(at >= 0 ? at : destination.length, 0, record);
       return { ...current, data: { ...data, [target.entity]: destination } };
     });
-  };
+  }
 
   const dropIndex = (event: React.DragEvent<HTMLElement>, index: number, vertical: boolean) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -714,11 +720,97 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   /** A list item that can be dragged, and a place where another one can be dropped. */
+  /** Where a finger is: the item it is over (before or after it), or the list under it. */
+  const dropUnder = (x: number, y: number): { list: string; index: number } | null => {
+    const element = document.elementFromPoint(x, y) as HTMLElement | null;
+    const item = element?.closest<HTMLElement>("[data-pl-drag-list]");
+    if (item) {
+      const box = item.getBoundingClientRect();
+      const vertical = item.dataset.plDragVertical === "1";
+      const after = vertical ? y > box.top + box.height / 2 : x > box.left + box.width / 2;
+      return { list: item.dataset.plDragList ?? "", index: Number(item.dataset.plDragIndex ?? 0) + (after ? 1 : 0) };
+    }
+    const list = element?.closest<HTMLElement>("[data-pl-drop-list]");
+    return list ? { list: list.dataset.plDropList ?? "", index: Number(list.dataset.plDropCount ?? 0) } : null;
+  };
+
+  /** Drag with the finger (phones, tablets): press and hold, then move. A quick swipe still scrolls. */
+  const touchDrag = (event: React.PointerEvent<HTMLElement>, entity: string, id: string, list: string) => {
+    if (event.pointerType === "mouse") return;
+    const element = event.currentTarget;
+    const start = { x: event.clientX, y: event.clientY };
+    let active = false;
+    const blockScroll = (touch: TouchEvent) => { if (active) touch.preventDefault(); };
+    const finish = (drop: boolean) => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("touchmove", blockScroll);
+      if (!active) return;
+      element.style.transform = "";
+      element.style.transition = "";
+      element.style.boxShadow = "";
+      element.style.pointerEvents = "";
+      element.style.zIndex = "";
+      touchDragged.current = true;
+      window.setTimeout(() => { touchDragged.current = false; }, 400);
+      const target = dropRef.current;
+      dropRef.current = null;
+      if (drop && target) {
+        const listId = target.list;
+        // The same move as with the mouse.
+        movers.current.get(listId)?.(listId, target.index);
+      } else {
+        dragged.current = null;
+        setDropAt(null);
+      }
+    };
+    const move = (moving: PointerEvent) => {
+      if (moving.pointerId !== event.pointerId) return;
+      const dx = moving.clientX - start.x;
+      const dy = moving.clientY - start.y;
+      if (!active) {
+        if (Math.hypot(dx, dy) > 8) finish(false);  // a swipe: the page scrolls
+        return;
+      }
+      element.style.transform = `translate(${dx}px, ${dy}px) scale(1.03)`;
+      const target = dropUnder(moving.clientX, moving.clientY);
+      dropRef.current = target;
+      setDropAt((current) => (current?.list === target?.list && current?.index === target?.index ? current : target));
+    };
+    const up = (lifted: PointerEvent) => { if (lifted.pointerId === event.pointerId) finish(true); };
+    const cancel = () => finish(false);
+    const timer = window.setTimeout(() => {
+      active = true;
+      dragged.current = { entity, id, list };
+      element.style.transition = "none";
+      element.style.boxShadow = "0 12px 28px rgba(16, 24, 40, 0.25)";
+      element.style.pointerEvents = "none";
+      element.style.zIndex = "50";
+      element.style.transform = "scale(1.03)";
+      navigator.vibrate?.(15);
+    }, 250);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("touchmove", blockScroll, { passive: false });
+  };
+
   const itemDragHandlers = (ctx: RenderContext): Handlers => {
     const drag = ctx.record?.drag;
     if (editing || !drag || !ctx.record) return {};
     const { entity, record } = ctx.record;
     return {
+      onPointerDown: ((event: React.PointerEvent<HTMLElement>) => touchDrag(event, entity, record.id, drag.list)) as Handlers[string],
+      // The long press of a phone opens no menu on an item that can be dragged.
+      onContextMenu: ((event: React.MouseEvent) => event.preventDefault()) as Handlers[string],
+      onClickCapture: ((event: React.MouseEvent) => {
+        if (touchDragged.current) {
+          event.stopPropagation();
+          event.preventDefault();
+        }
+      }) as Handlers[string],
       onDragStart: ((event: React.DragEvent) => {
         event.stopPropagation();
         dragged.current = { entity, id: record.id, list: drag.list };
@@ -968,6 +1060,7 @@ export const Player = forwardRef<PlayerHandle, {
   // --- Rendering ---------------------------------------------------------------------------------
 
   const behaviors = screen.behaviors;
+  for (const listId of Object.keys(behaviors.lists ?? {})) movers.current.set(listId, (toList, index) => moveRecord(toList, index));
   const values = state.forms[screen.id] ?? {};
   const errors = state.errors[screen.id] ?? {};
   const theme = model.theme;
@@ -1431,6 +1524,10 @@ export const Player = forwardRef<PlayerHandle, {
     const hoverHandlers = mergeHandlers(mergeHandlers(mergeHandlers(stateHandlers as Handlers, figmaHandlers(original)), carouselHandlers(original)),
       mergeHandlers(itemDrag, list ? listDropHandlers(node, listRecords(list).length) : {}));
     const drag = ctx.record?.isRoot ? ctx.record.drag : undefined;
+    // Marks read by the finger drag to find where it is (an item, or a list to drop at its end).
+    const dragData: Record<string, string> = {};
+    if (drag) Object.assign(dragData, { "data-pl-drag-list": drag.list, "data-pl-drag-index": String(drag.index), "data-pl-drag-vertical": drag.vertical ? "1" : "0" });
+    if (list?.sortable && !editing) Object.assign(dragData, { "data-pl-drop-list": node.id, "data-pl-drop-count": String(listRecords(list).length) });
     if (drag) {
       // The item being dragged fades; a line shows where it would land.
       style = { ...style, cursor: "grab", userSelect: "none" };
@@ -1467,6 +1564,7 @@ export const Player = forwardRef<PlayerHandle, {
           aria-disabled={disabled || undefined}
           {...hoverHandlers}
           draggable={drag ? true : undefined}
+          {...dragData}
           data-pl-name={node.name}
           data-pl-id={original.id}
           aria-busy={busy === node.id || undefined}
@@ -1489,7 +1587,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={key} className={className} style={style} {...hoverHandlers} draggable={drag ? true : undefined} data-pl-name={node.name} data-pl-id={original.id}>
+      <div key={key} className={className} style={style} {...hoverHandlers} draggable={drag ? true : undefined} {...dragData} data-pl-name={node.name} data-pl-id={original.id}>
         {children}
         {extra}
       </div>
