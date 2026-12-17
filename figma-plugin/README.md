@@ -39,7 +39,7 @@ Le plugin a deux onglets : **Écrans** (ci-dessous) et **Bibliothèque** (compos
 2. Copie l'**adresse** (par défaut `http://127.0.0.1:8030/api/import/figma`) et la **clé de liaison**, et colle-les dans le plugin (destination « ProtoLab, envoi direct »). Le plugin s'en souvient.
 3. Exporte. Les écrans arrivent dans le projet choisi dans « Projet ProtoLab » ; en « Automatique », dans le projet lié à ce fichier Figma (créé au premier envoi, au nom du fichier). Chaque écran est rangé à part : renvoyer un écran remplace seulement celui-là. Le bouton « Ouvrir dans ProtoLab » affiche le projet.
 
-Pour ProtoLab, le plugin produit le **JSON de l'API Figma** (le même que le script, plus les variables utilisées par les écrans `scripts/export_figma.py`), complété de la géométrie des icônes, des images et des rendus PNG des écrans (pour la comparaison de fidélité). Les options « États des composants » et « Icônes en SVG » ne servent qu'aux exports pour d'autres outils.
+Pour ProtoLab, le plugin produit le **JSON de l'API Figma** (le même que le script `scripts/export_figma.py`), complété des variables utilisées par les écrans, de la géométrie des icônes, des images et des rendus PNG des écrans (pour la comparaison de fidélité). Les options « États des composants » et « Icônes en SVG » ne servent qu'aux exports pour d'autres outils.
 
 **Sans envoi direct** : la destination « Fichier pour ProtoLab » télécharge ce même JSON, à importer dans ProtoLab comme un export Figma.
 
