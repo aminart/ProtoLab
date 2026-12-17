@@ -43,6 +43,7 @@ SEND_WORDS = (
     "continue", "sign in", "log in", "login",
 )
 EMAIL_SAMPLE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+SELECT = re.compile(r"\b(select|dropdown|liste deroulante|menu deroulant|choisir|choisissez|selectionner|selectionnez|combobox|picker)\b")
 
 
 def binding_of(name: str) -> str | None:
@@ -88,6 +89,8 @@ def field_rule(node: dict[str, Any], entity: str | None = None) -> dict[str, Any
     info = node.get("input") or {}
     raw = " ".join(str(part or "") for part in (info.get("label"), node.get("name")))
     words = normalize(raw.replace("*", " "))
+    component = node.get("component") or {}
+    kind_words = normalize(" ".join(str(part or "") for part in (node.get("name"), component.get("set"), component.get("name"), info.get("placeholder"))))
     rule: dict[str, Any] = {"entity": entity, "field": _field_key(node), "required": bool(REQUIRED.search(raw.lower()) or REQUIRED.search(words)),
                             "format": "long_text" if info.get("multiline") else "text", "message": ""}
     for kind, pattern in FORMATS:
@@ -99,6 +102,9 @@ def field_rule(node: dict[str, Any], entity: str | None = None) -> dict[str, Any
             rule["format"] = "email"
     if re.search(r"\b(mot de passe|password|mdp)\b", words):
         rule["format"] = "text"
+    if SELECT.search(kind_words):
+        rule["format"] = "select"
+        rule["options"] = []
     return rule
 
 
@@ -170,15 +176,56 @@ class Harvest:
 GENERIC_CONTAINER = re.compile(r"^(frame|group|groupe|container|conteneur|liste|list|items?|content|contenu|auto layout|stack|wrapper|section|body|rows?)\s*\d*$")
 
 
-def _shape(node: dict[str, Any]) -> tuple[Any, ...]:
-    """What an element looks like, its texts aside: two items of a list must differ by their texts only
-    (else the list keeps its own items: icons of a menu, photos of products)."""
+VISUAL_KEYS = ("color", "backgroundColor", "background", "backgroundImage", "border", "borderColor", "borderTop", "borderBottom",
+               "borderLeft", "borderRight", "boxShadow", "opacity", "fontWeight", "textDecoration")
+
+
+def _skeleton(node: dict[str, Any]) -> tuple[Any, ...]:
+    """The structure of an element: its layers and their nesting, whatever they show."""
+    return (node.get("type") == "text", tuple(_skeleton(child) for child in node.get("children") or []))
+
+
+def _own_look(node: dict[str, Any]) -> tuple[Any, ...]:
     image = node.get("image")
-    picture = image.get("ref") if isinstance(image, dict) else bool(image)
-    paths = tuple(path.get("d", "") for path in node.get("paths") or [])
-    props = tuple(sorted(((node.get("component") or {}).get("props") or {}).items()))
-    return (node.get("type"), picture, paths, props, tuple(_shape(child) for child in node.get("children") or [] if child.get("type") != "text"),
-            sum(1 for child in node.get("children") or [] if child.get("type") == "text"))
+    style = node.get("style") or {}
+    return (node.get("type"), image.get("ref") if isinstance(image, dict) else bool(image),
+            tuple(path.get("d", "") for path in node.get("paths") or []),
+            tuple(sorted(((node.get("component") or {}).get("props") or {}).items())),
+            tuple(str(style.get(key, "")) for key in VISUAL_KEYS))
+
+
+def _flat(node: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(_walk(node))
+
+
+def _swaps(items: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Layers of the template whose look changes between the items (the outermost of them), with the
+    matching layer of each item."""
+    flats = [_flat(item) for item in items]
+    template = flats[0]
+    parents: dict[int, int | None] = {}
+
+    def index_parents(node: dict[str, Any], parent: int | None, counter: list[int]) -> None:
+        position = counter[0]
+        parents[position] = parent
+        counter[0] += 1
+        for child in node.get("children") or []:
+            index_parents(child, position, counter)
+
+    index_parents(items[0], None, [0])
+    differs = {position for position in range(len(template)) if len({_own_look(flat[position]) for flat in flats}) > 1}
+    swaps: dict[str, list[str]] = {}
+    for position in sorted(differs):
+        ancestor = parents.get(position)
+        covered = False
+        while ancestor is not None:
+            if ancestor in differs:
+                covered = True
+                break
+            ancestor = parents.get(ancestor)
+        if not covered and position != 0:
+            swaps[template[position]["id"]] = [flat[position]["id"] for flat in flats]
+    return swaps
 
 
 def _guess_field(values: list[str], index: int) -> str:
@@ -205,7 +252,7 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
         items = [nodes[item] for item in group["items"] if item in nodes]
         template = items[0] if items else None
         template_texts = _texts(template) if template else []
-        if len(items) < 2 or not template_texts or len({_shape(item) for item in items}) > 1:
+        if len(items) < 2 or not template_texts or len({_skeleton(item) for item in items}) > 1:
             continue
         if len({_navigation_target(item) for item in items}) > 1:
             continue  # a menu: each item leads somewhere else
@@ -225,9 +272,17 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
             names.append(name)
         own = slug(container.get("name", ""))
         entity = own if own and not GENERIC_CONTAINER.match(own.replace("_", " ")) else slug(screen.get("name", "")) or "elements"
-        harvest.add_rows(entity, [dict(zip(names, row)) for row in columns if len(row) == len(names)])
-        behaviors["lists"][container["id"]] = {"entity": entity, "template": template["id"], "items": [item["id"] for item in items],
-                                               "fields": fields, "target": _navigation_target(template), "auto": True}
+        rows = [dict(zip(names, row)) for row in columns if len(row) == len(names)]
+        harvest.add_rows(entity, rows)
+        listing = {"entity": entity, "template": template["id"], "items": [item["id"] for item in items],
+                   "fields": fields, "target": _navigation_target(template), "auto": True}
+        swaps = _swaps(items)
+        if swaps:
+            # Photos, icons, colours, variants that change from one item to the next: each record shows
+            # those of the item of the mockup that resembles it most.
+            listing["swaps"] = swaps
+            listing["originals"] = rows
+        behaviors["lists"][container["id"]] = listing
         for item in _walk(container):
             taken.add(id(item))
 
@@ -339,6 +394,12 @@ def _merge(base: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, dict):
             continue
         merged[kind] = {**merged.get(kind, {}), **value}
+        if kind == "lists":
+            # A list set in Properties keeps the items of the mockup it shows (photos, icons, badges).
+            for node_id, listing in value.items():
+                read = (base.get("lists") or {}).get(node_id)
+                if read and isinstance(listing, dict) and listing.get("template") == read.get("template"):
+                    merged[kind][node_id] = {**listing, **{key: read[key] for key in ("swaps", "originals") if key in read}}
         if kind == "fields":
             # A rule set in Properties keeps the name read in Figma: what is typed stays reusable.
             for node_id, rule in value.items():
@@ -346,6 +407,21 @@ def _merge(base: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
                 if read and isinstance(rule, dict):
                     merged[kind][node_id] = {**rule, "field": rule.get("field") or read["field"], "entity": rule.get("entity") or read["entity"]}
     return {kind: value for kind, value in merged.items() if value}
+
+
+def _select_options(screens: list[dict[str, Any]], harvest: Harvest, analysis: dict[str, Any]) -> None:
+    """A drop-down list without choices takes the values of a data column of the same name."""
+    values: dict[str, list[str]] = {}
+    for rows in list(harvest.rows.values()) + list((analysis.get("seed") or {}).values()):
+        for row in rows or []:
+            for key, value in row.items():
+                text = str(value or "").strip()
+                if key != "id" and text and text not in values.setdefault(key, []):
+                    values[key].append(text)
+    for screen in screens:
+        for rule in ((screen.get("behaviors") or {}).get("fields") or {}).values():
+            if isinstance(rule, dict) and rule.get("format") == "select" and not rule.get("options"):
+                rule["options"] = values.get(rule.get("field") or "", [])[:30]
 
 
 def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool = False) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
@@ -358,6 +434,7 @@ def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool 
         if screen["id"] in derived:
             screen["behaviors"] = _merge(derived[screen["id"]], screen.get("behaviors") or {})
     known = {entity["name"] for entity in analysis.get("entities") or []}
+    _select_options(screens, harvest, analysis)
     entities, seed = [], {}
     for item in harvest.entities():
         name = item["entity"]["name"]
@@ -433,3 +510,50 @@ def apply_labels(entities: list[dict[str, Any]], labels: dict[str, Any]) -> list
         renamed.append({**entity, "label": own.get("label") or entity["label"],
                         "fields": [{**field, "label": fields.get(field["name"]) or field["label"]} for field in entity["fields"]]})
     return renamed
+
+
+# --- Figma variables (sent by the plugin) ----------------------------------------------------
+
+def store_variables(project: dict[str, Any], payload: Any) -> int:
+    """Keeps the variables joined to an export: {"variables": {"meta": {"variables", "variableCollections"}}}."""
+    meta = ((payload or {}).get("variables") or {}).get("meta") if isinstance(payload, dict) and isinstance(payload.get("variables"), dict) else None
+    if not isinstance(meta, dict):
+        return 0
+    stored = project.setdefault("figma_variables", {"variables": {}, "collections": {}})
+    variables = meta.get("variables") if isinstance(meta.get("variables"), dict) else {}
+    collections = meta.get("variableCollections") if isinstance(meta.get("variableCollections"), dict) else {}
+    for key, value in variables.items():
+        if isinstance(value, dict) and isinstance(value.get("valuesByMode"), dict):
+            stored["variables"][str(key)] = {field: value.get(field) for field in ("id", "name", "resolvedType", "variableCollectionId", "valuesByMode")}
+    for key, value in collections.items():
+        if isinstance(value, dict):
+            stored["collections"][str(key)] = {field: value.get(field) for field in ("id", "name", "modes", "defaultModeId")}
+    return len(variables)
+
+
+def _variable_value(value: Any) -> Any:
+    from figma_reader import css_color
+
+    if isinstance(value, dict):
+        if value.get("type") == "VARIABLE_ALIAS" and value.get("id"):
+            return {"var": str(value["id"])}
+        if {"r", "g", "b"} <= set(value):
+            return css_color(value)
+        return None
+    return value if isinstance(value, (bool, int, float, str)) else None
+
+
+def variables_model(project: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The variables for the player: value in each mode (colours as CSS, aliases kept), and collections."""
+    stored = project.get("figma_variables") or {}
+    variables = {
+        key: {"name": str(value.get("name") or key), "type": value.get("resolvedType"), "collection": value.get("variableCollectionId"),
+              "values": {str(mode): _variable_value(item) for mode, item in (value.get("valuesByMode") or {}).items()}}
+        for key, value in (stored.get("variables") or {}).items()
+    }
+    collections = {
+        key: {"name": str(value.get("name") or key), "default": value.get("defaultModeId"),
+              "modes": [{"id": str(mode.get("modeId")), "name": str(mode.get("name") or "")} for mode in value.get("modes") or [] if isinstance(mode, dict)]}
+        for key, value in (stored.get("collections") or {}).items()
+    }
+    return variables, collections

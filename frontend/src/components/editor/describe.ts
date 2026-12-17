@@ -55,7 +55,7 @@ export function describeAction(action: Action, names: Map<string, string>): stri
 }
 
 export function describeField(rule: FieldRule): string {
-  const parts = [rule.required ? "obligatoire" : "facultatif", { text: "texte", long_text: "texte long", number: "nombre", date: "date", email: "e-mail", phone: "téléphone" }[rule.format]];
+  const parts = [rule.required ? "obligatoire" : "facultatif", { text: "texte", long_text: "texte long", number: "nombre", date: "date", email: "e-mail", phone: "téléphone", select: "liste de choix" }[rule.format]];
   if (rule.min !== undefined) parts.push(`min ${rule.min}`);
   if (rule.max !== undefined) parts.push(`max ${rule.max}`);
   if (rule.min_length !== undefined) parts.push(`au moins ${rule.min_length} caractères`);

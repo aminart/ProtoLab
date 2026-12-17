@@ -422,16 +422,22 @@ def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_s
 def _resolve_reactions(reactions: list[dict[str, Any]], frame_to_screen: dict[str, str]) -> list[dict[str, Any]]:
     """The Figma interactions point to frames: to screens in the model. An action towards a frame that
     is not a screen of the prototype is left out."""
-    resolved = []
-    for reaction in reactions:
-        actions = []
-        for action in reaction.get("actions") or []:
+    def actions_of(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for action in actions or []:
             if action.get("kind") in ("navigate", "overlay", "swap"):
                 target = frame_to_screen.get(str(action.get("frame")))
                 if not target:
                     continue
                 action = {**{key: value for key, value in action.items() if key != "frame"}, "screen": target}
-            actions.append(action)
+            elif action.get("kind") == "if":
+                action = {**action, "blocks": [{**block, "actions": actions_of(block.get("actions") or [])} for block in action.get("blocks") or []]}
+            out.append(action)
+        return out
+
+    resolved = []
+    for reaction in reactions:
+        actions = actions_of(reaction.get("actions") or [])
         if actions:
             resolved.append({**reaction, "actions": actions})
     return resolved
@@ -513,6 +519,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     model["components"] = model_components(component_catalog(model, project.get("components")))
     model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}
     model["variables"] = project.get("variables") or []
+    # Figma variables (set variable, conditions, texts and colours bound to them, modes).
+    model["figma_variables"], model["figma_collections"] = figma_data.variables_model(project)
     # Fields whose typed value a text can show (« shows what was typed in … »).
     model["typed_fields"] = figma_data.typed_fields(model["screens"])
     # The other format of a screen (desktop beside mobile): same links and behaviours, by layer names.

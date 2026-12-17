@@ -22,6 +22,7 @@ const FORMATS: [FieldRule["format"], string][] = [
   ["date", "Date"],
   ["email", "E-mail"],
   ["phone", "Téléphone"],
+  ["select", "Liste de choix"],
 ];
 const OPERATORS: [string, string][] = [
   ["==", "est"],
@@ -247,6 +248,21 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
       ) : (
         <Row label="Longueur max">
           <LazyInput type="number" value={current.max_length !== undefined && current.max_length !== null ? String(current.max_length) : ""} onCommit={(value) => update({ max_length: numeric(value) ?? undefined })} />
+        </Row>
+      )}
+      {current.format === "select" && (
+        <Row label="Choix">
+          <textarea
+            className={`${control} min-h-[72px] py-1.5`}
+            defaultValue={(current.options ?? []).join("\n")}
+            key={(current.options ?? []).join("|")}
+            placeholder={"Un choix par ligne"}
+            aria-label="Choix de la liste, un par ligne"
+            onBlur={(event) => {
+              const options = event.target.value.split("\n").map((item) => item.trim()).filter(Boolean);
+              if (options.join("|") !== (current.options ?? []).join("|")) update({ options });
+            }}
+          />
         </Row>
       )}
       <Row label="Message d’erreur">

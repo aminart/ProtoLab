@@ -217,6 +217,11 @@ Un projet alimenté par le plugin Figma est en **mode direct** : l’import est 
 - **Données** : un conteneur `{{commandes[]}}` est une liste répétée pour chaque élément ; ses textes `{{montant}}` sont les champs ; un texte `{{client.nom}}` affiche une donnée. Les valeurs de la maquette sont le jeu de données de départ. Un formulaire dont les champs sont ceux d’une liste de l’écran suivant **ajoute un élément** à cette liste.
 - **Données et saisie** (étape du parcours) : ce qui a été lu dans Figma, écran par écran ; le jeu de données, à garder, **générer avec l’IA** (à partir des valeurs de la maquette et du document de contexte) ou importer. « Revenir aux valeurs de la maquette » annule une génération.
 
+- **Listes riches** : des éléments qui diffèrent aussi par une photo, une icône, une couleur ou une variante (badge « Validé » vert, « En attente » orange) restent fidèles : chaque donnée montre ceux de l’élément de la maquette qui lui ressemble le plus.
+- **Glisser et carrousels** : l’interaction « glisser » de Figma est un vrai geste (swipe) ; une rangée qui défile horizontalement s’aimante, et se glisse aussi à la souris.
+- **Variables et conditions Figma** : « définir la variable », « si / sinon », changement de mode (clair / sombre) ; textes, visibilité et couleurs liés à des variables. Le plugin envoie les variables utilisées.
+- **Vrais contrôles** : liste déroulante (ses choix se règlent dans Propriétés, ou viennent d’une colonne de données du même nom), curseur, zone « Joindre un fichier » qui ouvre le sélecteur et affiche le nom du fichier, œil pour afficher le mot de passe (celui de la maquette, ou ajouté s’il n’y en a pas).
+
 Ce qui est réglé dans ProtoLab (Propriétés, chat) passe avant ce qui est lu dans Figma. Le mode direct se coupe dans « Données et saisie » : les projets importés autrement gardent le fonctionnement habituel (seuls les calques `{{…}}` y comptent).
 
 ### Exporter depuis Figma avec le plugin (le plus simple)
