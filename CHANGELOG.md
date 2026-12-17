@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Plugin Figma « Proto Export »** (dossier `figma-plugin/`) : on sélectionne des écrans dans Figma et ils arrivent dans ProtoLab en un clic, sans jeton Figma ni proxy. Le plugin ajoute les écrans reliés par les liens de prototype, la géométrie des icônes, les images et les rendus des écrans. Les écrans d’un même fichier Figma vont toujours dans le même projet, et renvoyer un écran remplace seulement celui-là. Il peut aussi télécharger un fichier à importer, ou exporter un ZIP ou un JSON pour d’autres outils.
+- **Paramètres › Liaison avec Figma** : l’adresse et la clé à coller dans le plugin, avec « Créer une nouvelle clé ».
+- Une adresse `/?projet=…` ouvre directement un projet (bouton « Ouvrir dans ProtoLab » du plugin).
+
+### Sécurité
+- Le plugin Figma n’a pas d’origine web (« null »), comme une page piégée placée dans un cadre isolé. Seule la route d’import du plugin l’accepte, et seulement avec la clé de liaison du poste : sans elle, rien n’est importé. Toutes les autres routes refusent toujours ces requêtes.
+
 ## [0.3.0] — 2026-12-16
 
 Construire un prototype sans tout câbler à la main : l’arbre range les maquettes, les composants se règlent une fois, le prototype s’anime.

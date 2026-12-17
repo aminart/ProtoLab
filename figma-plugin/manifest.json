@@ -1,0 +1,18 @@
+{
+  "name": "Proto Export",
+  "id": "proto-export-local",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "enablePrivatePluginApi": true,
+  "networkAccess": {
+    "allowedDomains": ["none"],
+    "devAllowedDomains": [
+      "http://127.0.0.1:8030",
+      "http://localhost:8030"
+    ],
+    "reasoning": "Envoi de l'export vers une app locale (ProtoLab) qui tourne sur ce poste."
+  }
+}

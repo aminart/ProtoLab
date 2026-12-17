@@ -9,12 +9,13 @@ import zipfile
 import unicodedata
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import chat_editor
+import figma_link
 import project_store as store
 from data_import import DataError, read_data_file
 from ai_enrichment import analyze_context, enrich_screen
@@ -78,7 +79,7 @@ async def name_the_change(request, call_next):
 
 
 # Added last, so it runs first: a request refused here never reaches the project.
-securite.proteger(app, APP_NAME)
+securite.proteger(app, APP_NAME, frozenset({figma_link.IMPORT_PATH}))
 
 
 # --- Helpers ---------------------------------------------------------------------------
@@ -396,42 +397,156 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     return {**diff, "errors": errors, "first_import": not current}
 
 
+def _add_figma_export(project: dict[str, Any], name: str, payload: Any) -> str | None:
+    """Stores one Figma export in the project (the caller saves it). Returns why it was refused, or None."""
+    from figma_reader import FigmaError, default_page_id, list_pages, load_figma
+
+    try:
+        pages = list_pages(load_figma(payload))
+    except ValueError as exc:
+        return str(exc) if isinstance(exc, FigmaError) else "JSON invalide"
+    if not any(page["frames"] for page in pages):
+        return "aucun écran trouvé : exportez un écran, ou la page qui contient les écrans"
+    metas = store.figma_files(project)
+    existing = next((meta for meta in metas if meta["name"] == name), None)
+    meta = existing or {"id": store.new_id(), "name": name}
+    meta.update({"imported_at": store.now(), "page_id": default_page_id(pages)})
+    _embedded_images(project, payload)
+    if isinstance(payload, dict):
+        payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
+    store.write_figma_file(project["id"], meta["id"], payload)
+    if not existing:
+        metas.append(meta)
+    return None
+
+
 @app.post("/api/projects/{project_id}/figma")
 def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """Adds Figma exports: one screen, several, or a page per file. A file imported again under the
     same name replaces the previous one; a frame found again replaces its earlier version."""
-    from figma_reader import FigmaError, default_page_id, list_pages, load_figma
-
     project = _project(project_id)
-    metas = store.figma_files(project)
     errors: list[dict[str, str]] = []
     added = 0
     for upload in files:
         name = (upload.filename or "maquette.json").replace("\\", "/")
         try:
             payload = json.loads(_read_upload(upload))
-            pages = list_pages(load_figma(payload))
-        except ValueError as exc:
-            message = str(exc) if isinstance(exc, FigmaError) else "JSON invalide"
+        except ValueError:
+            errors.append({"file": name, "message": "JSON invalide"})
+            continue
+        message = _add_figma_export(project, name, payload)
+        if message:
             errors.append({"file": name, "message": message})
-            continue
-        if not any(page["frames"] for page in pages):
-            errors.append({"file": name, "message": "aucun écran trouvé : exportez un écran, ou la page qui contient les écrans"})
-            continue
-        existing = next((meta for meta in metas if meta["name"] == name), None)
-        meta = existing or {"id": store.new_id(), "name": name}
-        meta.update({"imported_at": store.now(), "page_id": default_page_id(pages)})
-        _embedded_images(project, payload)
-        if isinstance(payload, dict):
-            payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
-        store.write_figma_file(project_id, meta["id"], payload)
-        if not existing:
-            metas.append(meta)
-        added += 1
+        else:
+            added += 1
     if not added and errors:
         raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]))
     store.save_project(project)
     return {**_overview(project), "imported": added, "import_errors": errors}
+
+
+# --- Plugin Figma « Proto Export » --------------------------------------------------------
+
+PLUGIN_FORMAT = "protolab-figma-plugin"
+
+
+def _plugin_headers(request: Request) -> dict[str, str]:
+    """The plugin (origin « null ») may read the answer of this route only."""
+    headers = {"Access-Control-Allow-Origin": "null", "Vary": "Origin"} if request.headers.get("origin") == "null" else {}
+    return headers
+
+
+def _plugin_answer(request: Request, content: dict[str, Any], status: int = 200) -> JSONResponse:
+    return JSONResponse(content, status_code=status, headers=_plugin_headers(request))
+
+
+@app.options(figma_link.IMPORT_PATH, include_in_schema=False)
+def plugin_preflight(request: Request) -> Response:
+    """Before its POST, the plugin asks whether it may send the key and JSON (CORS preflight)."""
+    headers = _plugin_headers(request)
+    if headers:
+        headers.update({
+            "Access-Control-Allow-Methods": "POST",
+            "Access-Control-Allow-Headers": f"content-type, {figma_link.HEADER}",
+            "Access-Control-Max-Age": "600",
+        })
+        if request.headers.get("access-control-request-private-network") == "true":
+            headers["Access-Control-Allow-Private-Network"] = "true"
+    return Response(status_code=204, headers=headers)
+
+
+def _plugin_project(source: dict[str, Any]) -> dict[str, Any]:
+    """The project fed by this Figma file before (same file key, or same file name), or a new one."""
+    file_key = str(source.get("fileKey") or "")
+    file_name = str(source.get("fileName") or "").strip()
+    for item in store.list_projects():
+        try:
+            project = store.load_project(item["id"])
+        except store.NotFound:
+            continue
+        origin = project.get("figma_source") or {}
+        if (file_key and origin.get("file_key") == file_key) or (not file_key and file_name and origin.get("file_name") == file_name):
+            return project
+    project = store.create_project(file_name or "Import Figma")
+    project["figma_source"] = {"file_key": file_key or None, "file_name": file_name}
+    return project
+
+
+async def _read_body(request: Request) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_UPLOAD:
+            raise HTTPException(status_code=413, detail="Export trop lourd (300 Mo au plus) : exportez moins d’écrans à la fois.")
+    return bytes(body)
+
+
+@app.post(figma_link.IMPORT_PATH)
+async def import_from_plugin(request: Request) -> JSONResponse:
+    """Screens sent by the Figma plugin. Each screen becomes its own export in the project, so sending a
+    screen again replaces only that one."""
+    if not figma_link.key_matches(request.headers.get(figma_link.HEADER)):
+        return _plugin_answer(request, {"detail": "Clé de liaison incorrecte : copiez-la depuis ProtoLab, Paramètres › Liaison avec Figma."}, 401)
+    try:
+        payload = json.loads(await _read_body(request))
+    except HTTPException as exc:
+        return _plugin_answer(request, {"detail": exc.detail}, exc.status_code)
+    except ValueError:
+        return _plugin_answer(request, {"detail": "JSON invalide."}, 422)
+    nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or payload.get("format") != PLUGIN_FORMAT or not isinstance(nodes, dict) or not nodes:
+        return _plugin_answer(request, {"detail": "Ce n’est pas un export du plugin Proto Export (format ProtoLab)."}, 422)
+
+    source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
+    project = _plugin_project(source)
+    images = _embedded_images(project, {key: payload.get(key) for key in ("images", "renders")})
+    errors: list[dict[str, str]] = []
+    added = 0
+    for node_id, entry in nodes.items():
+        document = entry.get("document") if isinstance(entry, dict) else None
+        screen = str((document or {}).get("name") or node_id).replace("/", "-")[:80]
+        name = f"Figma › {screen} · {node_id}.json"
+        message = _add_figma_export(project, name, {"name": payload.get("name"), "nodes": {str(node_id): entry}})
+        if message:
+            errors.append({"file": screen, "message": message})
+        else:
+            added += 1
+    if not added:
+        store.save_project(project)
+        detail = "; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]) or "Aucun écran reçu."
+        return _plugin_answer(request, {"detail": detail}, 422)
+    store.save_project(project)
+    host = request.headers.get("host", "127.0.0.1")
+    plural = "s" if added > 1 else ""
+    return _plugin_answer(request, {
+        "project_id": project["id"],
+        "project_name": project["name"],
+        "imported": added,
+        "images": images,
+        "import_errors": errors,
+        "url": f"http://{host}/?projet={project['id']}",
+        "message": f"{added} écran{plural} importé{plural} dans « {project['name']} »" + (f", {len(errors)} refusé(s)" if errors else "") + ".",
+    })
 
 
 class PagePayload(BaseModel):

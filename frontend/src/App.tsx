@@ -37,6 +37,16 @@ function Workspace() {
 
   const refreshHealth = useCallback(() => api.health().then(setHealth), []);
 
+  // Opened by the Figma plugin after an import: /?projet=<id> shows that project.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const opened = params.get("projet");
+    if (!opened) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    setProjectId(opened);
+    setPage("editor");
+  }, []);
+
   useEffect(() => {
     api.health()
       .then((loaded) => {
