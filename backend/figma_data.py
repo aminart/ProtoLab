@@ -173,6 +173,7 @@ class Harvest:
         return result
 
 
+HANDLE = re.compile(r"\b(drag|handle|grip|grabber|poignee|reorder|reordonner|deplacer|glisser|drag indicator|dots six)\b")
 GENERIC_CONTAINER = re.compile(r"^(frame|group|groupe|container|conteneur|liste|list|items?|content|contenu|auto layout|stack|wrapper|section|body|rows?)\s*\d*$")
 
 
@@ -287,6 +288,24 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
             taken.add(id(item))
 
 
+def _sortable_lists(root: dict[str, Any], lists: dict[str, dict[str, Any]]) -> None:
+    """Lists whose items can be dragged: an item with a handle (« drag », « grip », ⋮⋮), or columns of the
+    same cards side by side (a kanban: a card moves from one column to the next)."""
+    nodes = {node["id"]: node for node in _walk(root)}
+    by_shape: dict[tuple[Any, ...], list[str]] = {}
+    for container, listing in lists.items():
+        template = nodes.get(listing["template"])
+        if not template:
+            continue
+        if any(HANDLE.search(normalize(str(node.get("name") or ""))) for node in _walk(template)):
+            listing["sortable"] = True
+        by_shape.setdefault(_skeleton(template), []).append(container)
+    for containers in by_shape.values():
+        if len(containers) >= 2:
+            for container in containers:
+                lists[container]["sortable"] = True
+
+
 def derive_screen(root: dict[str, Any], harvest: Harvest, direct: bool = True, screen: dict[str, Any] | None = None) -> dict[str, Any]:
     """The behaviours a screen gets from its Figma layers: data shown, lists, fields and their rules,
     buttons that check the fields before going on. Outside the direct mode, only the layers named
@@ -331,6 +350,7 @@ def derive_screen(root: dict[str, Any], harvest: Harvest, direct: bool = True, s
             in_list.add(id(item))
     if direct and screen is not None:
         _auto_lists(root, screen, harvest, behaviors, in_list)
+    _sortable_lists(root, behaviors["lists"])
 
     for node in _walk(root):
         if id(node) in in_list:

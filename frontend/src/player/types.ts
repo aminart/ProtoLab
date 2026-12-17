@@ -153,6 +153,8 @@ export interface ListBinding {
   swaps?: Record<string, string[]>;
   /** The values of each item of the mockup, to find the one a record resembles most. */
   originals?: Record<string, unknown>[];
+  /** Items reordered by drag and drop, and moved to another list of the screen (kanban). */
+  sortable?: boolean;
 }
 
 /** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */

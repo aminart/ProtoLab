@@ -372,6 +372,8 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
         sort = item.get("sort") if isinstance(item.get("sort"), dict) else {}
         if slug(sort.get("field") or "") in entity_fields[entity]:
             bound["sort"] = {"field": slug(sort["field"]), "order": "desc" if sort.get("order") == "desc" else "asc"}
+        if isinstance(item.get("sortable"), bool):
+            bound["sortable"] = item["sortable"]
         lists[item["container"]] = bound
 
     bindings = {}

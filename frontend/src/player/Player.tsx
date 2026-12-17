@@ -48,7 +48,9 @@ interface PlayerState {
 interface RenderContext {
   key: string;
   record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean;
-    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[] };
+    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[];
+    /** The item can be dragged: its list (container) and its place in it. */
+    drag?: { list: string; index: number; vertical: boolean; last: boolean } };
   input?: PNode;
   /** The field is drawn with its own variant (Error, Focus): no generic error style. */
   inputVariant?: boolean;
@@ -310,6 +312,9 @@ export const Player = forwardRef<PlayerHandle, {
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   // A drag in progress: a « drag » interaction of Figma, or a carousel dragged with the mouse.
   const dragStart = useRef<{ x: number; y: number; id: string } | null>(null);
+  // Drag and drop of a list item: what is dragged, and where it would land.
+  const dragged = useRef<{ entity: string; id: string; list: string } | null>(null);
+  const [dropAt, setDropAt] = useState<{ list: string; index: number } | null>(null);
   const panning = useRef<{ el: HTMLElement; x: number; left: number; moved: boolean; snap: string; behavior: string } | null>(null);
   const editing = mode === "edit";
   const stateRef = useRef(state);
@@ -675,6 +680,79 @@ export const Player = forwardRef<PlayerHandle, {
           event.stopPropagation();
           event.preventDefault();
         }
+      }) as Handlers[string],
+    };
+  };
+
+  /** Moves a record to a place in a list of the screen: the same list (new order) or another one,
+   * of the same object or not (a card moved from « À faire » to « En cours »). */
+  const moveRecord = (toList: string, index: number) => {
+    const from = dragged.current;
+    dragged.current = null;
+    setDropAt(null);
+    const target = behaviors.lists?.[toList];
+    if (!from || !target) return;
+    const visible = listRecords(target).filter((record) => !(record.id === from.id && from.entity === target.entity));
+    const before = visible[index];
+    setState((current) => {
+      const source = current.data[from.entity] ?? [];
+      const moving = source.find((record) => record.id === from.id);
+      if (!moving) return current;
+      const data = { ...current.data, [from.entity]: source.filter((record) => record.id !== from.id) };
+      const destination = [...(data[target.entity] ?? [])];
+      const record = target.entity !== from.entity && destination.some((item) => item.id === moving.id) ? { ...moving, id: `${moving.id}_${Date.now().toString(36)}` } : moving;
+      const at = before ? destination.findIndex((item) => item.id === before.id) : -1;
+      destination.splice(at >= 0 ? at : destination.length, 0, record);
+      return { ...current, data: { ...data, [target.entity]: destination } };
+    });
+  };
+
+  const dropIndex = (event: React.DragEvent<HTMLElement>, index: number, vertical: boolean) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const after = vertical ? event.clientY > box.top + box.height / 2 : event.clientX > box.left + box.width / 2;
+    return after ? index + 1 : index;
+  };
+
+  /** A list item that can be dragged, and a place where another one can be dropped. */
+  const itemDragHandlers = (ctx: RenderContext): Handlers => {
+    const drag = ctx.record?.drag;
+    if (editing || !drag || !ctx.record) return {};
+    const { entity, record } = ctx.record;
+    return {
+      onDragStart: ((event: React.DragEvent) => {
+        event.stopPropagation();
+        dragged.current = { entity, id: record.id, list: drag.list };
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", record.id);
+      }) as Handlers[string],
+      onDragEnd: (() => { dragged.current = null; setDropAt(null); }) as Handlers[string],
+      onDragOver: ((event: React.DragEvent<HTMLElement>) => {
+        if (!dragged.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const index = dropIndex(event, drag.index, drag.vertical);
+        if (dropAt?.list !== drag.list || dropAt.index !== index) setDropAt({ list: drag.list, index });
+      }) as Handlers[string],
+      onDrop: ((event: React.DragEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        moveRecord(drag.list, dropIndex(event, drag.index, drag.vertical));
+      }) as Handlers[string],
+    };
+  };
+
+  /** The list itself takes a drop below its items (and an empty column of a kanban). */
+  const listDropHandlers = (node: PNode, count: number): Handlers => {
+    if (editing || !behaviors.lists?.[node.id]?.sortable) return {};
+    return {
+      onDragOver: ((event: React.DragEvent) => {
+        if (!dragged.current) return;
+        event.preventDefault();
+        if (dropAt?.list !== node.id || dropAt.index !== count) setDropAt({ list: node.id, index: count });
+      }) as Handlers[string],
+      onDrop: ((event: React.DragEvent) => {
+        event.preventDefault();
+        moveRecord(node.id, count);
       }) as Handlers[string],
     };
   };
@@ -1315,9 +1393,11 @@ export const Player = forwardRef<PlayerHandle, {
               </div>,
             );
           }
-          for (const record of records) {
-            children.push(renderNode(template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals } }));
-          }
+          const vertical = (node.style.flexDirection ?? "column") !== "row";
+          records.forEach((record, index) => {
+            const drag = list.sortable && !editing ? { list: node.id, index, vertical, last: index === records.length - 1 } : undefined;
+            children.push(renderNode(template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals, drag } }));
+          });
         } else if (!list.items.includes(child.id)) {
           children.push(renderNode(child, childCtx));
         }
@@ -1347,7 +1427,20 @@ export const Player = forwardRef<PlayerHandle, {
           ...(setting ? { onMouseDown: () => setPressed(node.id), onMouseUp: () => setPressed((current) => (current === node.id ? null : current)) } : {}),
         }
       : {};
-    const hoverHandlers = mergeHandlers(mergeHandlers(stateHandlers as Handlers, figmaHandlers(original)), carouselHandlers(original));
+    const itemDrag = !ctx.inFixed ? itemDragHandlers(ctx) : {};
+    const hoverHandlers = mergeHandlers(mergeHandlers(mergeHandlers(stateHandlers as Handlers, figmaHandlers(original)), carouselHandlers(original)),
+      mergeHandlers(itemDrag, list ? listDropHandlers(node, listRecords(list).length) : {}));
+    const drag = ctx.record?.isRoot ? ctx.record.drag : undefined;
+    if (drag) {
+      // The item being dragged fades; a line shows where it would land.
+      style = { ...style, cursor: "grab", userSelect: "none" };
+      if (dragged.current?.id === ctx.record?.record.id && dragged.current?.list === drag.list) style.opacity = 0.4;
+      if (dropAt?.list === drag.list) {
+        const line = theme.primary;
+        if (dropAt.index === drag.index) style.boxShadow = `${drag.vertical ? `inset 0 3px 0 ${line}` : `inset 3px 0 0 ${line}`}${style.boxShadow ? `, ${style.boxShadow}` : ""}`;
+        else if (dropAt.index === drag.index + 1 && drag.last) style.boxShadow = `${drag.vertical ? `inset 0 -3px 0 ${line}` : `inset -3px 0 0 ${line}`}${style.boxShadow ? `, ${style.boxShadow}` : ""}`;
+      }
+    }
 
     if (editing) {
       const isRoot = node.id === screen.root?.id;
@@ -1373,6 +1466,7 @@ export const Player = forwardRef<PlayerHandle, {
           aria-pressed={node.role === "checkbox" ? Boolean(values[node.id]) : undefined}
           aria-disabled={disabled || undefined}
           {...hoverHandlers}
+          draggable={drag ? true : undefined}
           data-pl-name={node.name}
           data-pl-id={original.id}
           aria-busy={busy === node.id || undefined}
@@ -1395,7 +1489,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={key} className={className} style={style} {...hoverHandlers} data-pl-name={node.name} data-pl-id={original.id}>
+      <div key={key} className={className} style={style} {...hoverHandlers} draggable={drag ? true : undefined} data-pl-name={node.name} data-pl-id={original.id}>
         {children}
         {extra}
       </div>
