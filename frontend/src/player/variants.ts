@@ -116,6 +116,7 @@ export function adaptVariant(variant: Variant, instance: PNode, message: string 
       }
     }
     if (match?.nav && !isRoot) copy.nav = match.nav;
+    if (match?.reactions && !isRoot) copy.reactions = match.reactions;
     const seen = new Map<string, number>();
     copy.children = (node.children ?? []).map((child) => {
       const count = (seen.get(child.name) ?? 0) + 1;
@@ -148,6 +149,8 @@ export function adaptVariant(variant: Variant, instance: PNode, message: string 
       role: instance.role,
       input: instance.input,
       nav: instance.nav,
+      // The interactions of the instance; without any, those of the component (interactive components).
+      reactions: instance.reactions?.length ? instance.reactions : adapted.reactions,
       component: instance.component ? { ...instance.component, props: variant.props } : undefined,
     },
     usedMessage,

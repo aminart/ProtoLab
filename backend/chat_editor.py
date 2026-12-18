@@ -388,7 +388,7 @@ def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, An
 
 
 def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], kind: str, key: str, value: dict[str, Any] | None,
-                 screens: list[dict[str, Any]]) -> dict[str, Any]:
+                 screens: list[dict[str, Any]], extra_entities: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One behaviour set from the properties panel, checked like an answer of the model, kept in the
     history (undoable). `value` None removes it."""
     from ai_enrichment import clean_behaviors
@@ -408,7 +408,9 @@ def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str
         behaviors[kind].pop(key)
         after = None
     else:
-        entities = (project.get("analysis") or {}).get("entities") or []
+        known = (project.get("analysis") or {}).get("entities") or []
+        # Objects read in the mockups, and « saisie » (what was typed), count too.
+        entities = known + [entity for entity in extra_entities or [] if entity["name"] not in {item["name"] for item in known}]
         item = {**value, ("container" if kind == "lists" else "node"): key}
         cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []},
                                            {v["name"]: v for v in project.get("variables") or []})

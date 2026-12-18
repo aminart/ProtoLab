@@ -557,6 +557,34 @@ async function enrichRest(doc, info) {
   }
 }
 
+// Variables used by the screens (texts, colours, visibility, « set variable », conditions), and the
+// local ones: ProtoLab plays them like the Figma prototype.
+async function referencedVariables(nodes) {
+  var ids = new Set(JSON.stringify(nodes).match(/VariableID:[^"\\]+/g) || []);
+  try { (await figma.variables.getLocalVariablesAsync()).forEach(function (v) { ids.add(v.id); }); } catch (e) { /* ignoré */ }
+  var meta = { variables: {}, variableCollections: {} };
+  var queue = Array.from(ids);
+  var seen = new Set(queue);
+  while (queue.length) {
+    var id = queue.shift();
+    var v = null;
+    try { v = await figma.variables.getVariableByIdAsync(id); } catch (e) { v = null; }
+    if (!v) continue;
+    meta.variables[v.id] = { id: v.id, name: v.name, resolvedType: v.resolvedType, variableCollectionId: v.variableCollectionId, valuesByMode: v.valuesByMode };
+    Object.keys(v.valuesByMode).forEach(function (mode) {
+      var value = v.valuesByMode[mode];
+      if (value && value.type === 'VARIABLE_ALIAS' && !seen.has(value.id)) { seen.add(value.id); queue.push(value.id); }
+    });
+    if (!meta.variableCollections[v.variableCollectionId]) {
+      try {
+        var c = await figma.variables.getVariableCollectionByIdAsync(v.variableCollectionId);
+        if (c) meta.variableCollections[c.id] = { id: c.id, name: c.name, defaultModeId: c.defaultModeId, modes: c.modes.map(function (m) { return { modeId: m.modeId, name: m.name }; }) };
+      } catch (e) { /* ignoré */ }
+    }
+  }
+  return Object.keys(meta.variables).length ? { meta: meta } : null;
+}
+
 async function runProtoLabExport(options) {
   var roots = await collectRoots(options.scope);
   if (!roots.length) {
@@ -627,6 +655,7 @@ async function runProtoLabExport(options) {
     }
   }
 
+  progress('Variables…');
   var missingScreens = [];
   var destList = Array.from(info.destinations);
   for (var d = 0; d < destList.length; d++) {
@@ -645,6 +674,7 @@ async function runProtoLabExport(options) {
       source: { fileName: figma.root.name, fileKey: fileKey, page: figma.currentPage.name, exportedAt: new Date().toISOString(), plugin: 'Proto Export' },
       screens: Object.keys(nodes).map(function (id) { return { id: id, name: names[id] }; }),
       nodes: nodes,
+      variables: await referencedVariables(nodes),
       images: images,
       renders: renders,
       missingScreens: missingScreens,

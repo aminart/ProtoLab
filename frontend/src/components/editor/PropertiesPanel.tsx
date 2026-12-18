@@ -22,6 +22,7 @@ const FORMATS: [FieldRule["format"], string][] = [
   ["date", "Date"],
   ["email", "E-mail"],
   ["phone", "Téléphone"],
+  ["select", "Liste de choix"],
 ];
 const OPERATORS: [string, string][] = [
   ["==", "est"],
@@ -140,7 +141,7 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, 
       )}
 
       {node.type === "text" && (
-        <TextSection binding={behaviors.bindings?.[node.id]} entities={entities} onSet={(value) => onSet("bindings", node.id, value)} />
+        <TextSection text={node.text ?? ""} binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} onSet={(value) => onSet("bindings", node.id, value)} />
       )}
 
       {group && (
@@ -221,6 +222,7 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
   const numeric = (value: string) => (value.trim() === "" ? null : Number(value.replace(",", ".")));
   return (
     <Section title="Champ">
+      {rule?.field && !rule.entity && <p className="hint">Ce qui est saisi est retenu sous « {rule.field} » : un texte peut l’afficher plus loin (Affiche › Ce qui a été saisi).</p>}
       <label className="flex items-center gap-2 text-[13px] text-ink">
         <input type="checkbox" checked={current.required} onChange={(event) => update({ required: event.target.checked })} />
         Obligatoire
@@ -246,6 +248,21 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
       ) : (
         <Row label="Longueur max">
           <LazyInput type="number" value={current.max_length !== undefined && current.max_length !== null ? String(current.max_length) : ""} onCommit={(value) => update({ max_length: numeric(value) ?? undefined })} />
+        </Row>
+      )}
+      {current.format === "select" && (
+        <Row label="Choix">
+          <textarea
+            className={`${control} min-h-[72px] py-1.5`}
+            defaultValue={(current.options ?? []).join("\n")}
+            key={(current.options ?? []).join("|")}
+            placeholder={"Un choix par ligne"}
+            aria-label="Choix de la liste, un par ligne"
+            onBlur={(event) => {
+              const options = event.target.value.split("\n").map((item) => item.trim()).filter(Boolean);
+              if (options.join("|") !== (current.options ?? []).join("|")) update({ options });
+            }}
+          />
         </Row>
       )}
       <Row label="Message d’erreur">
@@ -283,9 +300,15 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
   );
 }
 
-function TextSection({ binding, entities, onSet }: { binding?: TextBinding; entities: Entity[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
-  if (!entities.length) return null;
-  const current = binding ? (binding.aggregate === "count" ? `count|${binding.entity}` : binding.aggregate === "sum" ? `sum|${binding.entity}|${binding.field}` : `field|${binding.entity}|${binding.field}`) : "";
+/** The part of a text a typed value most likely replaces: its last word (« Bonjour Marie » → « Marie »). */
+function guessPart(text: string): string {
+  const words = text.trim().split(/\s+/);
+  return words.length > 1 ? words[words.length - 1].replace(/[.,!?;:]+$/, "") : text;
+}
+
+function TextSection({ text, binding, entities, typed, onSet }: { text: string; binding?: TextBinding; entities: Entity[]; typed: { name: string; label: string; screen: string }[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  if (!entities.length && !typed.length) return null;
+  const current = binding?.entity === "saisie" ? `field|saisie|${binding.field}` : binding ? (binding.aggregate === "count" ? `count|${binding.entity}` : binding.aggregate === "sum" ? `sum|${binding.entity}|${binding.field}` : `field|${binding.entity}|${binding.field}`) : "";
   return (
     <Section title="Affiche">
       <select
@@ -295,10 +318,20 @@ function TextSection({ binding, entities, onSet }: { binding?: TextBinding; enti
         onChange={(event) => {
           const [type, entityName, field] = event.target.value.split("|");
           if (!type) return void onSet(null);
+          if (type === "field" && entityName === "saisie") return void onSet({ entity: "saisie", field, part: guessPart(text) });
           void onSet(type === "field" ? { entity: entityName, field } : { entity: entityName, field: field ?? null, aggregate: type });
         }}
       >
         <option value="">Le texte de la maquette</option>
+        {typed.length > 0 && (
+          <optgroup label="Ce qui a été saisi dans le champ…">
+            {typed.map((field) => (
+              <option key={field.name} value={`field|saisie|${field.name}`}>
+                {field.label}{field.screen ? ` (${field.screen})` : ""}
+              </option>
+            ))}
+          </optgroup>
+        )}
         {entities.map((item) => (
           <optgroup key={item.name} label={item.label}>
             {item.fields.map((field) => (
@@ -315,6 +348,16 @@ function TextSection({ binding, entities, onSet }: { binding?: TextBinding; enti
           </optgroup>
         ))}
       </select>
+      {binding?.entity === "saisie" && (
+        <Row label="Remplace">
+          <LazyInput
+            value={binding.part ?? text}
+            placeholder={text}
+            onCommit={(value) => void onSet({ entity: "saisie", field: binding.field, part: value.trim() || text })}
+          />
+        </Row>
+      )}
+      {binding?.entity === "saisie" && <p className="hint">La partie du texte remplacée par la saisie : « Marie » dans « Bonjour Marie ».</p>}
     </Section>
   );
 }
@@ -367,6 +410,10 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
               </select>
             </Row>
           ))}
+          <label className="flex items-center gap-2 text-[13px] text-ink">
+            <input type="checkbox" checked={Boolean(current.sortable)} onChange={(event) => update({ sortable: event.target.checked })} />
+            Glisser-déposer pour réordonner, ou déplacer vers une autre liste de l’écran
+          </label>
           <Row label="Au clic ouvre">
             <select className={control} value={current.target ?? ""} onChange={(event) => update({ target: event.target.value || null })}>
               <option value="">Rien</option>

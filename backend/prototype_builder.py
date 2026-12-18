@@ -21,6 +21,7 @@ from mermaid_reader import MermaidError, read_mermaid
 from tree import scenario_of, state_screen_id
 from components import catalog as component_catalog
 from components import model_components
+import figma_data
 import layout as layout_ops
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
@@ -386,6 +387,10 @@ def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_s
 
     def visit(node: dict[str, Any]) -> dict[str, Any]:
         node = dict(node)
+        if node.get("reactions"):
+            node["reactions"] = _resolve_reactions(node["reactions"], frame_to_screen)
+            if not node["reactions"]:
+                node.pop("reactions")
         nav = node.get("nav")
         if nav and nav.get("kind") == "navigate":
             target = frame_to_screen.get(nav.get("frame"))
@@ -412,6 +417,30 @@ def _resolve_navigation(root: dict[str, Any], screen: dict[str, Any], frame_to_s
         return node
 
     return visit(root)
+
+
+def _resolve_reactions(reactions: list[dict[str, Any]], frame_to_screen: dict[str, str]) -> list[dict[str, Any]]:
+    """The Figma interactions point to frames: to screens in the model. An action towards a frame that
+    is not a screen of the prototype is left out."""
+    def actions_of(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for action in actions or []:
+            if action.get("kind") in ("navigate", "overlay", "swap"):
+                target = frame_to_screen.get(str(action.get("frame")))
+                if not target:
+                    continue
+                action = {**{key: value for key, value in action.items() if key != "frame"}, "screen": target}
+            elif action.get("kind") == "if":
+                action = {**action, "blocks": [{**block, "actions": actions_of(block.get("actions") or [])} for block in action.get("blocks") or []]}
+            out.append(action)
+        return out
+
+    resolved = []
+    for reaction in reactions:
+        actions = actions_of(reaction.get("actions") or [])
+        if actions:
+            resolved.append({**reaction, "actions": actions})
+    return resolved
 
 
 def build_model(project: dict[str, Any], result: Assembly, global_library: dict[str, Any] | None) -> dict[str, Any]:
@@ -451,6 +480,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             **({"state_of": screen["state_of"]} if screen.get("state_of") else {}),
             "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
         })
+    # Data and fields read in the Figma layers ({{…}}, lists, labels): the base the behaviours set in ProtoLab refine.
+    figma_entities, figma_seed = figma_data.apply(screens, analysis, bool(project.get("direct")))
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
         for module in result.modules
@@ -480,14 +511,18 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "start": result.start,
         "modules": [module for module in modules if module["screens"]],
         "screens": screens,
-        "entities": analysis.get("entities") or [],
-        "seed": analysis.get("seed") or {},
+        "entities": figma_data.apply_labels((analysis.get("entities") or []) + figma_entities, project.get("data_labels") or {}),
+        "seed": {**figma_seed, **(analysis.get("seed") or {})},
         "theme": theme_from([project.get("library"), global_library]),
     }
     # The components as set in ProtoLab: the variant of each state, the animation, the changes of look.
     model["components"] = model_components(component_catalog(model, project.get("components")))
     model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}
     model["variables"] = project.get("variables") or []
+    # Figma variables (set variable, conditions, texts and colours bound to them, modes).
+    model["figma_variables"], model["figma_collections"] = figma_data.variables_model(project)
+    # Fields whose typed value a text can show (« shows what was typed in … »).
+    model["typed_fields"] = figma_data.typed_fields(model["screens"])
     # The other format of a screen (desktop beside mobile): same links and behaviours, by layer names.
     by_id = {screen["id"]: screen for screen in model["screens"]}
     for source in result.screens:
