@@ -410,6 +410,10 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
               </select>
             </Row>
           ))}
+          <label className="flex items-center gap-2 text-[13px] text-ink">
+            <input type="checkbox" checked={Boolean(current.sortable)} onChange={(event) => update({ sortable: event.target.checked })} />
+            Glisser-déposer pour réordonner, ou déplacer vers une autre liste de l’écran
+          </label>
           <Row label="Au clic ouvre">
             <select className={control} value={current.target ?? ""} onChange={(event) => update({ target: event.target.value || null })}>
               <option value="">Rien</option>
