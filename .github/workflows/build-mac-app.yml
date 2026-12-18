@@ -32,7 +32,7 @@ jobs:
             # cryptography ne publie plus de version toute prête pour Mac Intel à partir de 49 : compilée
             # sur place, elle embarquerait un OpenSSL qui exige macOS 15.
             constraint: "cryptography<49"
-          - runner: macos-14
+          - runner: macos-15
             arch: apple
             constraint: ""
     runs-on: ${{ matrix.runner }}
