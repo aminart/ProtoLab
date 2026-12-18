@@ -313,7 +313,7 @@ python backend/launcher.py                          # http://127.0.0.1:8030
 
 Sous Windows : `install_windows.bat`, puis `start_app.bat`. L’exe se fabrique avec `build_exe.bat` (ou par la release GitHub).
 
-Sur Mac : `./install_mac.sh`, puis `./start_app_mac.sh` ou double-clic sur `Lancer ProtoLab.command`. Pas à pas : [README_MAC.md](README_MAC.md).
+Sur Mac : télécharger `ProtoLab.app` (Intel ou Apple, macOS 12 ou plus récent) sur la page des releases ; ou, depuis le code source, `./install_mac.sh` puis `./start_app_mac.sh`. Pas à pas : [README_MAC.md](README_MAC.md). L’app Mac se fabrique avec `pyinstaller ProtoLab.spec && scripts/build_mac_app.sh` (ou par la release GitHub).
 
 Développement de l’interface : `python backend/launcher.py --no-browser` et `npm run dev` dans `frontend` (5173, relaie `/api` et `/health` vers 8030).
 
@@ -355,7 +355,7 @@ Le numéro vit uniquement dans `VERSION`. Pour publier :
 2. relire le CHANGELOG ;
 3. fusionner la PR de version sur `main`.
 
-La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, et y joint `ProtoLab-X.Y.Z.exe` (`.github/workflows/release.yml`). Les builds Windows ne tournent que pour les releases (ou à la main).
+La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, et y joint `ProtoLab-X.Y.Z.exe` ainsi que `ProtoLab-X.Y.Z-mac-intel.zip` et `ProtoLab-X.Y.Z-mac-apple.zip` (`.github/workflows/release.yml`). Les builds Windows et Mac ne tournent que pour les releases (ou à la main) ; le build Mac tourne aussi sur une PR qui modifie sa recette.
 
 ## Limites
 

@@ -4,7 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.4.0] — 2026-12-18
+
 ### Ajouté
+- **Application Mac** : chaque version publie aussi `ProtoLab.app`, pour Mac Intel et pour Mac Apple (M1 et suivants), macOS 12 Monterey ou plus récent. Plus besoin d’installer Python ni Node.js sur Mac.
 - **Listes riches** : photos, icônes, couleurs et variantes propres à chaque élément d’une liste restent fidèles ; chaque donnée prend celles de l’élément de la maquette qui lui ressemble.
 - **Glisser et carrousels** : « glisser » de Figma devient un vrai geste ; les rangées qui défilent horizontalement s’aimantent et se glissent à la souris.
 - **Variables et conditions Figma** : définir une variable, si / sinon, changer de mode (clair / sombre) ; textes, visibilité et couleurs liés aux variables. Le plugin envoie les variables utilisées.
@@ -25,6 +28,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ### Sécurité
 - Le plugin Figma n’a pas d’origine web (« null »), comme une page piégée placée dans un cadre isolé. Seules les routes du plugin (`/api/import/figma…` : import d’écrans, de bibliothèque, liste des projets) l’acceptent, et seulement avec la clé de liaison du poste : sans elle, rien n’est importé. Toutes les autres routes refusent toujours ces requêtes.
+
 ### Corrigé
 - Le chargement après un clic se voit aussi sur un bouton qui a une variante « Chargement » (le libellé gardé de l’instance la rendait identique au repos).
 - Arbre : pendant un glisser, la zone « Autre format » apparaît sous les états et ne déplace plus la zone visée (une variante pouvait atterrir en « autre format »).

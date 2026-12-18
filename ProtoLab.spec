@@ -1,5 +1,7 @@
-# PyInstaller recipe for ProtoLab.exe (run build_exe.bat, or see README).
+# PyInstaller recipe for ProtoLab.exe (run build_exe.bat, or see README), and for the Mac app
+# (scripts/build_mac_app.sh: a folder build, wrapped in ProtoLab.app).
 import os
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -46,15 +48,21 @@ a = Analysis(
     excludes=["tkinter", "matplotlib", "IPython", "pandas", "numpy", "watchfiles", "uvloop", "yaml"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name="ProtoLab",
-    icon=icon if os.path.exists(icon) else None,
-    version=version_info,
-    console=True,
-    upx=False,
-)
+if sys.platform == "darwin":
+    # Mac: a folder (starts at once, nothing to unpack at each launch), put in ProtoLab.app by
+    # scripts/build_mac_app.sh.
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ProtoLab", console=True, upx=False)
+    coll = COLLECT(exe, a.binaries, a.datas, name="ProtoLab", upx=False)
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name="ProtoLab",
+        icon=icon if os.path.exists(icon) else None,
+        version=version_info,
+        console=True,
+        upx=False,
+    )
