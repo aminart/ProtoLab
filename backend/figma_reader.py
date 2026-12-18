@@ -30,6 +30,8 @@ SCALE_MODES = {"FILL": "cover", "CROP": "cover", "FIT": "contain", "TILE": "tile
 SCROLL_DIRECTIONS = {"VERTICAL_SCROLLING": "vertical", "HORIZONTAL_SCROLLING": "horizontal", "HORIZONTAL_AND_VERTICAL_SCROLLING": "both"}
 
 ROLE_PATTERNS = [
+    ("upload", re.compile(r"\b(upload|televerser|joindre|piece jointe|pieces jointes|deposer un fichier|deposez|glisser deposer|drop ?zone|file ?upload|ajouter un fichier|ajouter un document)\b")),
+    ("slider", re.compile(r"\b(slider|curseur|range slider)\b")),
     ("checkbox", re.compile(r"\b(checkbox|check box|case a cocher|case|toggle|switch|radio|interrupteur)\b")),
     ("input", re.compile(r"\b(input|champ|text ?field|textfield|textarea|text area|saisie|search ?bar|recherche|select|dropdown|liste deroulante|date ?picker|combobox|zone de texte|form field)\b")),
     ("button", re.compile(r"\b(button|bouton|btn|cta|link|lien|tab|onglet|chip)\b")),
@@ -39,6 +41,98 @@ MULTILINE = re.compile(r"\b(textarea|text area|zone de texte|commentaire|comment
 
 
 SAFE_URL = re.compile(r"^(https?://|mailto:|tel:)", re.I)
+
+
+TRIGGERS = {
+    "ON_CLICK": "click", "ON_TAP": "click", "ON_DRAG": "drag",
+    "ON_HOVER": "hover", "ON_PRESS": "press",
+    "MOUSE_ENTER": "enter", "MOUSE_LEAVE": "leave", "MOUSE_DOWN": "down", "MOUSE_UP": "up",
+    "AFTER_TIMEOUT": "timeout", "ON_KEY_DOWN": "key",
+}
+EASINGS = {
+    "LINEAR": "linear",
+    "EASE_IN": "cubic-bezier(0.42, 0, 1, 1)",
+    "EASE_OUT": "cubic-bezier(0, 0, 0.58, 1)",
+    "EASE_IN_AND_OUT": "cubic-bezier(0.42, 0, 0.58, 1)",
+    "EASE_IN_BACK": "cubic-bezier(0.3, -0.05, 0.7, -0.5)",
+    "EASE_OUT_BACK": "cubic-bezier(0.45, 1.45, 0.8, 1)",
+    "EASE_IN_AND_OUT_BACK": "cubic-bezier(0.7, -0.4, 0.4, 1.4)",
+    # Springs, approximated by a curve of the same feel.
+    "GENTLE": "cubic-bezier(0.34, 1.2, 0.64, 1)",
+    "QUICK": "cubic-bezier(0.2, 0.9, 0.3, 1.05)",
+    "BOUNCY": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+    "SLOW": "cubic-bezier(0.25, 1.1, 0.5, 1)",
+}
+
+
+def css_easing(easing: Any) -> str | None:
+    """The easing of a Figma transition, as a CSS timing function."""
+    if not isinstance(easing, dict):
+        return None
+    kind = easing.get("type")
+    if kind == "CUSTOM_CUBIC_BEZIER":
+        curve = easing.get("easingFunctionCubicBezier") or {}
+        try:
+            x1, y1, x2, y2 = (float(curve.get(key, 0)) for key in ("x1", "y1", "x2", "y2"))
+        except (TypeError, ValueError):
+            return None
+        return f"cubic-bezier({_num(min(max(x1, 0), 1))}, {_num(y1)}, {_num(min(max(x2, 0), 1))}, {_num(y2)})"
+    return EASINGS.get(str(kind or ""))
+
+
+EXPRESSION_FUNCTIONS = {
+    "ADDITION", "SUBTRACTION", "MULTIPLICATION", "DIVISION", "EQUALS", "NOT_EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL",
+    "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "AND", "OR", "NOT", "NEGATE", "VAR_MODE_LOOKUP",
+}
+
+
+def expression(data: Any, depth: int = 0) -> Any:
+    """A Figma variable value or expression, kept small: {"lit": …}, {"var": id} or {"fn": …, "args": […]}."""
+    if depth > 20 or not isinstance(data, dict):
+        return {"lit": None}
+    if data.get("type") == "VARIABLE_ALIAS" and data.get("id"):
+        return {"var": str(data["id"])}
+    value = data.get("value")
+    if isinstance(value, dict):
+        if value.get("type") == "VARIABLE_ALIAS" and value.get("id"):
+            return {"var": str(value["id"])}
+        if value.get("expressionFunction") in EXPRESSION_FUNCTIONS:
+            return {"fn": value["expressionFunction"], "args": [expression(arg, depth + 1) for arg in value.get("expressionArguments") or []]}
+        if {"r", "g", "b"} <= set(value):
+            return {"lit": css_color(value)}
+        return {"lit": None}
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return {"lit": value}
+    return {"lit": None}
+
+
+def _alias(value: Any) -> str | None:
+    if isinstance(value, list):
+        value = value[0] if value else None
+    if isinstance(value, dict) and value.get("type") == "VARIABLE_ALIAS" and value.get("id"):
+        return str(value["id"])
+    return None
+
+
+def variable_bindings(node: dict[str, Any]) -> dict[str, str] | None:
+    """Properties of a layer bound to Figma variables: its text, its visibility, its colour."""
+    bound = node.get("boundVariables") or {}
+    out: dict[str, str] = {}
+    text = _alias(bound.get("characters"))
+    if text:
+        out["text"] = text
+    visible = _alias(bound.get("visible"))
+    if visible:
+        out["visible"] = visible
+    fill = _alias(bound.get("fills"))
+    if not fill:
+        for paint in node.get("fills") or []:
+            if isinstance(paint, dict) and paint.get("type") == "SOLID":
+                fill = _alias((paint.get("boundVariables") or {}).get("color"))
+                break
+    if fill:
+        out["color" if node.get("type") == "TEXT" else "fill"] = fill
+    return out or None
 
 
 class FigmaError(ValueError):
@@ -545,7 +639,7 @@ class Converter:
         names.append(str(node.get("name") or ""))
         for kind, pattern in ROLE_PATTERNS:
             if any(pattern.search(normalize(name)) for name in names if name):
-                if not any(child.get("type") == "TEXT" for child in iter_nodes(node)) and kind != "checkbox":
+                if not any(child.get("type") == "TEXT" for child in iter_nodes(node)) and kind not in ("checkbox", "slider"):
                     return None
                 return kind
         return None
@@ -569,8 +663,85 @@ class Converter:
         transition = action.get("transition") or {}
         if not transition.get("type"):
             return None
-        return {"type": str(transition["type"]), "direction": str(transition.get("direction") or ""),
-                "duration": round(float(transition.get("duration") or 0.3) * 1000)}
+        out = {"type": str(transition["type"]), "direction": str(transition.get("direction") or ""),
+               "duration": round(float(transition.get("duration") or 0.3) * 1000)}
+        easing = css_easing(transition.get("easing"))
+        if easing:
+            out["easing"] = easing
+        return out
+
+    def _actions(self, actions: list[Any]) -> list[dict[str, Any]]:
+        """The actions of one Figma interaction, in order, as the player runs them."""
+        out: list[dict[str, Any]] = []
+        for action in actions or []:
+            if not isinstance(action, dict):
+                continue
+            kind = action.get("type")
+            item: dict[str, Any] | None = None
+            if kind == "NODE":
+                navigation = action.get("navigation") or "NAVIGATE"
+                destination = str(action.get("destinationId") or "")
+                if not destination:
+                    continue
+                if navigation in ("NAVIGATE", "OVERLAY", "SWAP"):
+                    item = {"kind": {"NAVIGATE": "navigate", "OVERLAY": "overlay", "SWAP": "swap"}[navigation], "frame": destination}
+                elif navigation == "SCROLL_TO":
+                    item = {"kind": "scroll", "node": destination}
+                elif navigation == "CHANGE_TO":
+                    props = variant_props((self.figma.components.get(destination) or {}).get("name", ""))
+                    if props:
+                        item = {"kind": "change", "props": props}
+                if item:
+                    transition = self._transition(action)
+                    if transition:
+                        item["transition"] = transition
+            elif kind == "SET_VARIABLE" and action.get("variableId"):
+                item = {"kind": "setvar", "variable": str(action["variableId"]), "value": expression(action.get("variableValue"))}
+            elif kind == "SET_VARIABLE_MODE" and action.get("variableCollectionId") and action.get("variableModeId"):
+                item = {"kind": "setmode", "collection": str(action["variableCollectionId"]), "mode": str(action["variableModeId"])}
+            elif kind == "CONDITIONAL":
+                blocks = []
+                for block in action.get("conditionalBlocks") or []:
+                    if not isinstance(block, dict):
+                        continue
+                    inner = self._actions(block.get("actions") or [])
+                    condition = block.get("condition")
+                    blocks.append({"condition": expression(condition) if condition else None, "actions": inner})
+                if blocks:
+                    item = {"kind": "if", "blocks": blocks}
+            elif kind == "BACK":
+                item = {"kind": "back"}
+            elif kind == "CLOSE":
+                item = {"kind": "close"}
+            elif kind == "URL" and action.get("url") and SAFE_URL.match(str(action["url"]).strip()):
+                item = {"kind": "url", "url": str(action["url"]).strip()}
+            if item:
+                out.append(item)
+        return out
+
+    def _reactions(self, node: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every interaction of the layer as in the Figma prototype: its trigger (click, hover, press,
+        delay, key…) and the list of its actions."""
+        reactions: list[dict[str, Any]] = []
+        for interaction in node.get("interactions") or []:
+            if not isinstance(interaction, dict):
+                continue
+            trigger = interaction.get("trigger") or {}
+            kind = TRIGGERS.get(str(trigger.get("type") or ""))
+            actions = self._actions(interaction.get("actions") or [])
+            if not kind or not actions:
+                continue
+            reaction: dict[str, Any] = {"trigger": kind, "actions": actions}
+            delay = trigger.get("timeout") if kind == "timeout" else trigger.get("delay")
+            if isinstance(delay, (int, float)) and delay > 0:
+                reaction["delay"] = round(float(delay) * 1000)
+            if kind == "key":
+                codes = [int(code) for code in trigger.get("keyCodes") or [] if isinstance(code, (int, float))]
+                if not codes:
+                    continue
+                reaction["keys"] = codes
+            reactions.append(reaction)
+        return reactions
 
     def _navigation(self, node: dict[str, Any]) -> dict[str, Any] | None:
         for interaction in node.get("interactions") or []:
@@ -629,7 +800,8 @@ class Converter:
         }
 
     def convert(self, node: dict[str, Any], parent: dict[str, Any] | None = None, in_control: bool = False) -> dict[str, Any] | None:
-        if node.get("visible") is False:
+        if node.get("visible") is False and not _alias((node.get("boundVariables") or {}).get("visible")):
+            # Hidden in Figma; a layer whose visibility follows a variable is kept, shown when it holds.
             return None
         kind = node.get("type")
         box = _box(node)
@@ -646,6 +818,12 @@ class Converter:
         change = self._change(node)
         if change:
             out["change"] = change
+        reactions = self._reactions(node)
+        if reactions:
+            out["reactions"] = reactions
+        bound = variable_bindings(node)
+        if bound:
+            out["vars"] = bound
         # Fixed while the screen scrolls (header, tab bar), or sticky.
         behavior = node.get("scrollBehavior") or ("FIXED" if node.get("isFixed") else None)
         if behavior == "FIXED" and parent is not None and self.root_box is not None:
@@ -721,6 +899,11 @@ class Converter:
                 style["overflowY"] = "auto"
             if scroll in ("horizontal", "both"):
                 style["overflowX"] = "auto"
+            if scroll == "horizontal":
+                # A carousel: the cards snap into place, and a mouse can drag it.
+                style["scrollSnapType"] = "x proximity"
+                style["scrollBehavior"] = "smooth"
+                out["hscroll"] = True
         elif scroll:
             out["scroll"] = scroll
 
@@ -760,6 +943,8 @@ class Converter:
             for child in converted:
                 if child:
                     child["style"]["flexShrink"] = "0"
+                    if scroll == "horizontal":
+                        child["style"]["scrollSnapAlign"] = "start"
         out["children"] = [child for child in converted if child]
         return out
 

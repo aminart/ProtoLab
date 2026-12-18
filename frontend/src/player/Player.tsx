@@ -9,7 +9,7 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
-import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind } from "./types";
+import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
 import { adaptVariant, findVariant, sameProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
 
@@ -37,11 +37,20 @@ interface PlayerState {
   vars: Record<string, unknown>;
   /** Screens where an action failed in the « panne » scenario: their « erreur » state shows. */
   failed: string[];
+  /** What the tester typed, by field name: shown by {{nom}} texts and in the same field on other screens. */
+  typed: Record<string, string>;
+  /** Figma variables changed during the test (« set variable »), by id. */
+  fvars: Record<string, unknown>;
+  /** Mode chosen for a collection of Figma variables (light / dark…), by collection id. */
+  modes: Record<string, string>;
 }
 
 interface RenderContext {
   key: string;
-  record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean };
+  record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean;
+    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[];
+    /** The item can be dragged: its list (container) and its place in it. */
+    drag?: { list: string; index: number; vertical: boolean; last: boolean } };
   input?: PNode;
   /** The field is drawn with its own variant (Error, Focus): no generic error style. */
   inputVariant?: boolean;
@@ -53,6 +62,129 @@ interface RenderContext {
 }
 
 const SELECTED = "#4B5BEF";
+const SELF = "\u0000self";
+
+/** Where the named layers of an element are (names seen once only), and the element itself. */
+function namedRects(element: HTMLElement): Map<string, DOMRect> {
+  const counts = new Map<string, number>();
+  const rects = new Map<string, DOMRect>();
+  element.querySelectorAll<HTMLElement>("[data-pl-name]").forEach((item) => {
+    const name = item.dataset.plName ?? "";
+    if (!name) return;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    rects.set(name, item.getBoundingClientRect());
+  });
+  for (const [name, count] of counts) if (count > 1) rects.delete(name);
+  rects.set(SELF, element.getBoundingClientRect());
+  return rects;
+}
+
+/** Moves and resizes an element from where it was to where it is now. */
+function flipMove(element: HTMLElement, from: DOMRect, scale: number, duration: number, easing?: string): void {
+  const to = element.getBoundingClientRect();
+  if (!to.width || !to.height || typeof element.animate !== "function") return;
+  const dx = (from.left - to.left) / scale;
+  const dy = (from.top - to.top) / scale;
+  const sx = from.width / to.width;
+  const sy = from.height / to.height;
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) return;
+  element.animate(
+    [{ transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: "0 0", transform: "none" }],
+    { duration, easing: easing ?? "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+  );
+}
+
+function walkNodes(node: PNode | null | undefined, visit: (node: PNode) => void): void {
+  if (!node) return;
+  visit(node);
+  for (const child of node.children ?? []) walkNodes(child, visit);
+}
+
+type Handlers = Record<string, (event: never) => void>;
+
+type VarState = { model: Model; fvars: Record<string, unknown>; modes: Record<string, string> };
+
+/** The current value of a Figma variable: changed during the test, else its value in the current mode. */
+export function variableValue(id: string, state: VarState, depth = 0): unknown {
+  if (depth > 20) return null;
+  if (Object.prototype.hasOwnProperty.call(state.fvars, id)) return state.fvars[id];
+  const variable = state.model.figma_variables?.[id];
+  if (!variable) return null;
+  const collection = state.model.figma_collections?.[variable.collection];
+  const mode = state.modes[variable.collection] ?? collection?.default ?? Object.keys(variable.values)[0];
+  const value = variable.values[mode] ?? Object.values(variable.values)[0];
+  if (value && typeof value === "object" && "var" in (value as Record<string, unknown>)) return variableValue(String((value as { var: string }).var), state, depth + 1);
+  return value ?? null;
+}
+
+const toNumber = (value: unknown): number => (typeof value === "number" ? value : typeof value === "boolean" ? Number(value) : parseFloat(String(value ?? "")) || 0);
+
+/** A Figma expression (« si panier > 0 », « compteur + 1 »). */
+export function evaluate(expr: Expr | null | undefined, state: VarState): unknown {
+  if (!expr) return null;
+  if ("lit" in expr) return expr.lit;
+  if ("var" in expr) return variableValue(expr.var, state);
+  const args = expr.args.map((arg) => evaluate(arg, state));
+  const [a, b] = args;
+  switch (expr.fn) {
+    case "ADDITION": return typeof a === "string" || typeof b === "string" ? `${a ?? ""}${b ?? ""}` : toNumber(a) + toNumber(b);
+    case "SUBTRACTION": return toNumber(a) - toNumber(b);
+    case "MULTIPLICATION": return toNumber(a) * toNumber(b);
+    case "DIVISION": return toNumber(b) === 0 ? 0 : toNumber(a) / toNumber(b);
+    case "EQUALS": return a === b || String(a) === String(b);
+    case "NOT_EQUAL": return !(a === b || String(a) === String(b));
+    case "LESS_THAN": return toNumber(a) < toNumber(b);
+    case "LESS_THAN_OR_EQUAL": return toNumber(a) <= toNumber(b);
+    case "GREATER_THAN": return toNumber(a) > toNumber(b);
+    case "GREATER_THAN_OR_EQUAL": return toNumber(a) >= toNumber(b);
+    case "AND": return args.every(Boolean);
+    case "OR": return args.some(Boolean);
+    case "NOT": return !a;
+    case "NEGATE": return -toNumber(a);
+    default: return null;
+  }
+}
+
+const SECRET = /mot de passe|password|mdp/i;
+const isSecret = (input: PNode | undefined): boolean => Boolean(input && SECRET.test(`${input.input?.label ?? ""} ${input.name}`));
+
+function hasIcon(node: PNode | undefined): boolean {
+  if (!node) return false;
+  return node.type === "svg" || (node.children ?? []).some(hasIcon);
+}
+
+function showValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") return Number.isInteger(value) ? String(value) : value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  return String(value);
+}
+
+/** Which item of the mockup a record resembles most (same values), for the photos, icons and badges. */
+function originalIndex(record: DataRecord, originals: Record<string, unknown>[]): number {
+  let best = -1;
+  let score = 0;
+  originals.forEach((original, index) => {
+    const same = Object.entries(original).filter(([key, value]) => String(record[key] ?? "") === String(value ?? "")).length;
+    if (same > score) {
+      score = same;
+      best = index;
+    }
+  });
+  if (best >= 0) return best;
+  let hash = 0;
+  for (const char of record.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return originals.length ? hash % originals.length : 0;
+}
+
+/** Two sets of event handlers on one element: both run. */
+function mergeHandlers(first: Handlers, second: Handlers): Handlers {
+  const merged: Handlers = { ...first };
+  for (const [name, handler] of Object.entries(second)) {
+    const before = merged[name];
+    merged[name] = before ? (event: never) => { before(event); handler(event); } : handler;
+  }
+  return merged;
+}
 
 function initialState(model: Model, screen?: string | null, profile?: string | null): PlayerState {
   const profileStart = model.profiles?.find((item) => item.id === profile)?.start;
@@ -68,6 +200,9 @@ function initialState(model: Model, screen?: string | null, profile?: string | n
     transition: null,
     vars: Object.fromEntries((model.variables ?? []).map((variable) => [variable.name, variable.initial])),
     failed: [],
+    typed: {},
+    fvars: {},
+    modes: {},
   };
 }
 
@@ -102,7 +237,7 @@ function animation(transition: Transition | null | undefined): CSSProperties | u
   const duration = Math.max(80, Math.min(transition.duration || 300, 1500));
   const moving = /MOVE|PUSH|SLIDE/.test(transition.type) && !/OUT/.test(transition.type);
   const name = moving ? { LEFT: "pl-in-left", RIGHT: "pl-in-right", TOP: "pl-in-up", BOTTOM: "pl-in-down" }[transition.direction] ?? "pl-fade" : "pl-fade";
-  return { animation: `${name} ${duration}ms cubic-bezier(.2,.7,.3,1) both` };
+  return { animation: `${name} ${duration}ms ${transition.easing ?? "cubic-bezier(.2,.7,.3,1)"} both` };
 }
 
 const OVERLAY_ALIGN: Record<OverlaySettings["position"], CSSProperties> = {
@@ -173,6 +308,20 @@ export const Player = forwardRef<PlayerHandle, {
   const [pressed, setPressed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [editHover, setEditHover] = useState<string | null>(null);
+  // Passwords shown in clear (the eye of the field).
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  // A drag in progress: a « drag » interaction of Figma, or a carousel dragged with the mouse.
+  const dragStart = useRef<{ x: number; y: number; id: string } | null>(null);
+  // Drag and drop of a list item: what is dragged, and where it would land.
+  const dragged = useRef<{ entity: string; id: string; list: string } | null>(null);
+  const [dropAt, setDropAt] = useState<{ list: string; index: number } | null>(null);
+  // The latest drop place, read when the finger lifts (the state of the render may be older).
+  const dropRef = useRef<{ list: string; index: number } | null>(null);
+  // How to move a record into each list shown (screen and overlay each have their own).
+  const movers = useRef(new Map<string, (list: string, index: number) => void>());
+  // A drag with the finger just ended: the tap that follows is not a click.
+  const touchDragged = useRef(false);
+  const panning = useRef<{ el: HTMLElement; x: number; left: number; moved: boolean; snap: string; behavior: string } | null>(null);
   const editing = mode === "edit";
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -231,6 +380,124 @@ export const Player = forwardRef<PlayerHandle, {
     });
   }, [model.settings?.transition, snapshot]);
 
+  /** A layer opened « while hovering / while pressing »: it closes when the pointer leaves. */
+  const temporary = useRef<string | null>(null);
+  /** Smart animation inside an instance that changes variant: where its named layers were. */
+  const variantFlip = useRef<{ id: string; rects: Map<string, DOMRect>; transition: Transition } | null>(null);
+
+  /** The actions of a Figma interaction, in order: go to a screen, open, swap or close an overlay,
+   * scroll to a layer, change the variant of the instance, open a web link. */
+  const runFigma = useCallback(function runFigma(actions: FigmaAction[], node: PNode | null, screenId: string, options: { temporary?: boolean } = {}): void {
+    for (const action of actions) {
+      const transition = action.transition ?? null;
+      if (action.kind === "navigate" && action.screen) {
+        if (options.temporary) temporary.current = `nav:${action.screen}`;
+        go(action.screen, { transition });
+      } else if (action.kind === "overlay" && action.screen) {
+        if (options.temporary) temporary.current = action.screen;
+        go(action.screen, { overlay: true, transition });
+      } else if (action.kind === "swap" && action.screen && screens.has(action.screen)) {
+        const target = action.screen;
+        setState((current) => (current.overlay ? { ...current, overlay: target, transition } : { ...current, screen: target, transition }));
+      } else if (action.kind === "back") {
+        back();
+      } else if (action.kind === "close") {
+        setState((current) => ({ ...current, overlay: null }));
+      } else if (action.kind === "scroll" && action.node) {
+        const selector = `[data-pl-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(action.node) : action.node}"]`;
+        rootRef.current?.querySelector<HTMLElement>(selector)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (action.kind === "change" && node && action.props) {
+        if (transition?.type === "SMART_ANIMATE") {
+          const element = rootRef.current?.querySelector<HTMLElement>(`[data-pl-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(node.id) : node.id}"]`);
+          if (element) variantFlip.current = { id: node.id, rects: namedRects(element), transition };
+        }
+        const key = `${screenId}:${node.id}`;
+        const props = action.props;
+        setState((current) => ({ ...current, variants: { ...current.variants, [key]: { ...(current.variants[key] ?? node.component?.props ?? {}), ...props } } }));
+      } else if (action.kind === "url" && action.url && /^(https?:\/\/|mailto:|tel:)/i.test(action.url)) {
+        window.open(action.url, "_blank", "noopener,noreferrer");
+      } else if (action.kind === "setvar" && action.variable) {
+        const variable = action.variable;
+        const current = stateRef.current;
+        const value = evaluate(action.value, { model, fvars: current.fvars, modes: current.modes });
+        stateRef.current = { ...current, fvars: { ...current.fvars, [variable]: value } };
+        setState((state) => ({ ...state, fvars: { ...state.fvars, [variable]: value } }));
+      } else if (action.kind === "setmode" && action.collection && action.mode) {
+        const { collection, mode } = action;
+        stateRef.current = { ...stateRef.current, modes: { ...stateRef.current.modes, [collection]: mode } };
+        setState((state) => ({ ...state, modes: { ...state.modes, [collection]: mode } }));
+      } else if (action.kind === "if") {
+        const current = stateRef.current;
+        const block = (action.blocks ?? []).find((item) => !item.condition || Boolean(evaluate(item.condition, { model, fvars: current.fvars, modes: current.modes })));
+        if (block) runFigma(block.actions, node, screenId, options);
+      }
+    }
+  }, [go, back, screens, model]);
+
+  const closeTemporary = useCallback(() => {
+    const opened = temporary.current;
+    temporary.current = null;
+    if (!opened) return;
+    if (opened.startsWith("nav:")) return back();
+    setState((current) => (current.overlay === opened ? { ...current, overlay: null } : current));
+  }, [back]);
+
+  // « After delay » interactions: once each time a screen (or an overlay) is shown, as in Figma.
+  const armTimeouts = useCallback((id: string | null) => {
+    if (!id || editing) return () => undefined;
+    const timers: number[] = [];
+    walkNodes(screens.get(id)?.root, (node) => {
+      for (const reaction of node.reactions ?? []) {
+        if (reaction.trigger === "timeout") timers.push(window.setTimeout(() => runFigma(reaction.actions, node, id), reaction.delay ?? 800));
+      }
+    });
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [editing, screens, runFigma]);
+  useEffect(() => armTimeouts(state.screen), [state.screen, armTimeouts]);
+  useEffect(() => armTimeouts(state.overlay), [state.overlay, armTimeouts]);
+
+  // « Key pressed » interactions (the overlay first, then the screen under it).
+  useEffect(() => {
+    if (editing) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && event.key !== "Escape") return;
+      for (const id of [stateRef.current.overlay, stateRef.current.screen]) {
+        if (!id) continue;
+        let found: { node: PNode; reaction: Reaction } | null = null;
+        walkNodes(screens.get(id)?.root, (node) => {
+          for (const reaction of node.reactions ?? []) {
+            if (!found && reaction.trigger === "key" && reaction.keys?.includes(event.keyCode)) found = { node, reaction };
+          }
+        });
+        if (found) {
+          event.preventDefault();
+          const { node, reaction } = found as { node: PNode; reaction: Reaction };
+          runFigma(reaction.actions, node, id);
+          return;
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editing, screens, runFigma]);
+
+  // Smart animation of an instance that changed variant: its layers of the same name move and resize.
+  useLayoutEffect(() => {
+    const before = variantFlip.current;
+    variantFlip.current = null;
+    const root = rootRef.current;
+    if (!before || !root || editing) return;
+    const element = root.querySelector<HTMLElement>(`[data-pl-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(before.id) : before.id}"]`);
+    if (!element) return;
+    const scale = root.getBoundingClientRect().width / Math.max(root.offsetWidth, 1) || 1;
+    const after = namedRects(element);
+    for (const [name, from] of before.rects) {
+      const target = name === SELF ? element : [...element.querySelectorAll<HTMLElement>("[data-pl-name]")].find((item) => item.dataset.plName === name);
+      if (target && after.has(name)) flipMove(target, from, scale, before.transition.duration || 300, before.transition.easing);
+    }
+  }, [state.variants, editing]);
+
   // Smart animation: the layers found on both screens move and resize from where they were.
   useLayoutEffect(() => {
     const before = flip.current;
@@ -255,7 +522,7 @@ export const Player = forwardRef<PlayerHandle, {
       const sy = from.height / to.height;
       element.animate(
         [{ transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: "0 0", transform: "none" }],
-        { duration, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+        { duration, easing: state.transition?.easing ?? "cubic-bezier(0.2, 0.8, 0.2, 1)" },
       );
     };
     const moved = new Set<HTMLElement>();
@@ -333,13 +600,279 @@ export const Player = forwardRef<PlayerHandle, {
   const chooseVariants = (changes: Record<string, Record<string, string>>) =>
     setState((current) => ({ ...current, variants: { ...current.variants, ...Object.fromEntries(Object.entries(changes).map(([id, props]) => [variantKey(id), props])) } }));
 
+  const varState = { model, fvars: state.fvars, modes: state.modes };
+  /** A layer of a list item that changes from one item to the next: the one of the matching item of the mockup. */
+  const swapped = (node: PNode, ctx: RenderContext): PNode | null => {
+    const choices = ctx.record?.swaps?.[node.id];
+    if (!choices?.length || !ctx.record) return null;
+    const index = originalIndex(ctx.record.record, ctx.record.originals ?? []);
+    const id = choices[Math.min(index, choices.length - 1)];
+    if (!id || id === node.id) return null;
+    return nodesById.get(id)?.node ?? null;
+  };
+  /** Hidden by a Figma variable (« visible » bound to a variable that is false). */
+  const hiddenByVariable = (node: PNode): boolean => Boolean(node.vars?.visible && !editing && !variableValue(node.vars.visible, varState));
+
+  const reactionsOf = (node: PNode, trigger: ReactionTrigger): Reaction[] => (node.reactions ?? []).filter((reaction) => reaction.trigger === trigger);
+
+  /** Hover, press, pointer enter / leave / down / up interactions of Figma. A variant change on hover
+   * or press is drawn by the component states; the other actions run here. */
+  const figmaHandlers = (node: PNode): Handlers => {
+    if (editing || !node.reactions?.length) return {};
+    const notOnlyChange = (reaction: Reaction) => reaction.actions.some((action) => action.kind !== "change");
+    const hover = reactionsOf(node, "hover").filter(notOnlyChange);
+    const press = reactionsOf(node, "press").filter(notOnlyChange);
+    const enter = reactionsOf(node, "enter");
+    const leave = reactionsOf(node, "leave");
+    const down = reactionsOf(node, "down");
+    const up = reactionsOf(node, "up");
+    const run = (list: Reaction[], isTemporary = false) => {
+      for (const reaction of list) {
+        const start = () => runFigma(reaction.actions, node, screen.id, { temporary: isTemporary });
+        if (reaction.delay && !isTemporary) window.setTimeout(start, reaction.delay);
+        else start();
+      }
+    };
+    const handlers: Handlers = {};
+    const drag = reactionsOf(node, "drag");
+    if (drag.length) {
+      // « On drag »: a swipe of at least 24 px runs the actions (a carousel, a card swiped away).
+      handlers.onPointerDown = ((event: React.PointerEvent) => { dragStart.current = { x: event.clientX, y: event.clientY, id: node.id }; }) as Handlers[string];
+      handlers.onPointerUp = ((event: React.PointerEvent) => {
+        const start = dragStart.current;
+        dragStart.current = null;
+        if (start && start.id === node.id && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 24) run(drag);
+      }) as Handlers[string];
+    }
+    if (hover.length || enter.length) handlers.onMouseEnter = () => { run(hover, true); run(enter); };
+    if (hover.length || leave.length) handlers.onMouseLeave = () => { if (hover.length) closeTemporary(); run(leave); };
+    if (press.length || down.length) handlers.onMouseDown = () => { run(press, true); run(down); };
+    if (press.length || up.length) handlers.onMouseUp = () => { if (press.length) closeTemporary(); run(up); };
+    return handlers;
+  };
+
+  /** A carousel dragged with the mouse (on a phone, the finger already scrolls it). */
+  const carouselHandlers = (node: PNode): Handlers => {
+    if (editing || !node.hscroll) return {};
+    const end = () => {
+      const pan = panning.current;
+      if (!pan) return;
+      pan.el.style.scrollSnapType = pan.snap;
+      pan.el.style.scrollBehavior = pan.behavior;
+      window.setTimeout(() => { if (panning.current === pan) panning.current = null; }, 0);
+    };
+    return {
+      onPointerDown: ((event: React.PointerEvent<HTMLElement>) => {
+        if (event.pointerType !== "mouse") return;
+        const el = event.currentTarget;
+        panning.current = { el, x: event.clientX, left: el.scrollLeft, moved: false, snap: el.style.scrollSnapType, behavior: el.style.scrollBehavior };
+      }) as Handlers[string],
+      onPointerMove: ((event: React.PointerEvent<HTMLElement>) => {
+        const pan = panning.current;
+        if (!pan || pan.el !== event.currentTarget || !(event.buttons & 1)) return;
+        const dx = event.clientX - pan.x;
+        if (!pan.moved && Math.abs(dx) > 4) {
+          pan.moved = true;
+          pan.el.style.scrollSnapType = "none";
+          pan.el.style.scrollBehavior = "auto";
+        }
+        if (pan.moved) pan.el.scrollLeft = pan.left - dx;
+      }) as Handlers[string],
+      onPointerUp: end as Handlers[string],
+      onPointerLeave: end as Handlers[string],
+      // A drag is not a click on the card under the pointer.
+      onClickCapture: ((event: React.MouseEvent) => {
+        if (panning.current?.moved) {
+          event.stopPropagation();
+          event.preventDefault();
+        }
+      }) as Handlers[string],
+    };
+  };
+
+  /** Moves a record to a place in a list of the screen: the same list (new order) or another one,
+   * of the same object or not (a card moved from « À faire » to « En cours »). */
+  function moveRecord(toList: string, index: number) {
+    const from = dragged.current;
+    dragged.current = null;
+    setDropAt(null);
+    const target = behaviors.lists?.[toList];
+    if (!from || !target) return;
+    const visible = listRecords(target).filter((record) => !(record.id === from.id && from.entity === target.entity));
+    const before = visible[index];
+    setState((current) => {
+      const source = current.data[from.entity] ?? [];
+      const moving = source.find((record) => record.id === from.id);
+      if (!moving) return current;
+      const data = { ...current.data, [from.entity]: source.filter((record) => record.id !== from.id) };
+      const destination = [...(data[target.entity] ?? [])];
+      const record = target.entity !== from.entity && destination.some((item) => item.id === moving.id) ? { ...moving, id: `${moving.id}_${Date.now().toString(36)}` } : moving;
+      const at = before ? destination.findIndex((item) => item.id === before.id) : -1;
+      destination.splice(at >= 0 ? at : destination.length, 0, record);
+      return { ...current, data: { ...data, [target.entity]: destination } };
+    });
+  }
+
+  const dropIndex = (event: React.DragEvent<HTMLElement>, index: number, vertical: boolean) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const after = vertical ? event.clientY > box.top + box.height / 2 : event.clientX > box.left + box.width / 2;
+    return after ? index + 1 : index;
+  };
+
+  /** A list item that can be dragged, and a place where another one can be dropped. */
+  /** Where a finger is: the item it is over (before or after it), or the list under it. */
+  const dropUnder = (x: number, y: number): { list: string; index: number } | null => {
+    const element = document.elementFromPoint(x, y) as HTMLElement | null;
+    const item = element?.closest<HTMLElement>("[data-pl-drag-list]");
+    if (item) {
+      const box = item.getBoundingClientRect();
+      const vertical = item.dataset.plDragVertical === "1";
+      const after = vertical ? y > box.top + box.height / 2 : x > box.left + box.width / 2;
+      return { list: item.dataset.plDragList ?? "", index: Number(item.dataset.plDragIndex ?? 0) + (after ? 1 : 0) };
+    }
+    const list = element?.closest<HTMLElement>("[data-pl-drop-list]");
+    return list ? { list: list.dataset.plDropList ?? "", index: Number(list.dataset.plDropCount ?? 0) } : null;
+  };
+
+  /** Drag with the finger (phones, tablets): press and hold, then move. A quick swipe still scrolls. */
+  const touchDrag = (event: React.PointerEvent<HTMLElement>, entity: string, id: string, list: string) => {
+    if (event.pointerType === "mouse") return;
+    const element = event.currentTarget;
+    const start = { x: event.clientX, y: event.clientY };
+    let active = false;
+    const blockScroll = (touch: TouchEvent) => { if (active) touch.preventDefault(); };
+    const finish = (drop: boolean) => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("touchmove", blockScroll);
+      if (!active) return;
+      element.style.transform = "";
+      element.style.transition = "";
+      element.style.boxShadow = "";
+      element.style.pointerEvents = "";
+      element.style.zIndex = "";
+      touchDragged.current = true;
+      window.setTimeout(() => { touchDragged.current = false; }, 400);
+      const target = dropRef.current;
+      dropRef.current = null;
+      if (drop && target) {
+        const listId = target.list;
+        // The same move as with the mouse.
+        movers.current.get(listId)?.(listId, target.index);
+      } else {
+        dragged.current = null;
+        setDropAt(null);
+      }
+    };
+    const move = (moving: PointerEvent) => {
+      if (moving.pointerId !== event.pointerId) return;
+      const dx = moving.clientX - start.x;
+      const dy = moving.clientY - start.y;
+      if (!active) {
+        if (Math.hypot(dx, dy) > 8) finish(false);  // a swipe: the page scrolls
+        return;
+      }
+      element.style.transform = `translate(${dx}px, ${dy}px) scale(1.03)`;
+      const target = dropUnder(moving.clientX, moving.clientY);
+      dropRef.current = target;
+      setDropAt((current) => (current?.list === target?.list && current?.index === target?.index ? current : target));
+    };
+    const up = (lifted: PointerEvent) => { if (lifted.pointerId === event.pointerId) finish(true); };
+    const cancel = () => finish(false);
+    const timer = window.setTimeout(() => {
+      active = true;
+      dragged.current = { entity, id, list };
+      element.style.transition = "none";
+      element.style.boxShadow = "0 12px 28px rgba(16, 24, 40, 0.25)";
+      element.style.pointerEvents = "none";
+      element.style.zIndex = "50";
+      element.style.transform = "scale(1.03)";
+      navigator.vibrate?.(15);
+    }, 250);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("touchmove", blockScroll, { passive: false });
+  };
+
+  const itemDragHandlers = (ctx: RenderContext): Handlers => {
+    const drag = ctx.record?.drag;
+    if (editing || !drag || !ctx.record) return {};
+    const { entity, record } = ctx.record;
+    return {
+      onPointerDown: ((event: React.PointerEvent<HTMLElement>) => touchDrag(event, entity, record.id, drag.list)) as Handlers[string],
+      // The long press of a phone opens no menu on an item that can be dragged.
+      onContextMenu: ((event: React.MouseEvent) => event.preventDefault()) as Handlers[string],
+      onClickCapture: ((event: React.MouseEvent) => {
+        if (touchDragged.current) {
+          event.stopPropagation();
+          event.preventDefault();
+        }
+      }) as Handlers[string],
+      onDragStart: ((event: React.DragEvent) => {
+        event.stopPropagation();
+        dragged.current = { entity, id: record.id, list: drag.list };
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", record.id);
+      }) as Handlers[string],
+      onDragEnd: (() => { dragged.current = null; setDropAt(null); }) as Handlers[string],
+      onDragOver: ((event: React.DragEvent<HTMLElement>) => {
+        if (!dragged.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const index = dropIndex(event, drag.index, drag.vertical);
+        if (dropAt?.list !== drag.list || dropAt.index !== index) setDropAt({ list: drag.list, index });
+      }) as Handlers[string],
+      onDrop: ((event: React.DragEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        moveRecord(drag.list, dropIndex(event, drag.index, drag.vertical));
+      }) as Handlers[string],
+    };
+  };
+
+  /** The list itself takes a drop below its items (and an empty column of a kanban). */
+  const listDropHandlers = (node: PNode, count: number): Handlers => {
+    if (editing || !behaviors.lists?.[node.id]?.sortable) return {};
+    return {
+      onDragOver: ((event: React.DragEvent) => {
+        if (!dragged.current) return;
+        event.preventDefault();
+        if (dropAt?.list !== node.id || dropAt.index !== count) setDropAt({ list: node.id, index: count });
+      }) as Handlers[string],
+      onDrop: ((event: React.DragEvent) => {
+        event.preventDefault();
+        moveRecord(node.id, count);
+      }) as Handlers[string],
+    };
+  };
+
+  /** « Joindre un fichier »: the file picker opens, the name of the chosen file shows under the zone. */
+  const pickFile = (node: PNode) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.onchange = () => {
+      const name = input.files?.[0]?.name;
+      if (name) setValue(node.id, name);
+    };
+    input.click();
+  };
+
   // --- Actions -----------------------------------------------------------------------------
+
+  /** The value of a field: typed on this screen, else typed in a field of the same name before. */
+  const fieldValue = (nodeId: string, form: Record<string, string | boolean>, typed: Record<string, string>, rule = screen.behaviors.fields?.[nodeId]): string => {
+    if (form[nodeId] !== undefined) return String(form[nodeId]);
+    return rule?.field ? typed[rule.field] ?? "" : "";
+  };
 
   const validateScreen = (target: Screen): Record<string, string> => {
     const errors: Record<string, string> = {};
     const values = stateRef.current.forms[target.id] ?? {};
     for (const [nodeId, rule] of Object.entries(target.behaviors.fields ?? {})) {
-      const message = validate(String(values[nodeId] ?? ""), rule);
+      const message = validate(fieldValue(nodeId, values, stateRef.current.typed, rule), rule);
       if (message) errors[nodeId] = message;
     }
     return errors;
@@ -397,7 +930,7 @@ export const Player = forwardRef<PlayerHandle, {
       if (entity) {
         created = { id: `${entity}_${Date.now().toString(36)}` };
         for (const [nodeId, rule] of Object.entries(screen.behaviors.fields ?? {})) {
-          if (rule.entity === entity && rule.field) created[rule.field] = coerce(String(values[nodeId] ?? ""), rule);
+          if (rule.entity === entity && rule.field) created[rule.field] = coerce(fieldValue(nodeId, values, snapshot.typed, rule), rule);
         }
         Object.assign(created, action.set ?? {});
         next = { ...snapshot.data, [entity]: [created as DataRecord, ...(snapshot.data[entity] ?? [])] };
@@ -459,12 +992,18 @@ export const Player = forwardRef<PlayerHandle, {
       setState((current) => ({ ...current, current: { ...current.current, [ctx.record!.entity]: ctx.record!.record.id } }));
     }
     if (action) return runAction(action, ctx.record?.record, node.id);
+    if (node.role === "upload" && !reactionsOf(node, "click").length) return pickFile(node);
     if (filterNodes.has(node.id)) {
       setState((current) => {
         const form = current.forms[screen.id] ?? {};
         return { ...current, forms: { ...current.forms, [screen.id]: { ...form, [node.id]: !form[node.id] } } };
       });
       return;
+    }
+    // The interactions of Figma, all their actions in order (unless the link was changed in ProtoLab).
+    const clicks = reactionsOf(node, "click");
+    if (clicks.length && !node.nav?.source && !(ctx.record?.isRoot && ctx.record.target)) {
+      return runFigma(clicks.flatMap((reaction) => reaction.actions), node, screen.id);
     }
     if (node.change?.click && node.component && !node.nav) {
       return chooseVariants({ [node.id]: { ...propsOf(node.id), ...node.change.click } });
@@ -496,11 +1035,17 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const setValue = (nodeId: string, value: string) => {
+    const name = screen.behaviors.fields?.[nodeId]?.field;
     setState((current) => {
       const form = current.forms[screen.id] ?? {};
       const errors = { ...(current.errors[screen.id] ?? {}) };
       delete errors[nodeId];
-      return { ...current, forms: { ...current.forms, [screen.id]: { ...form, [nodeId]: value } }, errors: { ...current.errors, [screen.id]: errors } };
+      return {
+        ...current,
+        forms: { ...current.forms, [screen.id]: { ...form, [nodeId]: value } },
+        errors: { ...current.errors, [screen.id]: errors },
+        ...(name ? { typed: { ...current.typed, [name]: value } } : {}),
+      };
     });
   };
 
@@ -515,6 +1060,7 @@ export const Player = forwardRef<PlayerHandle, {
   // --- Rendering ---------------------------------------------------------------------------------
 
   const behaviors = screen.behaviors;
+  for (const listId of Object.keys(behaviors.lists ?? {})) movers.current.set(listId, (toList, index) => moveRecord(toList, index));
   const values = state.forms[screen.id] ?? {};
   const errors = state.errors[screen.id] ?? {};
   const theme = model.theme;
@@ -525,7 +1071,7 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
-    Boolean(behaviors.actions?.[node.id] || node.nav || node.role === "checkbox" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
+    Boolean(behaviors.actions?.[node.id] || node.nav || reactionsOf(node, "click").length || node.role === "checkbox" || node.role === "upload" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
 
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
@@ -573,7 +1119,7 @@ export const Player = forwardRef<PlayerHandle, {
     return formatValue(total, entities.get(binding.entity), binding.field);
   };
 
-  const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(String(values[nodeId] ?? ""), rule) !== null);
+  const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(fieldValue(nodeId, values, state.typed, rule), rule) !== null);
 
   const editOutline = (id: string): CSSProperties =>
     selected === id
@@ -605,14 +1151,30 @@ export const Player = forwardRef<PlayerHandle, {
     onMouseOver: () => setEditHover(null),
   };
 
-  const renderText = (node: PNode, ctx: RenderContext): ReactNode => {
+  const renderText = (original: PNode, ctx: RenderContext): ReactNode => {
+    const other = swapped(original, ctx);
+    if (other) return renderText(other, { ...ctx, record: ctx.record ? { ...ctx.record, swaps: undefined } : undefined });
+    if (hiddenByVariable(original)) return null;
+    let node = original;
+    if (node.vars?.color) {
+      const color = variableValue(node.vars.color, varState);
+      if (typeof color === "string") node = { ...node, style: { ...node.style, color } };
+    }
     const shown = visible(behaviors.visibility?.[node.id], ctx);
     if (!shown && !editing) return null;
     let text = node.text ?? "";
+    if (node.vars?.text) {
+      const value = variableValue(node.vars.text, varState);
+      if (value !== null && value !== undefined) text = showValue(value);
+    }
     const listField = ctx.record?.fields[node.id];
     const binding = behaviors.bindings?.[node.id];
     if (ctx.record && listField) {
       text = formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
+    } else if (binding?.entity === "saisie") {
+      // {{nom}}: what was typed in the field « nom », else the text of the mockup.
+      const typed = state.typed[binding.field]?.trim() ? state.typed[binding.field] : null;
+      if (typed !== null) text = binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
     } else if (binding?.aggregate) {
       text = aggregate(binding);
     } else if (binding) {
@@ -627,7 +1189,7 @@ export const Player = forwardRef<PlayerHandle, {
       const common = {
         className: "pl-input",
         style,
-        value: String(values[inputNode.id] ?? ""),
+        value: fieldValue(inputNode.id, values, state.typed),
         placeholder: inputNode.input?.placeholder ?? "",
         "aria-label": inputNode.input?.label || inputNode.name,
         "aria-invalid": Boolean(errors[inputNode.id]),
@@ -641,9 +1203,32 @@ export const Player = forwardRef<PlayerHandle, {
         tabIndex: editing ? -1 : undefined,
       };
       if (inputNode.input?.multiline || rule?.format === "long_text") return <textarea key={ctx.key + node.id} rows={3} {...common} />;
-      const secret = /mot de passe|password|mdp/i.test(`${inputNode.input?.label ?? ""} ${inputNode.name}`);
-      const type = secret ? "password" : rule?.format === "email" ? "email" : rule?.format === "date" ? "date" : rule?.format === "phone" ? "tel" : "text";
-      return <input key={ctx.key + node.id} type={type} inputMode={rule?.format === "number" ? "decimal" : undefined} {...common} />;
+      if (rule?.format === "select" && rule.options?.length) {
+        // A real drop-down list: its choices set in Properties, or the values of a data column of the same name.
+        return (
+          <select key={ctx.key + node.id} {...common} style={{ ...style, appearance: "none", cursor: "pointer", color: common.value ? theme.text : (node.style.color ?? "#98A2B3") }}>
+            <option value="">{inputNode.input?.placeholder || "Choisir…"}</option>
+            {rule.options.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        );
+      }
+      const secret = isSecret(inputNode);
+      const type = secret && !revealed[inputNode.id] ? "password" : rule?.format === "email" ? "email" : rule?.format === "date" ? "date" : rule?.format === "phone" ? "tel" : "text";
+      const field = <input key={ctx.key + node.id} type={type} inputMode={rule?.format === "number" ? "decimal" : undefined} {...common} />;
+      const box = inputNode.input?.box ? nodesById.get(inputNode.input.box)?.node : undefined;
+      if (!secret || editing || hasIcon(box)) return field;
+      // No eye drawn in the mockup: one is added, to show the password in clear.
+      return [
+        field,
+        <button key={ctx.key + node.id + ":eye"} type="button" aria-label={revealed[inputNode.id] ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+          onClick={(event) => { event.stopPropagation(); setRevealed((current) => ({ ...current, [inputNode.id]: !current[inputNode.id] })); }}
+          style={{ border: 0, background: "transparent", padding: 2, marginLeft: 4, cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex" }}>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+            {revealed[inputNode.id] ? null : <path d="M4 4l16 16" />}
+          </svg>
+        </button>,
+      ];
     }
     const content: ReactNode =
       node.spans && text === node.text
@@ -685,7 +1270,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={ctx.key + node.id} className="pl-text" style={node.style as CSSProperties} data-pl-name={node.name}>
+      <div key={ctx.key + node.id} className="pl-text" style={node.style as CSSProperties} data-pl-name={node.name} data-pl-id={node.id} {...figmaHandlers(node)}>
         {content}
       </div>
     );
@@ -712,7 +1297,14 @@ export const Player = forwardRef<PlayerHandle, {
       );
       return <div key={key + ":spacer"} aria-hidden style={{ ...(original.style as CSSProperties), visibility: "hidden" }} />;
     }
+    const other = swapped(original, ctx);
+    if (other) return renderNode(other, { ...ctx, record: ctx.record ? { ...ctx.record, swaps: undefined } : undefined });
     if (original.type === "text") return renderText(original, ctx);
+    if (hiddenByVariable(original)) return null;
+    if (original.vars?.fill) {
+      const fill = variableValue(original.vars.fill, varState);
+      if (typeof fill === "string") original = { ...original, style: { ...original.style, backgroundColor: fill, background: fill } };
+    }
     const shown = visible(behaviors.visibility?.[original.id], ctx);
     if (!shown && !editing) return null;
     let node = original;
@@ -774,6 +1366,19 @@ export const Player = forwardRef<PlayerHandle, {
     if (filterNodes.has(node.id) && values[node.id] && !variantUsed) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
 
     if (node.type === "svg") {
+      if (!editing && ctx.input && isSecret(ctx.input)) {
+        // The eye drawn in the mockup shows the password in clear.
+        const inputId = ctx.input.id;
+        return (
+          <svg key={key} style={{ ...style, cursor: "pointer" }} viewBox={node.viewBox} preserveAspectRatio="none" role="button"
+            aria-label={revealed[inputId] ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+            onClick={(event) => { event.stopPropagation(); setRevealed((current) => ({ ...current, [inputId]: !current[inputId] })); }}>
+            {(node.paths ?? []).map((path, index) => (
+              <path key={index} d={path.d} fill={path.fill ?? "none"} fillRule={path.rule === "evenodd" ? "evenodd" : "nonzero"} />
+            ))}
+          </svg>
+        );
+      }
       return (
         <svg key={key} style={style} viewBox={node.viewBox} preserveAspectRatio="none" aria-hidden>
           {(node.paths ?? []).map((path, index) => (
@@ -789,6 +1394,24 @@ export const Player = forwardRef<PlayerHandle, {
     if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
     let className: string | undefined = node.image ? "pl-img" : undefined;
     const extra: ReactNode[] = [];
+    if (node.role === "upload" && values[node.id]) {
+      extra.push(
+        <div key={key + ":file"} style={{ display: "flex", alignItems: "center", gap: 6, alignSelf: "stretch", marginTop: 6, font: `500 13px ${theme.font}`, color: theme.text }}>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke={theme.primary} strokeWidth="2" strokeLinecap="round"><path d="M21 12.5l-8.6 8.6a5 5 0 01-7.1-7.1l9.2-9.2a3.3 3.3 0 014.7 4.7l-9.2 9.2a1.7 1.7 0 01-2.4-2.4l8.5-8.5" /></svg>
+          {String(values[node.id])}
+        </div>,
+      );
+    }
+    if (node.role === "slider" && !editing) {
+      // A real slider, in the colour of the prototype; its value is kept like a typed one.
+      const value = values[node.id] !== undefined ? Number(values[node.id]) : 50;
+      return (
+        <div key={key} style={{ ...style, display: "flex", alignItems: "center" }} data-pl-id={original.id}>
+          <input type="range" min={0} max={100} value={value} aria-label={node.name} onChange={(event) => setValue(node.id, event.target.value)}
+            style={{ width: "100%", accentColor: theme.primary, cursor: "pointer" }} />
+        </div>
+      );
+    }
 
     if (node.role === "input" && !ctx.inControl && !ctx.record) {
       childCtx = { ...childCtx, input: node, inputVariant: variantUsed, inControl: true };
@@ -864,9 +1487,11 @@ export const Player = forwardRef<PlayerHandle, {
               </div>,
             );
           }
-          for (const record of records) {
-            children.push(renderNode(template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true } }));
-          }
+          const vertical = (node.style.flexDirection ?? "column") !== "row";
+          records.forEach((record, index) => {
+            const drag = list.sortable && !editing ? { list: node.id, index, vertical, last: index === records.length - 1 } : undefined;
+            children.push(renderNode(template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals, drag } }));
+          });
         } else if (!list.items.includes(child.id)) {
           children.push(renderNode(child, childCtx));
         }
@@ -886,7 +1511,7 @@ export const Player = forwardRef<PlayerHandle, {
         </span>,
       );
     }
-    const hoverHandlers = (setVariants || setting) && !editing
+    const stateHandlers = (setVariants || setting) && !editing
       ? {
           onMouseEnter: () => setHovered(node.id),
           onMouseLeave: () => {
@@ -896,6 +1521,24 @@ export const Player = forwardRef<PlayerHandle, {
           ...(setting ? { onMouseDown: () => setPressed(node.id), onMouseUp: () => setPressed((current) => (current === node.id ? null : current)) } : {}),
         }
       : {};
+    const itemDrag = !ctx.inFixed ? itemDragHandlers(ctx) : {};
+    const hoverHandlers = mergeHandlers(mergeHandlers(mergeHandlers(stateHandlers as Handlers, figmaHandlers(original)), carouselHandlers(original)),
+      mergeHandlers(itemDrag, list ? listDropHandlers(node, listRecords(list).length) : {}));
+    const drag = ctx.record?.isRoot ? ctx.record.drag : undefined;
+    // Marks read by the finger drag to find where it is (an item, or a list to drop at its end).
+    const dragData: Record<string, string> = {};
+    if (drag) Object.assign(dragData, { "data-pl-drag-list": drag.list, "data-pl-drag-index": String(drag.index), "data-pl-drag-vertical": drag.vertical ? "1" : "0" });
+    if (list?.sortable && !editing) Object.assign(dragData, { "data-pl-drop-list": node.id, "data-pl-drop-count": String(listRecords(list).length) });
+    if (drag) {
+      // The item being dragged fades; a line shows where it would land.
+      style = { ...style, cursor: "grab", userSelect: "none" };
+      if (dragged.current?.id === ctx.record?.record.id && dragged.current?.list === drag.list) style.opacity = 0.4;
+      if (dropAt?.list === drag.list) {
+        const line = theme.primary;
+        if (dropAt.index === drag.index) style.boxShadow = `${drag.vertical ? `inset 0 3px 0 ${line}` : `inset 3px 0 0 ${line}`}${style.boxShadow ? `, ${style.boxShadow}` : ""}`;
+        else if (dropAt.index === drag.index + 1 && drag.last) style.boxShadow = `${drag.vertical ? `inset 0 -3px 0 ${line}` : `inset -3px 0 0 ${line}`}${style.boxShadow ? `, ${style.boxShadow}` : ""}`;
+      }
+    }
 
     if (editing) {
       const isRoot = node.id === screen.root?.id;
@@ -921,7 +1564,10 @@ export const Player = forwardRef<PlayerHandle, {
           aria-pressed={node.role === "checkbox" ? Boolean(values[node.id]) : undefined}
           aria-disabled={disabled || undefined}
           {...hoverHandlers}
+          draggable={drag ? true : undefined}
+          {...dragData}
           data-pl-name={node.name}
+          data-pl-id={original.id}
           aria-busy={busy === node.id || undefined}
           onClick={(event) => {
             event.stopPropagation();
@@ -942,7 +1588,7 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     return (
-      <div key={key} className={className} style={style} {...hoverHandlers} data-pl-name={node.name}>
+      <div key={key} className={className} style={style} {...hoverHandlers} draggable={drag ? true : undefined} {...dragData} data-pl-name={node.name} data-pl-id={original.id}>
         {children}
         {extra}
       </div>
@@ -990,7 +1636,9 @@ export const Player = forwardRef<PlayerHandle, {
       )}
       {overlayScreen && (
         <div
-          style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", background: settings.background ?? "transparent", ...OVERLAY_ALIGN[settings.position] }}
+          style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", background: settings.background ?? "transparent", ...OVERLAY_ALIGN[settings.position],
+            // Opened while hovering (a tooltip, a menu): the pointer stays on the layer under it.
+            ...(temporary.current === overlayScreen.id ? { pointerEvents: "none" as const } : {}) }}
           onClick={settings.close_outside && !editing ? closeOverlay : undefined}
           data-overlay={overlayScreen.id}
         >

@@ -70,7 +70,7 @@ export function formatValue(value: unknown, entity: Entity | undefined, field: s
   if (type === "number" && typeof value === "number") {
     const label = entity?.fields.find((item) => item.name === field)?.label ?? "";
     const formatted = value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
-    return /€|eur/i.test(label + field) ? `${formatted} €` : formatted;
+    return /€|eur|montant|prix|tarif|co[uû]t/i.test(label + field) ? `${formatted} €` : formatted;
   }
   if (type === "date" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) {
     return new Date(value).toLocaleDateString("fr-FR");

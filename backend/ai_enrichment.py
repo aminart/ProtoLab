@@ -19,7 +19,7 @@ from openai_client import complete_json
 MAX_CONTEXT_CHARS = 24_000
 MAX_SPEC_CHARS = 14_000
 FIELD_TYPES = {"text", "long_text", "number", "date", "email", "phone", "enum", "boolean"}
-FORMATS = {"text", "long_text", "number", "date", "email", "phone"}
+FORMATS = {"text", "long_text", "number", "date", "email", "phone", "select"}
 ACTION_TYPES = {"navigate", "submit", "delete", "back", "set", "toggle", "select", "variable"}
 TRANSITIONS = {"none", "fade", "slide", "smart"}
 VARIABLE_OPS = {"set", "toggle", "add"}
@@ -288,6 +288,9 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
             number = _number(item.get(key))
             if number is not None:
                 rule[key] = number
+        if rule["format"] == "select" and isinstance(item.get("options"), list):
+            # The choices of a drop-down list.
+            rule["options"] = [str(option).strip()[:80] for option in item["options"] if str(option).strip()][:50]
         fields[item["node"]] = rule
 
     actions = {}
@@ -369,6 +372,8 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
         sort = item.get("sort") if isinstance(item.get("sort"), dict) else {}
         if slug(sort.get("field") or "") in entity_fields[entity]:
             bound["sort"] = {"field": slug(sort["field"]), "order": "desc" if sort.get("order") == "desc" else "asc"}
+        if isinstance(item.get("sortable"), bool):
+            bound["sortable"] = item["sortable"]
         lists[item["container"]] = bound
 
     bindings = {}
@@ -379,6 +384,9 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
         aggregate = item.get("aggregate") if item.get("aggregate") in ("count", "sum") else None
         if entity and (field or aggregate == "count"):
             binding: dict[str, Any] = {"entity": entity, "field": field or ""}
+            if entity == "saisie" and isinstance(item.get("part"), str) and item["part"].strip():
+                # Only this part of the text is replaced by what was typed (« Bonjour Marie » → « Marie »).
+                binding["part"] = item["part"][:200]
             if aggregate:
                 binding["aggregate"] = aggregate
                 where = item.get("where") if isinstance(item.get("where"), dict) else {}

@@ -1,7 +1,8 @@
 name: Release
 
 # À la fusion sur main d'une PR qui change VERSION (préparée par scripts/bump_version.py) :
-# crée la release vX.Y.Z, avec les notes de sa section du CHANGELOG, puis y joint l'exe Windows.
+# crée la release vX.Y.Z, avec les notes de sa section du CHANGELOG, puis y joint l'exe Windows
+# et l'app Mac (Intel et Apple).
 # Une release qui existe déjà n'est pas recréée.
 
 on:
@@ -45,6 +46,15 @@ jobs:
     needs: release
     if: needs.release.outputs.tag != ''
     uses: ./.github/workflows/build-windows-exe.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    permissions:
+      contents: write
+
+  mac:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    uses: ./.github/workflows/build-mac-app.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
     permissions:

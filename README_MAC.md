@@ -1,6 +1,27 @@
-# Lancer ProtoLab sur Mac
+# ProtoLab sur Mac
 
-ProtoLab tourne sur Mac depuis le code source : pas d’application à télécharger. Une installation au départ (une dizaine de minutes), puis une commande ou un double-clic pour lancer l’app.
+## Le plus simple : télécharger l’application
+
+Depuis la version 0.4.0, chaque version publie une application Mac prête à l’emploi : rien à installer (ni Python, ni Node.js). macOS 12 (Monterey) ou plus récent.
+
+1. **Choisir le bon fichier** sur la page des versions : https://github.com/aminart/ProtoLab/releases/latest
+   - Menu Pomme  › **À propos de ce Mac** : « Processeur … Intel » → `ProtoLab-X.Y.Z-mac-intel.zip` ; « Puce Apple M1, M2… » → `ProtoLab-X.Y.Z-mac-apple.zip`.
+2. **Double-cliquer sur le zip** téléchargé : `ProtoLab.app` apparaît. Le glisser dans le dossier **Applications**.
+3. **Une seule fois**, autoriser l’application. Elle n’est pas signée par un compte développeur Apple, et macOS bloque d’abord ce qui vient d’Internet. Ouvrir le **Terminal** (Applications › Utilitaires) et taper :
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/ProtoLab.app
+   ```
+4. **Double-cliquer sur ProtoLab** : une fenêtre du Terminal s’ouvre, puis le navigateur sur l’application. **Garder cette fenêtre ouverte** pendant l’utilisation ; la fermer arrête ProtoLab (comme la fenêtre noire de l’exe sous Windows).
+
+**Mettre à jour** : remplacer `ProtoLab.app` dans Applications par la nouvelle, puis refaire l’étape 3. Les projets et les réglages restent : ils sont rangés dans `~/.config/protolab`, pas dans l’application.
+
+**Plugin Figma** : le dossier `figma-plugin` est sur la même page (« Source code »), ou dans le dépôt.
+
+---
+
+## Autre possibilité : lancer depuis le code source
+
+Utile pour tester une branche avant sa publication. Une installation au départ (une dizaine de minutes), puis une commande ou un double-clic pour lancer l’app.
 
 Fonctionne sur macOS 12 (Monterey) et plus récent, processeur Intel ou Apple.
 

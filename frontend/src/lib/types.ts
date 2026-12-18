@@ -145,6 +145,8 @@ export interface ProjectOverview {
   library: (LibrarySummary & { inventory: Record<"project" | "global" | "local" | "missing", number> }) | null;
   global_library: LibrarySummary | null;
   analysis: AnalysisSummary | null;
+  /** Mode direct: the Figma import is ready to test, fields and data read in the layers. */
+  direct: boolean;
   versions: VersionInfo[];
   mapline: MaplineSummary | null;
   profiles: { id: string; name: string; start: string | null }[];

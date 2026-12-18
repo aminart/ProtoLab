@@ -1,0 +1,137 @@
+name: Build Mac app
+
+# Fabrique ProtoLab.app pour Mac Intel et pour Mac Apple (M1 et suivants), macOS 12 ou plus récent,
+# seulement pour une release (appelé par release.yml, ou release publiée à la main ; le tag vX.Y.Z doit
+# correspondre au fichier VERSION) ou à la main (onglet Actions). Les deux zips sont joints à la release :
+# ProtoLab-X.Y.Z-mac-intel.zip et ProtoLab-X.Y.Z-mac-apple.zip.
+
+on:
+  workflow_dispatch:
+  # Une PR qui change la recette de l'app Mac la vérifie avant la fusion (sans rien publier).
+  pull_request:
+    paths: [ProtoLab.spec, scripts/build_mac_app.sh, .github/workflows/build-mac-app.yml, icone/protolab.icns]
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: intel
+            # cryptography ne publie plus de version toute prête pour Mac Intel à partir de 49 : compilée
+            # sur place, elle embarquerait un OpenSSL qui exige macOS 15.
+            constraint: "cryptography<49"
+          - runner: macos-15
+            arch: apple
+            constraint: ""
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Les Mac de l'équipe peuvent être sur macOS 12 (Monterey) : rien ne doit exiger plus récent.
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag="${{ inputs.tag || github.event.release.tag_name }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ] && [ "$tag" != "v$version" ]; then
+            echo "::error::Le tag $tag ne correspond pas au fichier VERSION ($version)."
+            exit 1
+          fi
+          echo "ProtoLab $version, Mac ${{ matrix.arch }} ($(uname -m))"
+
+      # Le Python de python.org (et non celui de setup-python) : il accepte macOS 10.9 et plus, OpenSSL
+      # compris. Celui de setup-python embarque un OpenSSL qui exige macOS 15.
+      - name: Python 3.11 (python.org)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/python.pkg" https://www.python.org/ftp/python/3.11.9/python-3.11.9-macos11.pkg
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target / >/dev/null
+          /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/python" --version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend et lecteur de prototype
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Application
+        run: |
+          python -m pip install --upgrade pip
+          echo "${{ matrix.constraint }}" > "$RUNNER_TEMP/constraints.txt"
+          # Jamais de cryptography compilée sur place : seulement une version toute prête (compatible macOS 12).
+          pip install --only-binary=cryptography -c "$RUNNER_TEMP/constraints.txt" -r backend/requirements.txt pyinstaller
+          pyinstaller --noconfirm ProtoLab.spec
+          scripts/build_mac_app.sh
+
+      - name: Compatibilité macOS 12
+        run: |
+          # Chaque programme et bibliothèque de l'app doit accepter macOS 12.
+          too_new=""
+          while IFS= read -r -d '' file; do
+            file "$file" | grep -q "Mach-O" || continue
+            minos=$(otool -l "$file" | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit} /LC_VERSION_MIN_MACOSX/{v=1} v&&/version/{print $2; exit}')
+            [ -z "$minos" ] && continue
+            if [ "$(printf '%s\n12.0\n' "$minos" | sort -V | tail -1)" != "12.0" ]; then too_new="$too_new\n$minos $file"; fi
+          done < <(find dist/ProtoLab.app -type f -print0)
+          if [ -n "$too_new" ]; then echo -e "::error::Fichiers qui exigent plus récent que macOS 12 :$too_new"; exit 1; fi
+          echo "Tout accepte macOS 12."
+          plutil -lint dist/ProtoLab.app/Contents/Info.plist
+          codesign --verify --deep dist/ProtoLab.app
+
+      - name: Vérification (contrat du portail, import d'une maquette, export HTML)
+        run: |
+          server=dist/ProtoLab.app/Contents/Resources/ProtoLab/ProtoLab
+          "$server" --version
+          export PROTOLAB_CONFIG_DIR="$RUNNER_TEMP/protolab"
+          "$server" --port 8597 --no-browser &
+          for i in $(seq 90); do curl -sf http://127.0.0.1:8597/health >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8597/health
+          pid=$(curl -sf -H "Content-Type: application/json" -d '{"name":"CI"}' http://127.0.0.1:8597/api/projects | python -c "import json,sys;print(json.load(sys.stdin)['id'])")
+          curl -sf -F "file=@tests/fixtures/contexte.md" "http://127.0.0.1:8597/api/projects/$pid/context" >/dev/null
+          curl -sf -F "files=@tests/fixtures/figma_mockup.json" "http://127.0.0.1:8597/api/projects/$pid/figma" >/dev/null
+          curl -sf "http://127.0.0.1:8597/api/projects/$pid/export" -o export.html
+          grep -q "__PROTOLAB_MODEL__" export.html || { echo "::error::Export HTML sans modèle"; exit 1; }
+          grep -q "pl-root" export.html || { echo "::error::Export HTML sans lecteur"; exit 1; }
+
+      - name: Zip
+        id: zip
+        run: |
+          name="ProtoLab-${{ steps.version.outputs.version }}-mac-${{ matrix.arch }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/ProtoLab.app "dist/$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -l "dist/$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProtoLab-mac-${{ matrix.arch }}
+          path: dist/${{ steps.zip.outputs.name }}
+          if-no-files-found: error
+
+      - name: Joindre l'app à la release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ steps.version.outputs.tag }}" "dist/${{ steps.zip.outputs.name }}" --clobber --repo "${{ github.repository }}"

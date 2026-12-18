@@ -205,6 +205,26 @@ Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois
 
 Les zones sans auto-layout sont affichées à taille fixe et signalées à l’import. Les images sont remplacées par un emplacement gris (le JSON ne contient que leurs références).
 
+### Mode direct : de Figma au prototype testable
+
+Un projet alimenté par le plugin Figma est en **mode direct** : l’import est un prototype prêt à tester, haute fidélité, sans passer par l’arbre ni les composants.
+
+**Rien à préparer dans Figma** : ProtoLab repère seul les champs (par leur libellé), les boutons qui valident et les listes (des éléments identiques qui ne diffèrent que par leurs textes). Le reste se règle dans ProtoLab : renommer les données et leurs colonnes dans « Données et saisie », réafficher une saisie (« Bonjour Marie ») en cliquant sur le texte, Propriétés › Affiche › Ce qui a été saisi. Les noms de calques `{{…}}` ci-dessous restent possibles, pour qui préfère, mais ne sont jamais nécessaires.
+
+- **Toutes les interactions du prototype Figma** : clic, survol et appui (« tant que »), pointeur qui entre ou sort, après un délai, touche du clavier ; plusieurs actions par interaction, dans l’ordre. Aller à un écran, ouvrir, échanger ou fermer un overlay, revenir, défiler jusqu’à un calque, changer de variante, ouvrir un lien web. Les transitions gardent leur durée et leur courbe (ease-out, ressorts…) ; l’**animation intelligente** joue aussi quand un composant change de variante.
+- **Saisie réelle** : chaque champ prend le nom et la règle de son libellé (« E-mail * » : e-mail obligatoire ; « Montant » : nombre ; « Date de naissance » : date). Ce qui est saisi est retenu pour la suite du parcours : un texte `{{nom}}` l’affiche, un champ du même nom sur un autre écran est prérempli.
+- **Validation** : un bouton « Valider », « Envoyer », « Se connecter »… vérifie les champs avant de suivre son lien Figma, et affiche l’état « erreur » du composant (ou un message).
+- **Données** : un conteneur `{{commandes[]}}` est une liste répétée pour chaque élément ; ses textes `{{montant}}` sont les champs ; un texte `{{client.nom}}` affiche une donnée. Les valeurs de la maquette sont le jeu de données de départ. Un formulaire dont les champs sont ceux d’une liste de l’écran suivant **ajoute un élément** à cette liste.
+- **Données et saisie** (étape du parcours) : ce qui a été lu dans Figma, écran par écran ; le jeu de données, à garder, **générer avec l’IA** (à partir des valeurs de la maquette et du document de contexte) ou importer. « Revenir aux valeurs de la maquette » annule une génération.
+
+- **Listes riches** : des éléments qui diffèrent aussi par une photo, une icône, une couleur ou une variante (badge « Validé » vert, « En attente » orange) restent fidèles : chaque donnée montre ceux de l’élément de la maquette qui lui ressemble le plus.
+- **Glisser et carrousels** : l’interaction « glisser » de Figma est un vrai geste (swipe) ; une rangée qui défile horizontalement s’aimante, et se glisse aussi à la souris.
+- **Variables et conditions Figma** : « définir la variable », « si / sinon », changement de mode (clair / sombre) ; textes, visibilité et couleurs liés à des variables. Le plugin envoie les variables utilisées.
+- **Glisser-déposer dans les listes** : réordonner les éléments d’une liste, ou déplacer une carte d’une colonne à l’autre (kanban). À la souris comme au doigt (appui long, puis glisser ; un balayage rapide fait toujours défiler). Actif d’office quand l’élément a une poignée (calque « drag », « grip »…) ou quand plusieurs colonnes ont les mêmes cartes ; sinon, une case dans Propriétés › Liste.
+- **Vrais contrôles** : liste déroulante (ses choix se règlent dans Propriétés, ou viennent d’une colonne de données du même nom), curseur, zone « Joindre un fichier » qui ouvre le sélecteur et affiche le nom du fichier, œil pour afficher le mot de passe (celui de la maquette, ou ajouté s’il n’y en a pas).
+
+Ce qui est réglé dans ProtoLab (Propriétés, chat) passe avant ce qui est lu dans Figma. Le mode direct se coupe dans « Données et saisie » : les projets importés autrement gardent le fonctionnement habituel (seuls les calques `{{…}}` y comptent).
+
 ### Exporter depuis Figma avec le plugin (le plus simple)
 
 Le plugin Figma **Proto Export** (dossier [`figma-plugin/`](figma-plugin/README.md)) envoie les écrans sélectionnés directement dans ProtoLab, depuis Figma Desktop : pas de jeton Figma, pas de proxy. Il suit les liens de prototype pour ajouter les écrans reliés, et joint la géométrie des icônes, les images et les rendus des écrans.
@@ -293,7 +313,7 @@ python backend/launcher.py                          # http://127.0.0.1:8030
 
 Sous Windows : `install_windows.bat`, puis `start_app.bat`. L’exe se fabrique avec `build_exe.bat` (ou par la release GitHub).
 
-Sur Mac : `./install_mac.sh`, puis `./start_app_mac.sh` ou double-clic sur `Lancer ProtoLab.command`. Pas à pas : [README_MAC.md](README_MAC.md).
+Sur Mac : télécharger `ProtoLab.app` (Intel ou Apple, macOS 12 ou plus récent) sur la page des releases ; ou, depuis le code source, `./install_mac.sh` puis `./start_app_mac.sh`. Pas à pas : [README_MAC.md](README_MAC.md). L’app Mac se fabrique avec `pyinstaller ProtoLab.spec && scripts/build_mac_app.sh` (ou par la release GitHub).
 
 Développement de l’interface : `python backend/launcher.py --no-browser` et `npm run dev` dans `frontend` (5173, relaie `/api` et `/health` vers 8030).
 
@@ -335,7 +355,7 @@ Le numéro vit uniquement dans `VERSION`. Pour publier :
 2. relire le CHANGELOG ;
 3. fusionner la PR de version sur `main`.
 
-La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, et y joint `ProtoLab-X.Y.Z.exe` (`.github/workflows/release.yml`). Les builds Windows ne tournent que pour les releases (ou à la main).
+La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, et y joint `ProtoLab-X.Y.Z.exe` ainsi que `ProtoLab-X.Y.Z-mac-intel.zip` et `ProtoLab-X.Y.Z-mac-apple.zip` (`.github/workflows/release.yml`). Les builds Windows et Mac ne tournent que pour les releases (ou à la main) ; le build Mac tourne aussi sur une PR qui modifie sa recette.
 
 ## Limites
 
