@@ -417,8 +417,11 @@ def _add_figma_export(project: dict[str, Any], name: str, payload: Any) -> str |
     meta = existing or {"id": store.new_id(), "name": name}
     meta.update({"imported_at": store.now(), "page_id": default_page_id(pages)})
     _embedded_images(project, payload)
+    import figma_data
+
+    figma_data.store_variables(project, payload)
     if isinstance(payload, dict):
-        payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
+        payload = {key: value for key, value in payload.items() if key not in ("images", "renders", "variables")}
     store.write_figma_file(project["id"], meta["id"], payload)
     if not existing:
         metas.append(meta)
@@ -566,6 +569,9 @@ async def import_from_plugin(request: Request) -> JSONResponse:
     source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
     project = _plugin_project(source, payload.get("project_id"))
     images = _embedded_images(project, {key: payload.get(key) for key in ("images", "renders")})
+    import figma_data
+
+    figma_data.store_variables(project, payload)
     errors: list[dict[str, str]] = []
     added = 0
     for node_id, entry in nodes.items():

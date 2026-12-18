@@ -13,6 +13,7 @@ const FORMATS: Record<string, string> = {
   date: "date",
   email: "e-mail",
   phone: "téléphone",
+  select: "liste de choix",
 };
 
 function textOf(root: PNode | null | undefined, id: string): string {

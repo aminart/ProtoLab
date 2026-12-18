@@ -19,7 +19,7 @@ from openai_client import complete_json
 MAX_CONTEXT_CHARS = 24_000
 MAX_SPEC_CHARS = 14_000
 FIELD_TYPES = {"text", "long_text", "number", "date", "email", "phone", "enum", "boolean"}
-FORMATS = {"text", "long_text", "number", "date", "email", "phone"}
+FORMATS = {"text", "long_text", "number", "date", "email", "phone", "select"}
 ACTION_TYPES = {"navigate", "submit", "delete", "back", "set", "toggle", "select", "variable"}
 TRANSITIONS = {"none", "fade", "slide", "smart"}
 VARIABLE_OPS = {"set", "toggle", "add"}
@@ -288,6 +288,9 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
             number = _number(item.get(key))
             if number is not None:
                 rule[key] = number
+        if rule["format"] == "select" and isinstance(item.get("options"), list):
+            # The choices of a drop-down list.
+            rule["options"] = [str(option).strip()[:80] for option in item["options"] if str(option).strip()][:50]
         fields[item["node"]] = rule
 
     actions = {}

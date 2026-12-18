@@ -24,7 +24,11 @@ export interface PNode {
   /** Root of a screen that opens over the current one. */
   overlay?: OverlaySettings;
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
-  role?: "input" | "button" | "checkbox";
+  role?: "input" | "button" | "checkbox" | "upload" | "slider";
+  /** A row that scrolls sideways (carousel): it snaps, and a mouse can drag it. */
+  hscroll?: boolean;
+  /** Properties bound to Figma variables: text, visibility, background or text colour. */
+  vars?: { text?: string; visible?: string; fill?: string; color?: string };
   /** Hidden in ProtoLab (layout): left out in test, faded in the editor. */
   layout_hidden?: boolean;
   /** A copy made in ProtoLab (layout). */
@@ -43,10 +47,21 @@ export interface Transition {
   easing?: string;
 }
 
-export type ReactionTrigger = "click" | "hover" | "press" | "enter" | "leave" | "down" | "up" | "timeout" | "key";
+export type ReactionTrigger = "click" | "hover" | "press" | "enter" | "leave" | "down" | "up" | "timeout" | "key" | "drag";
+
+/** A Figma variable value or expression. */
+export type Expr = { lit: unknown } | { var: string } | { fn: string; args: Expr[] };
 
 export interface FigmaAction {
-  kind: "navigate" | "overlay" | "swap" | "back" | "close" | "scroll" | "change" | "url";
+  kind: "navigate" | "overlay" | "swap" | "back" | "close" | "scroll" | "change" | "url" | "setvar" | "setmode" | "if";
+  /** setvar: the variable and its new value. */
+  variable?: string;
+  value?: Expr;
+  /** setmode: the collection and the mode it takes (light / dark…). */
+  collection?: string;
+  mode?: string;
+  /** if: the first block whose condition holds runs (no condition: « else »). */
+  blocks?: { condition: Expr | null; actions: FigmaAction[] }[];
   screen?: string;
   /** scroll: the layer to bring into view. */
   node?: string;
@@ -77,7 +92,9 @@ export interface FieldRule {
   entity: string | null;
   field: string | null;
   required: boolean;
-  format: "text" | "long_text" | "number" | "date" | "email" | "phone";
+  format: "text" | "long_text" | "number" | "date" | "email" | "phone" | "select";
+  /** select: the choices of the drop-down list. */
+  options?: string[];
   message: string;
   min?: number;
   max?: number;
@@ -131,6 +148,11 @@ export interface ListBinding {
   /** Elements that turn a filter on and off at each click. */
   filters?: { node: string; field: string; op: Branch["op"]; value: unknown }[];
   sort?: { field: string; order: "asc" | "desc" };
+  /** Layers of the template whose look changes from one item to the next (photo, icon, badge): the
+   * matching layer of each item of the mockup. */
+  swaps?: Record<string, string[]>;
+  /** The values of each item of the mockup, to find the one a record resembles most. */
+  originals?: Record<string, unknown>[];
 }
 
 /** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */
@@ -254,6 +276,9 @@ export interface Model {
   variants?: Record<string, Variant[]>;
   settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
   variables?: Variable[];
+  /** Figma variables: value in each mode (aliases as { var }), and their collections (modes). */
+  figma_variables?: Record<string, { name: string; type: string; collection: string; values: Record<string, unknown> }>;
+  figma_collections?: Record<string, { name: string; default: string; modes: { id: string; name: string }[] }>;
   /** Fields whose typed value a text can show (« ce qui a été saisi dans… »). */
   typed_fields?: { name: string; label: string; screen: string }[];
   /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
