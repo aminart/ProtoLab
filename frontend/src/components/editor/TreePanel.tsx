@@ -452,25 +452,6 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
           </div>
         )}
 
-        {card.screen && card.kind === "screen" && (
-          card.alt ? (
-            <div className={`flex items-center gap-1.5 rounded-md bg-surface-3 py-0.5 pl-2 pr-0.5 text-[12px] ${over === "alt" ? "ring-2 ring-accent" : ""}`} {...zone("alt")}
-              draggable onDragStart={(event) => { event.stopPropagation(); onDragStart(event, { kind: "frame", frame: card.alt! }); }} onDragEnd={onDragEnd}>
-              <MonitorSmartphone className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden />
-              <span className="min-w-0 flex-1 truncate text-ink" title={card.alt_name ?? ""}>Autre format : {card.alt_name}</span>
-              <button type="button" className="nn-icon-btn h-6 w-6" aria-label="Retirer l’autre format" onClick={() => onUnplace(card.alt!)}><X className="h-3.5 w-3.5" aria-hidden /></button>
-            </div>
-          ) : picked ? (
-            <button type="button" className="w-full rounded-md border-[1.5px] border-dashed border-accent px-2 py-1 text-[12px] font-medium text-accent" onClick={() => onPlacePicked("alt")}>
-              Déposer comme autre format
-            </button>
-          ) : dragging?.kind === "frame" ? (
-            <p className={`rounded-md border-[1.5px] border-dashed px-2 py-1 text-center text-[11px] ${over === "alt" ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-ink-subtle"}`} {...zone("alt")}>
-              Autre format (desktop / mobile)
-            </p>
-          ) : null
-        )}
-
         {(card.states.length > 0 || card.screen) && (
           <div className={`rounded-lg ${over === "state" ? "bg-accent-soft ring-2 ring-accent" : ""}`} {...zone("state")}>
             <p className="flex items-center gap-1 px-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
@@ -490,6 +471,26 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
               <p className="mt-1 rounded-md border-[1.5px] border-dashed border-line px-2 py-1 text-center text-[11px] text-ink-subtle">Glissez ici une variante : vide, erreur…</p>
             )}
           </div>
+        )}
+
+        {/* After the states: appearing during a drag, it does not push the zone under the pointer. */}
+        {card.screen && card.kind === "screen" && (
+          card.alt ? (
+            <div className={`flex items-center gap-1.5 rounded-md bg-surface-3 py-0.5 pl-2 pr-0.5 text-[12px] ${over === "alt" ? "ring-2 ring-accent" : ""}`} {...zone("alt")}
+              draggable onDragStart={(event) => { event.stopPropagation(); onDragStart(event, { kind: "frame", frame: card.alt! }); }} onDragEnd={onDragEnd}>
+              <MonitorSmartphone className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-ink" title={card.alt_name ?? ""}>Autre format : {card.alt_name}</span>
+              <button type="button" className="nn-icon-btn h-6 w-6" aria-label="Retirer l’autre format" onClick={() => onUnplace(card.alt!)}><X className="h-3.5 w-3.5" aria-hidden /></button>
+            </div>
+          ) : picked ? (
+            <button type="button" className="w-full rounded-md border-[1.5px] border-dashed border-accent px-2 py-1 text-[12px] font-medium text-accent" onClick={() => onPlacePicked("alt")}>
+              Déposer comme autre format
+            </button>
+          ) : dragging?.kind === "frame" ? (
+            <p className={`rounded-md border-[1.5px] border-dashed px-2 py-1 text-center text-[11px] ${over === "alt" ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-ink-subtle"}`} {...zone("alt")}>
+              Autre format (desktop / mobile)
+            </p>
+          ) : null
         )}
 
         {child === null ? (
