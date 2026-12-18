@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ArrowRight, Check, Copy, Eye, EyeOff, Info, Lock, Plus, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Info, Lock, Plus, ShieldAlert, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/files";
 import type { ConnectionSettings, ConnectionTest, SettingsField, SettingsForm } from "../lib/types";
@@ -419,8 +419,6 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
         </div>
       </section>
 
-      <FigmaLinkSection />
-
       {isFirstSetup ? (
         <button type="button" onClick={onLater} className="self-center text-sm font-medium text-accent hover:text-accent-ink">
           Configurer plus tard
@@ -435,81 +433,5 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
         </div>
       )}
     </main>
-  );
-}
-
-/** The key the Figma plugin « Proto Export » needs to send screens straight to ProtoLab. */
-function FigmaLinkSection() {
-  const toast = useToast();
-  const [link, setLink] = useState<{ key: string; path: string } | null>(null);
-  const [visible, setVisible] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api.figmaLink().then(setLink).catch(() => setLink(null));
-  }, []);
-
-  const address = `${window.location.origin}${link?.path ?? "/api/import/figma"}`;
-
-  const copy = async (text: string, what: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast("success", `${what} copiée.`);
-    } catch {
-      toast("error", "Copie impossible : sélectionnez le texte et copiez-le à la main.");
-    }
-  };
-
-  const renew = async () => {
-    setBusy(true);
-    try {
-      setLink(await api.renewFigmaLink());
-      setVisible(true);
-      toast("success", "Nouvelle clé créée : collez-la dans le plugin Figma.");
-    } catch (error) {
-      toast("error", (error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="rounded-xl border border-line bg-surface shadow-[0_1px_3px_rgba(16,24,64,0.06)]">
-      <div className="flex flex-col gap-5 px-6 py-8 sm:px-10">
-        <div>
-          <h2 className="text-xl font-bold text-ink">Liaison avec Figma</h2>
-          <p className="mt-2 text-sm leading-normal text-ink-muted">
-            Le plugin Figma <b className="font-medium text-ink-body">Proto Export</b> envoie vos écrans directement dans ProtoLab. Collez ces deux
-            informations dans le plugin, une seule fois. Les écrans d’un même fichier Figma arrivent toujours dans le même projet.
-          </p>
-        </div>
-        <SettingsField label="Adresse" htmlFor="figma-link-address">
-          <div className="flex gap-2">
-            <TextInput id="figma-link-address" value={address} onChange={() => undefined} />
-            <button type="button" className="btn-secondary shrink-0" onClick={() => copy(address, "Adresse")} aria-label="Copier l’adresse">
-              <Copy className="h-4 w-4" aria-hidden />
-            </button>
-          </div>
-        </SettingsField>
-        <SettingsField
-          label="Clé de liaison"
-          htmlFor="figma-link-key"
-          hint="Elle empêche un site web ouvert dans votre navigateur d’envoyer des écrans à votre place. Si elle a circulé, créez-en une nouvelle."
-        >
-          <div className="flex gap-2">
-            <TextInput id="figma-link-key" type={visible ? "text" : "password"} value={link?.key ?? ""} onChange={() => undefined} disabled={!link} />
-            <button type="button" className="btn-secondary shrink-0" onClick={() => setVisible(!visible)} aria-label={visible ? "Masquer la clé" : "Afficher la clé"}>
-              {visible ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
-            </button>
-            <button type="button" className="btn-secondary shrink-0" disabled={!link} onClick={() => link && copy(link.key, "Clé")} aria-label="Copier la clé">
-              <Copy className="h-4 w-4" aria-hidden />
-            </button>
-          </div>
-        </SettingsField>
-        <button type="button" onClick={renew} disabled={busy} className="flex min-h-[44px] items-center gap-2 self-start px-1 text-sm font-medium text-accent hover:text-accent-ink">
-          <RefreshCw className="h-4 w-4" aria-hidden /> {busy ? "Création…" : "Créer une nouvelle clé"}
-        </button>
-      </div>
-    </section>
   );
 }

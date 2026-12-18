@@ -1,6 +1,7 @@
 'use strict';
 // Proto Export — exporte des écrans Figma (structure, auto-layout, liens de prototype,
-// variantes, variables, icônes, images) pour ProtoLab ou tout autre outil.
+// variantes, variables, icônes, images) pour tout outil de prototypage ou de code.
+// Aucun accès réseau : tout est enregistré dans des fichiers.
 
 figma.showUI(__html__, { width: 380, height: 720, themeColors: true });
 
@@ -10,6 +11,27 @@ var SCREEN_TYPES = ['FRAME', 'COMPONENT', 'INSTANCE'];
 var ICON_MAX = 64;
 var BINDING_RE = /\{\{\s*([^}]+?)\s*\}\}/;
 var SETTINGS_KEY = 'proto-export-settings';
+
+// Langue de l'interface (fr ou en), donnée par l'interface à chaque export.
+var LANG = 'en';
+var TEXTS = {
+  noSelection: { fr: 'Aucun écran sélectionné : sélectionne au moins un frame.', en: 'No screen selected: select at least one frame.' },
+  noScreen: { fr: 'Aucun écran trouvé sur cette page.', en: 'No screen found on this page.' },
+  screen: { fr: 'Écran', en: 'Screen' },
+  variants: { fr: 'Variantes', en: 'Variants' },
+  variables: { fr: 'Variables…', en: 'Variables…' },
+  images: { fr: 'Images', en: 'Images' },
+  icons: { fr: 'Icônes', en: 'Icons' },
+  previews: { fr: 'Aperçus', en: 'Previews' },
+  renders: { fr: 'Rendus', en: 'Renders' },
+  pages: { fr: 'Chargement de toutes les pages…', en: 'Loading all pages…' },
+  components: { fr: 'Composants', en: 'Components' },
+  noRest: { fr: 'Cette version de Figma ne sait pas exporter au format de l’API. Mets Figma à jour.', en: 'This version of Figma cannot export in the API format. Please update Figma.' },
+  noComponentPage: { fr: 'Aucun composant sur cette page.', en: 'No component on this page.' },
+  noComponentFile: { fr: 'Aucun composant ni variable dans ce fichier.', en: 'No component or variable in this file.' },
+  read: { fr: 'calques lus…', en: 'layers read…' }
+};
+function T(key) { var t = TEXTS[key]; return t ? (t[LANG] || t.en) : key; }
 
 // ---------- utilitaires ----------
 function val(v) { return v === figma.mixed ? null : v; }
@@ -162,7 +184,7 @@ async function registerComponent(main, ctx) {
 // ---------- nœuds ----------
 async function serNode(node, ctx, rootBox) {
   ctx.count++;
-  if (ctx.count % 250 === 0) progress(ctx.count + ' calques lus…');
+  if (ctx.count % 250 === 0) progress(ctx.count + ' ' + T('read'));
   var o = { id: node.id, name: node.name, type: node.type };
   if (node.visible === false) o.visible = false;
 
@@ -274,7 +296,7 @@ async function serNode(node, ctx, rootBox) {
         };
       });
     } catch (err) {
-      ctx.warnings.push('Styles de texte illisibles pour « ' + node.name + ' »');
+      ctx.warnings.push('Unreadable text styles: ' + node.name);
     }
   }
 
@@ -284,7 +306,7 @@ async function serNode(node, ctx, rootBox) {
       var main = await node.getMainComponentAsync();
       if (main) { o.component = main.id; await registerComponent(main, ctx); }
     } catch (err) {
-      ctx.warnings.push('Composant principal introuvable pour « ' + node.name + ' »');
+      ctx.warnings.push('Main component not found: ' + node.name);
     }
     try { o.componentProperties = node.componentProperties; } catch (err) { /* ignoré */ }
   }
@@ -362,7 +384,7 @@ async function collectVariables(ctx) {
       Object.keys(v.valuesByMode).forEach(function (mode) { values[mode] = serVarValue(v.valuesByMode[mode], queue, seen); });
       variables[id] = { id: id, name: v.name, collection: coll ? coll.id : null, type: v.resolvedType, valuesByMode: values };
     } catch (err) {
-      ctx.warnings.push('Variable illisible : ' + id);
+      ctx.warnings.push('Unreadable variable: ' + id);
     }
   }
   return { variables: variables, collections: collections };
@@ -379,9 +401,7 @@ async function runExport(options) {
 
   var roots = await collectRoots(options.scope);
   if (!roots.length) {
-    throw new Error(options.scope === 'selection'
-      ? 'Aucun écran sélectionné : sélectionne au moins un frame.'
-      : 'Aucun écran trouvé sur cette page.');
+    throw new Error(options.scope === 'selection' ? T('noSelection') : T('noScreen'));
   }
   var follow = options.followLinks || options.scope === 'flows';
 
@@ -392,7 +412,7 @@ async function runExport(options) {
     var r = queue.shift();
     if (done.has(r.id)) continue;
     done.add(r.id);
-    progress('Écran ' + (screens.length + 1) + ' : ' + r.name);
+    progress(T('screen') + ' ' + (screens.length + 1) + ' : ' + r.name);
     ctx.currentRoot = r;
     var tree = await serNode(r, ctx, r.absoluteBoundingBox || { x: 0, y: 0 });
     var page = pageOf(r);
@@ -411,7 +431,7 @@ async function runExport(options) {
   if (options.includeVariants) {
     while (ctx.variantQueue.length) {
       var set = ctx.variantQueue.shift();
-      progress('Variantes : ' + set.name);
+      progress(T('variants') + ' : ' + set.name);
       var entry = ctx.componentSets[set.id];
       for (var j = 0; j < set.children.length; j++) {
         var variant = set.children[j];
@@ -419,7 +439,7 @@ async function runExport(options) {
         try {
           entry.variants[j].tree = await serNode(variant, ctx, variant.absoluteBoundingBox || { x: 0, y: 0 });
         } catch (err) {
-          ctx.warnings.push('Variante illisible : ' + set.name + ' / ' + variant.name);
+          ctx.warnings.push('Unreadable variant: ' + set.name + ' / ' + variant.name);
         }
       }
     }
@@ -434,7 +454,7 @@ async function runExport(options) {
     if (isScreen(dn)) missingScreens.push({ id: dn.id, name: dn.name });
   }
 
-  progress('Variables…');
+  progress(T('variables'));
   var vars = await collectVariables(ctx);
 
   var assets = {};
@@ -443,7 +463,7 @@ async function runExport(options) {
   if (options.exportImages) {
     var hashes = Array.from(ctx.imageHashes);
     for (var h = 0; h < hashes.length; h++) {
-      progress('Images ' + (h + 1) + '/' + hashes.length);
+      progress(T('images') + ' ' + (h + 1) + '/' + hashes.length);
       try {
         var img = figma.getImageByHash(hashes[h]);
         var bytes = await img.getBytesAsync();
@@ -452,7 +472,7 @@ async function runExport(options) {
         assets['img-' + hashes[h]] = { kind: 'image', mime: t.mime, file: file };
         files.push({ path: file, bytes: bytes });
       } catch (err) {
-        ctx.warnings.push('Image non exportée : ' + hashes[h]);
+        ctx.warnings.push('Image not exported: ' + hashes[h]);
       }
     }
   }
@@ -461,7 +481,7 @@ async function runExport(options) {
     var svgSeen = {};
     var svgKeys = Array.from(ctx.svgNodes.keys());
     for (var k = 0; k < svgKeys.length; k++) {
-      if (k % 20 === 0) progress('Icônes ' + (k + 1) + '/' + svgKeys.length);
+      if (k % 20 === 0) progress(T('icons') + ' ' + (k + 1) + '/' + svgKeys.length);
       try {
         var svg = await ctx.svgNodes.get(svgKeys[k]).exportAsync({ format: 'SVG_STRING' });
         var svgFile = svgSeen[svg];
@@ -472,14 +492,14 @@ async function runExport(options) {
         }
         assets[svgKeys[k]] = { kind: 'svg', mime: 'image/svg+xml', file: svgFile };
       } catch (err) {
-        ctx.warnings.push('Icône non exportée : ' + ctx.svgNodes.get(svgKeys[k]).name);
+        ctx.warnings.push('Icon not exported: ' + ctx.svgNodes.get(svgKeys[k]).name);
       }
     }
   }
 
   if (options.previews) {
     for (var p = 0; p < screens.length; p++) {
-      progress('Aperçus ' + (p + 1) + '/' + screens.length);
+      progress(T('previews') + ' ' + (p + 1) + '/' + screens.length);
       try {
         var sn = await figma.getNodeByIdAsync(screens[p].id);
         var png = await sn.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: options.scale || 1 } });
@@ -487,7 +507,7 @@ async function runExport(options) {
         screens[p].preview = pf;
         files.push({ path: pf, bytes: png });
       } catch (err) {
-        ctx.warnings.push('Aperçu non exporté : ' + screens[p].name);
+        ctx.warnings.push('Preview not exported: ' + screens[p].name);
       }
     }
   }
@@ -521,8 +541,8 @@ async function runExport(options) {
   return { payload: payload, files: files };
 }
 
-// ---------- format ProtoLab (JSON de l'API Figma) ----------
-// ProtoLab lit le JSON de l'API REST de Figma : le plugin produit exactement ce format
+// ---------- JSON de l'API Figma (REST) ----------
+// Le même JSON que l'API REST de Figma (GET /v1/files/:key/nodes), lisible par tout outil qui la connaît :
 // (exportAsync JSON_REST_V1), complété de la géométrie des icônes, des images et des rendus.
 var REST_SHAPES = ['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON', 'REGULAR_POLYGON', 'LINE', 'ELLIPSE'];
 
@@ -550,7 +570,7 @@ async function enrichRest(doc, info) {
           n.strokeGeometry = restGeometry(live.strokeGeometry);
         }
       } catch (e) {
-        info.warnings.push('Géométrie illisible : ' + n.name);
+        info.warnings.push('Unreadable geometry: ' + n.name);
       }
     }
     (n.children || []).forEach(function (c) { stack.push(c); });
@@ -558,7 +578,7 @@ async function enrichRest(doc, info) {
 }
 
 // Variables used by the screens (texts, colours, visibility, « set variable », conditions), and the
-// local ones: ProtoLab plays them like the Figma prototype.
+// local ones, in the format of the REST API (GET /v1/files/:key/variables/local).
 async function referencedVariables(nodes) {
   var ids = new Set(JSON.stringify(nodes).match(/VariableID:[^"\\]+/g) || []);
   try { (await figma.variables.getLocalVariablesAsync()).forEach(function (v) { ids.add(v.id); }); } catch (e) { /* ignoré */ }
@@ -585,12 +605,10 @@ async function referencedVariables(nodes) {
   return Object.keys(meta.variables).length ? { meta: meta } : null;
 }
 
-async function runProtoLabExport(options) {
+async function runRestExport(options) {
   var roots = await collectRoots(options.scope);
   if (!roots.length) {
-    throw new Error(options.scope === 'selection'
-      ? 'Aucun écran sélectionné : sélectionne au moins un frame.'
-      : 'Aucun écran trouvé sur cette page.');
+    throw new Error(options.scope === 'selection' ? T('noSelection') : T('noScreen'));
   }
   var follow = options.followLinks || options.scope === 'flows';
   var info = { images: new Set(), destinations: new Set(), warnings: [] };
@@ -602,12 +620,12 @@ async function runProtoLabExport(options) {
     var r = queue.shift();
     if (done.has(r.id)) continue;
     done.add(r.id);
-    progress('Écran ' + done.size + ' : ' + r.name);
+    progress(T('screen') + ' ' + done.size + ' : ' + r.name);
     var rest;
     try {
       rest = await r.exportAsync({ format: 'JSON_REST_V1' });
     } catch (e) {
-      throw new Error('Cette version de Figma ne sait pas exporter au format de l’API. Mets Figma à jour, ou utilise le script d’export.');
+      throw new Error(T('noRest'));
     }
     await enrichRest(rest.document, info);
     nodes[r.id] = {
@@ -631,12 +649,12 @@ async function runProtoLabExport(options) {
   if (options.exportImages) {
     var refs = Array.from(info.images);
     for (var k = 0; k < refs.length; k++) {
-      progress('Images ' + (k + 1) + '/' + refs.length);
+      progress(T('images') + ' ' + (k + 1) + '/' + refs.length);
       try {
         var img = figma.getImageByHash(refs[k]);
         if (img) images[refs[k]] = dataUrl(await img.getBytesAsync());
       } catch (e) {
-        info.warnings.push('Image non exportée : ' + refs[k]);
+        info.warnings.push('Image not exported: ' + refs[k]);
       }
     }
   }
@@ -645,17 +663,17 @@ async function runProtoLabExport(options) {
   if (options.previews) {
     var ids = Object.keys(nodes);
     for (var p = 0; p < ids.length; p++) {
-      progress('Rendus ' + (p + 1) + '/' + ids.length);
+      progress(T('renders') + ' ' + (p + 1) + '/' + ids.length);
       try {
         var sn = await figma.getNodeByIdAsync(ids[p]);
         renders[ids[p]] = dataUrl(await sn.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: options.scale || 1 } }));
       } catch (e) {
-        info.warnings.push('Rendu non exporté : ' + names[ids[p]]);
+        info.warnings.push('Render not exported: ' + names[ids[p]]);
       }
     }
   }
 
-  progress('Variables…');
+  progress(T('variables'));
   var missingScreens = [];
   var destList = Array.from(info.destinations);
   for (var d = 0; d < destList.length; d++) {
@@ -668,7 +686,7 @@ async function runProtoLabExport(options) {
   try { fileKey = figma.fileKey || null; } catch (e) { fileKey = null; }
   return {
     payload: {
-      format: 'protolab-figma-plugin',
+      format: 'figma-rest-export',
       version: 1,
       name: figma.root.name,
       source: { fileName: figma.root.name, fileKey: fileKey, page: figma.currentPage.name, exportedAt: new Date().toISOString(), plugin: 'Proto Export' },
@@ -724,27 +742,25 @@ async function runLibraryExport(options) {
   if (options.libScope === 'page') {
     pages = [figma.currentPage];
   } else {
-    progress('Chargement de toutes les pages…');
+    progress(T('pages'));
     await figma.loadAllPagesAsync();
     pages = figma.root.children;
   }
   var roots = libraryRootsIn(pages);
   var variables = options.libVariables ? await localVariables() : null;
   if (!roots.length && !variables) {
-    throw new Error(options.libScope === 'page'
-      ? 'Aucun composant sur cette page.'
-      : 'Aucun composant ni variable dans ce fichier.');
+    throw new Error(options.libScope === 'page' ? T('noComponentPage') : T('noComponentFile'));
   }
   var info = { images: new Set(), destinations: new Set(), warnings: [] };
   var nodes = {};
   var components = 0;
   for (var i = 0; i < roots.length; i++) {
-    progress('Composants ' + (i + 1) + '/' + roots.length + ' : ' + roots[i].name);
+    progress(T('components') + ' ' + (i + 1) + '/' + roots.length + ' : ' + roots[i].name);
     var rest;
     try {
       rest = await roots[i].exportAsync({ format: 'JSON_REST_V1' });
     } catch (e) {
-      throw new Error('Cette version de Figma ne sait pas exporter au format de l’API. Mets Figma à jour, ou utilise le script d’export.');
+      throw new Error(T('noRest'));
     }
     await enrichRest(rest.document, info);
     nodes[roots[i].id] = {
@@ -758,9 +774,8 @@ async function runLibraryExport(options) {
   var fileKey = null;
   try { fileKey = figma.fileKey || null; } catch (e) { fileKey = null; }
   var payload = {
-    format: 'protolab-figma-library',
+    format: 'figma-library-export',
     version: 1,
-    target: options.libTarget === 'project' ? 'project' : 'design-system',
     name: figma.root.name,
     source: { fileName: figma.root.name, fileKey: fileKey, exportedAt: new Date().toISOString(), plugin: 'Proto Export' },
     nodes: nodes,
@@ -768,7 +783,6 @@ async function runLibraryExport(options) {
     stats: { roots: roots.length, components: components, variables: variables ? Object.keys(variables.meta.variables).length : 0 },
     warnings: info.warnings
   };
-  if (payload.target === 'project') payload.project_id = options.projectId || null;
   return { payload: payload, files: [] };
 }
 
@@ -784,20 +798,17 @@ figma.ui.onmessage = async function (msg) {
     try { settings = await figma.clientStorage.getAsync(SETTINGS_KEY); } catch (e) { settings = null; }
     figma.ui.postMessage({ type: 'init', settings: settings || null, selection: await selectionInfo() });
   } else if (msg.type === 'export') {
+    LANG = msg.options && msg.options.lang === 'fr' ? 'fr' : 'en';
     try { await figma.clientStorage.setAsync(SETTINGS_KEY, msg.options); } catch (e) { /* ignoré */ }
     try {
-      var protolab = msg.options.destination === 'protolab' || msg.options.destination === 'protolab-file';
       var result = msg.options.mode === 'library' ? await runLibraryExport(msg.options)
-        : protolab ? await runProtoLabExport(msg.options) : await runExport(msg.options);
-      if (msg.options.mode !== 'library' && protolab && msg.options.projectId) result.payload.project_id = msg.options.projectId;
+        : msg.options.destination === 'rest' ? await runRestExport(msg.options) : await runExport(msg.options);
       figma.ui.postMessage({ type: 'result', payload: result.payload, files: result.files });
     } catch (e) {
       figma.ui.postMessage({ type: 'error', message: String((e && e.message) || e) });
     }
   } else if (msg.type === 'notify') {
     figma.notify(msg.text, msg.error ? { error: true } : undefined);
-  } else if (msg.type === 'open' && msg.url) {
-    figma.openExternal(msg.url);
   } else if (msg.type === 'close') {
     figma.closePlugin();
   }

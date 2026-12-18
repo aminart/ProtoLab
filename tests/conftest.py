@@ -88,3 +88,15 @@ def client():
     import main
 
     return TestClient(main.app, base_url="http://127.0.0.1")
+
+
+def import_export(client, payload: Any) -> str:
+    """A new project fed with an export of the Figma plugin (imported as a file, as from the app)."""
+    import io
+    import json as _json
+
+    pid = client.post("/api/projects", json={"name": str(payload.get("name") or "Export")}).json()["id"]
+    files = {"files": ("export.json", io.BytesIO(_json.dumps(payload).encode()), "application/json")}
+    response = client.post(f"/api/projects/{pid}/figma", files=files)
+    assert response.status_code == 200, response.text
+    return pid
