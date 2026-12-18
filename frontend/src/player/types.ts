@@ -30,6 +30,8 @@ export interface PNode {
   /** A copy made in ProtoLab (layout). */
   layout_copy?: boolean;
   input?: { box: string; valueText: string | null; placeholder: string; label: string; multiline: boolean };
+  /** Every interaction of the layer in the Figma prototype: trigger, then its actions in order. */
+  reactions?: Reaction[];
   nav?: { kind: "navigate" | "back" | "url"; screen?: string; url?: string; overlay?: boolean; from_flow?: boolean; source?: LinkSource; rule?: "back" | "next"; transition?: Transition };
 }
 
@@ -37,6 +39,30 @@ export interface Transition {
   type: string;
   direction: string;
   duration: number;
+  /** CSS timing function of the Figma easing (ease-out, spring…). */
+  easing?: string;
+}
+
+export type ReactionTrigger = "click" | "hover" | "press" | "enter" | "leave" | "down" | "up" | "timeout" | "key";
+
+export interface FigmaAction {
+  kind: "navigate" | "overlay" | "swap" | "back" | "close" | "scroll" | "change" | "url";
+  screen?: string;
+  /** scroll: the layer to bring into view. */
+  node?: string;
+  url?: string;
+  /** change: the variant properties the instance takes. */
+  props?: Record<string, string>;
+  transition?: Transition;
+}
+
+export interface Reaction {
+  trigger: ReactionTrigger;
+  actions: FigmaAction[];
+  /** Milliseconds: after a timeout, or the delay of a mouse event. */
+  delay?: number;
+  /** Key codes of a « key pressed » trigger. */
+  keys?: number[];
 }
 
 export interface OverlaySettings {
@@ -121,6 +147,8 @@ export interface Condition {
 export interface TextBinding {
   entity: string;
   field: string;
+  /** What was typed replaces only this part of the text (« Marie » in « Bonjour Marie »). */
+  part?: string;
   /** Number of items, or total of a numeric field. */
   aggregate?: "count" | "sum";
   where?: { field: string; op: Branch["op"]; value: unknown };
@@ -186,6 +214,8 @@ export interface Screen {
 export interface Entity {
   name: string;
   label: string;
+  /** Found in the mockups ({{…}} layers, lists): its records are the values of the mockup. */
+  from_figma?: boolean;
   fields: { name: string; label: string; type: string; options?: string[] }[];
 }
 
@@ -224,6 +254,8 @@ export interface Model {
   variants?: Record<string, Variant[]>;
   settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
   variables?: Variable[];
+  /** Fields whose typed value a text can show (« ce qui a été saisi dans… »). */
+  typed_fields?: { name: string; label: string; screen: string }[];
   /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
   components?: Record<string, import("./components").ComponentSetting>;
   version?: { id: string; label: string; created_at: string; screens: number };

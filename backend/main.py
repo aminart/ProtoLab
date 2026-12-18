@@ -49,7 +49,7 @@ UNDOABLE = [
     ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
-    ("POST", r"/data$", "Données importées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
+    ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
 ]
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
@@ -190,6 +190,7 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "library": {**library_summary(project.get("library"), [global_library]), "inventory": result.inventory.get("counts")} if project.get("library") else None,
         "global_library": library_summary(global_library) if global_library else None,
         "analysis": _analysis_summary(project),
+        "direct": bool(project.get("direct")),
         "versions": project.get("versions") or [],
         "mapline": _mapline_summary(project, result),
         "images": _images_summary(project, result),
@@ -272,6 +273,8 @@ def health() -> dict[str, Any]:
 
 class ProjectPayload(BaseModel):
     name: str = ""
+    # Mode direct: fields, buttons and data read in Figma; the import is ready to test.
+    direct: bool | None = None
 
 
 @app.get("/api/projects")
@@ -293,6 +296,8 @@ def project_overview(project_id: str) -> dict[str, Any]:
 def rename_project(project_id: str, payload: ProjectPayload) -> dict[str, Any]:
     project = _project(project_id)
     project["name"] = payload.name.strip() or project["name"]
+    if payload.direct is not None:
+        project["direct"] = payload.direct
     store.save_project(project)
     return _overview(project)
 
@@ -530,6 +535,8 @@ def _plugin_project(source: dict[str, Any], project_id: Any = None) -> dict[str,
             return project
     project = store.create_project(file_name or "Import Figma")
     project["figma_source"] = {"file_key": file_key or None, "file_name": file_name}
+    # Mode direct: the import is a prototype ready to test (fields, data and links read in Figma).
+    project["direct"] = True
     return project
 
 
@@ -1553,8 +1560,12 @@ def set_behavior(project_id: str, screen_id: str, payload: BehaviorPayload) -> d
     """The properties panel: one behaviour set without the model, undoable."""
     project = _project(project_id)
     screen, root, screens, _ = _screen_context(project, screen_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    extra = [entity for entity in model["entities"] if entity.get("from_figma")]
+    if model.get("typed_fields"):
+        extra.append({"name": "saisie", "label": "Saisie", "fields": [{"name": item["name"], "label": item["label"], "type": "text"} for item in model["typed_fields"]]})
     try:
-        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens)
+        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens, extra)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     store.save_project(project)
@@ -1696,6 +1707,64 @@ def upload_data(project_id: str, files: list[UploadFile] = File(...)) -> dict[st
     project["analysis"] = analysis
     store.save_project(project)
     return {"analysis": _analysis_summary(project), "import_errors": errors}
+
+
+class LabelsPayload(BaseModel):
+    label: str | None = None
+    fields: dict[str, str] = {}
+
+
+@app.put("/api/projects/{project_id}/data/{entity}/labels")
+def rename_data(project_id: str, entity: str, payload: LabelsPayload) -> dict[str, Any]:
+    """Names shown for an object and its fields (« Texte 1 » → « Objet »). The data keeps its internal names."""
+    if not re.fullmatch(r"[a-z0-9_]{1,40}", entity):
+        raise HTTPException(status_code=404, detail="Objet introuvable.")
+    project = _project(project_id)
+    labels = project.setdefault("data_labels", {})
+    own = labels.setdefault(entity, {"label": None, "fields": {}})
+    if payload.label is not None:
+        own["label"] = payload.label.strip()[:60] or None
+    for name, label in payload.fields.items():
+        if re.fullmatch(r"[a-z0-9_]{1,40}", name):
+            own["fields"][name] = label.strip()[:60] or None
+    store.save_project(project)
+    return {"ok": True}
+
+
+class GeneratePayload(BaseModel):
+    count: int = 12
+
+
+@app.post("/api/projects/{project_id}/data/generate")
+def generate_data(project_id: str, payload: GeneratePayload) -> dict[str, Any]:
+    """Fictitious data written by the model for the objects of the mockups ({{…}}, lists), from the
+    values of the mockup and the context document. It replaces the starting data of these objects;
+    removing it brings back the values of the mockup."""
+    import figma_data
+    from openai_client import complete_json
+
+    project = _project(project_id)
+    _require_llm()
+    model = build_model(project, _assembly(project), store.load_global_library())
+    if not model["entities"]:
+        raise HTTPException(status_code=400, detail="Aucun objet à remplir : nommez des calques {{objet.champ}} ou une liste {{objets[]}} dans Figma, ou importez un tableau.")
+    count = max(3, min(int(payload.count or 12), 40))
+    context = store.read_text(project["id"], "context.md") if project.get("context") else None
+    try:
+        raw = complete_json(figma_data.DATA_SYSTEM, figma_data.data_prompt(model, context, count))
+    except Exception as exc:  # noqa: BLE001 - every failure of the model is reported the same way
+        raise _model_error(exc) from exc
+    entities, seed, warnings = figma_data.clean_generated([{key: value for key, value in entity.items() if key != "from_figma"} for entity in model["entities"]], raw)
+    if not seed:
+        raise HTTPException(status_code=502, detail="Le modèle n’a renvoyé aucune donnée exploitable. Réessayez.")
+    analysis = project.get("analysis") or {"entities": [], "seed": {}, "profiles": []}
+    names = {entity["name"] for entity in entities}
+    analysis["entities"] = [e for e in analysis.get("entities") or [] if e["name"] not in names] + entities
+    analysis["seed"] = {**(analysis.get("seed") or {}), **seed}
+    analysis["at"] = store.now()
+    project["analysis"] = analysis
+    store.save_project(project)
+    return {"analysis": _analysis_summary(project), "generated": {name: len(records) for name, records in seed.items()}, "warnings": warnings}
 
 
 @app.delete("/api/projects/{project_id}/data/{entity}")

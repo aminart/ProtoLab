@@ -5,7 +5,7 @@ import { plural } from "../../lib/files";
 import type { AutowireView } from "../../lib/types";
 import { PrototypeSettings } from "./PrototypeSettings";
 
-export type StepId = "import" | "tree" | "components" | "interactions" | "test";
+export type StepId = "import" | "tree" | "components" | "data" | "interactions" | "test";
 export interface StepInfo {
   id: StepId;
   label: string;

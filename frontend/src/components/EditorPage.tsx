@@ -23,6 +23,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel } from "./editor/TreePanel";
 import { StepsBar, type StepId, type StepInfo } from "./editor/StepsBar";
 import { ComponentsPanel } from "./editor/ComponentsPanel";
+import { DataPanel } from "./editor/DataPanel";
 import { usePersistentState } from "../lib/usePersistentState";
 import { BusyButton, FileDrop } from "./ui";
 
@@ -72,7 +73,9 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
-  const [view, setView] = usePersistentState<"tree" | "components" | "screens">(`view:${projectId}`, "tree");
+  const [view, setView] = usePersistentState<"tree" | "components" | "screens" | "data">(`view:${projectId}`, "tree");
+  // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
+  const openedDirect = useRef(false);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
   // Bumped after « Annuler » : the views that keep their own copy reload it.
   const [revision, setRevision] = useState(0);
@@ -81,6 +84,20 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const reload = useCallback(async () => {
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
     setProject(overview);
+    if (overview.direct && !openedDirect.current) {
+      openedDirect.current = true;
+      // The first time only: then the editor reopens where it was left.
+      const seen = `protolab:v1:direct-opened:${projectId}`;
+      try {
+        if (window.localStorage.getItem(seen) === null) {
+          window.localStorage.setItem(seen, "1");
+          setView("screens");
+          setMode("test");
+        }
+      } catch {
+        // No storage (private window): open as usual.
+      }
+    }
     setStructure(loadedStructure);
     setModel(loadedModel);
     setScreenId((current) => (current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null));
@@ -266,16 +283,21 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const treeTodo = structure.source === "tree"
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
     : 0;
-  const steps: StepInfo[] = [
+  const steps: StepInfo[] = project.direct ? [
+    { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
+    { id: "data", label: "Données", done: model.entities.length > 0, todo: 0 },
+    { id: "interactions", label: "Ajuster", done: interactive, todo: warnings },
+    { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
+  ] : [
     { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
     { id: "tree", label: "Arbre", done: structure.source === "tree", todo: treeTodo },
     { id: "components", label: "Composants", done: componentsTodo === 0, todo: componentsTodo },
     { id: "interactions", label: "Interactions", done: interactive, todo: warnings },
     { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
   ];
-  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : mode === "test" ? "test" : "interactions";
+  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "data" ? "data" : mode === "test" ? "test" : "interactions";
   const goStep = (step: StepId) => {
-    if (step === "tree" || step === "components") return setView(step);
+    if (step === "tree" || step === "components" || step === "data") return setView(step);
     setView("screens");
     setMode(step === "test" ? "test" : "edit");
     setSelection(null);
@@ -299,6 +321,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
       <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
     ) : view === "components" ? (
       <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
+    ) : view === "data" ? (
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
+      </main>
     ) : (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">

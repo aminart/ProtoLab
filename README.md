@@ -205,6 +205,20 @@ Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois
 
 Les zones sans auto-layout sont affichées à taille fixe et signalées à l’import. Les images sont remplacées par un emplacement gris (le JSON ne contient que leurs références).
 
+### Mode direct : de Figma au prototype testable
+
+Un projet alimenté par le plugin Figma est en **mode direct** : l’import est un prototype prêt à tester, haute fidélité, sans passer par l’arbre ni les composants.
+
+**Rien à préparer dans Figma** : ProtoLab repère seul les champs (par leur libellé), les boutons qui valident et les listes (des éléments identiques qui ne diffèrent que par leurs textes). Le reste se règle dans ProtoLab : renommer les données et leurs colonnes dans « Données et saisie », réafficher une saisie (« Bonjour Marie ») en cliquant sur le texte, Propriétés › Affiche › Ce qui a été saisi. Les noms de calques `{{…}}` ci-dessous restent possibles, pour qui préfère, mais ne sont jamais nécessaires.
+
+- **Toutes les interactions du prototype Figma** : clic, survol et appui (« tant que »), pointeur qui entre ou sort, après un délai, touche du clavier ; plusieurs actions par interaction, dans l’ordre. Aller à un écran, ouvrir, échanger ou fermer un overlay, revenir, défiler jusqu’à un calque, changer de variante, ouvrir un lien web. Les transitions gardent leur durée et leur courbe (ease-out, ressorts…) ; l’**animation intelligente** joue aussi quand un composant change de variante.
+- **Saisie réelle** : chaque champ prend le nom et la règle de son libellé (« E-mail * » : e-mail obligatoire ; « Montant » : nombre ; « Date de naissance » : date). Ce qui est saisi est retenu pour la suite du parcours : un texte `{{nom}}` l’affiche, un champ du même nom sur un autre écran est prérempli.
+- **Validation** : un bouton « Valider », « Envoyer », « Se connecter »… vérifie les champs avant de suivre son lien Figma, et affiche l’état « erreur » du composant (ou un message).
+- **Données** : un conteneur `{{commandes[]}}` est une liste répétée pour chaque élément ; ses textes `{{montant}}` sont les champs ; un texte `{{client.nom}}` affiche une donnée. Les valeurs de la maquette sont le jeu de données de départ. Un formulaire dont les champs sont ceux d’une liste de l’écran suivant **ajoute un élément** à cette liste.
+- **Données et saisie** (étape du parcours) : ce qui a été lu dans Figma, écran par écran ; le jeu de données, à garder, **générer avec l’IA** (à partir des valeurs de la maquette et du document de contexte) ou importer. « Revenir aux valeurs de la maquette » annule une génération.
+
+Ce qui est réglé dans ProtoLab (Propriétés, chat) passe avant ce qui est lu dans Figma. Le mode direct se coupe dans « Données et saisie » : les projets importés autrement gardent le fonctionnement habituel (seuls les calques `{{…}}` y comptent).
+
 ### Exporter depuis Figma avec le plugin (le plus simple)
 
 Le plugin Figma **Proto Export** (dossier [`figma-plugin/`](figma-plugin/README.md)) envoie les écrans sélectionnés directement dans ProtoLab, depuis Figma Desktop : pas de jeton Figma, pas de proxy. Il suit les liens de prototype pour ajouter les écrans reliés, et joint la géométrie des icônes, les images et les rendus des écrans.
