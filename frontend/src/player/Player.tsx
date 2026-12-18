@@ -769,7 +769,8 @@ export const Player = forwardRef<PlayerHandle, {
     let style: CSSProperties = { ...(node.style as CSSProperties) };
     const key = ctx.key + node.id;
     if (!shown) style.opacity = 0.35;
-    const loadingHere = busy === node.id && !(setting?.states.loading?.props && variantUsed);
+    // The spinner shows even with a « Chargement » variant: the label kept from the instance can make it look the same.
+    const loadingHere = busy === node.id;
     if (filterNodes.has(node.id) && values[node.id] && !variantUsed) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
 
     if (node.type === "svg") {
@@ -876,7 +877,7 @@ export const Player = forwardRef<PlayerHandle, {
 
     if (disabled && !variantUsed) style = { ...style, opacity: 0.45 };
     if (loadingHere) {
-      // No « Chargement » variant: the button keeps its look, a spinner covers its label.
+      // A spinner covers the label while it loads.
       if (!style.position) style.position = "relative";
       style = { ...style, cursor: "progress" };
       extra.push(

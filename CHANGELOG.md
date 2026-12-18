@@ -13,6 +13,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ### Sécurité
 - Le plugin Figma n’a pas d’origine web (« null »), comme une page piégée placée dans un cadre isolé. Seules les routes du plugin (`/api/import/figma…` : import d’écrans, de bibliothèque, liste des projets) l’acceptent, et seulement avec la clé de liaison du poste : sans elle, rien n’est importé. Toutes les autres routes refusent toujours ces requêtes.
+### Corrigé
+- Le chargement après un clic se voit aussi sur un bouton qui a une variante « Chargement » (le libellé gardé de l’instance la rendait identique au repos).
+- Arbre : pendant un glisser, la zone « Autre format » apparaît sous les états et ne déplace plus la zone visée (une variante pouvait atterrir en « autre format »).
 
 ## [0.3.0] — 2026-12-16
 
