@@ -258,3 +258,19 @@ def test_connection(payload: SettingsPayload) -> dict[str, Any]:
     result.update({"at": tested_at, "model": candidate.model})
     save_test_result(result)
     return result
+
+
+@router.get("/figma-link")
+def figma_link_key() -> dict[str, Any]:
+    """La clé à coller dans le plugin Figma « Proto Export » (lue seulement par l'interface de ProtoLab)."""
+    import figma_link
+
+    return {"key": figma_link.link_key(), "path": figma_link.IMPORT_PATH}
+
+
+@router.post("/figma-link")
+def renew_figma_link_key() -> dict[str, Any]:
+    """Nouvelle clé : le plugin devra recevoir la nouvelle."""
+    import figma_link
+
+    return {"key": figma_link.new_key(), "path": figma_link.IMPORT_PATH}

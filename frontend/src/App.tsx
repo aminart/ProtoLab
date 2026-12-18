@@ -35,13 +35,29 @@ function Workspace() {
   const [settingsDismissed, setSettingsDismissed] = usePersistentState("settingsDismissed", false);
   const [test, setTest] = useState<Model | null>(null);
 
+  const [deepLink] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return { project: params.get("projet"), libraries: params.get("page") === "libraries" };
+  });
   const refreshHealth = useCallback(() => api.health().then(setHealth), []);
+
+  // Opened by the Figma plugin after an import: /?projet=<id> shows that project, /?page=libraries the design system.
+  useEffect(() => {
+    if (!deepLink.project && !deepLink.libraries) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (deepLink.project) {
+      setProjectId(deepLink.project);
+      setPage("editor");
+    } else {
+      setPage("libraries");
+    }
+  }, []);
 
   useEffect(() => {
     api.health()
       .then((loaded) => {
         setHealth(loaded);
-        if (!loaded.configured && !settingsDismissed) setPage("settings");
+        if (!loaded.configured && !settingsDismissed && !deepLink.project && !deepLink.libraries) setPage("settings");
       })
       .catch(() => setHealthError(true));
     // Only on startup.

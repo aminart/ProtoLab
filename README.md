@@ -205,6 +205,18 @@ Exporter avec le script habituel (proxy de l’entreprise), un écran à la fois
 
 Les zones sans auto-layout sont affichées à taille fixe et signalées à l’import. Les images sont remplacées par un emplacement gris (le JSON ne contient que leurs références).
 
+### Exporter depuis Figma avec le plugin (le plus simple)
+
+Le plugin Figma **Proto Export** (dossier [`figma-plugin/`](figma-plugin/README.md)) envoie les écrans sélectionnés directement dans ProtoLab, depuis Figma Desktop : pas de jeton Figma, pas de proxy. Il suit les liens de prototype pour ajouter les écrans reliés, et joint la géométrie des icônes, les images et les rendus des écrans.
+
+1. Dans Figma Desktop : **Plugins › Development › Import plugin from manifest…**, puis `figma-plugin/manifest.json`.
+2. Dans ProtoLab : **Paramètres › Liaison avec Figma**, copier l’adresse et la clé, les coller dans le plugin.
+3. Sélectionner des écrans, **Exporter** : ils arrivent dans le projet lié au fichier Figma (créé au premier envoi). Renvoyer un écran remplace seulement celui-là.
+
+Sans envoi direct, le plugin télécharge un fichier JSON à importer comme un export Figma.
+
+L’onglet **Bibliothèque** du plugin envoie les composants (avec leurs variantes) et les variables d’un fichier Figma au **design system** ou à la **bibliothèque d’un projet**. Les variables sont lues directement dans Figma, sans l’offre Enterprise.
+
 ### Exporter depuis Figma (script fourni)
 
 `scripts/export_figma.py` produit un seul fichier à déposer dans ProtoLab : les écrans (avec les icônes), les images des calques et le rendu de chaque écran pour la comparaison. Il marche avec Python 3.9 ou plus, sans rien à installer, et passe par le proxy de l’entreprise.

@@ -72,6 +72,8 @@ export const api = {
   clearSettings: () => request<ConnectionSettings>("/api/settings", undefined, "DELETE"),
   testSettings: (form: SettingsForm) => request<ConnectionTest>("/api/settings/test", form),
   uploadCertificate: (file: File) => upload<ConnectionSettings>("/api/settings/certificate", file),
+  figmaLink: () => request<{ key: string; path: string }>("/api/settings/figma-link"),
+  renewFigmaLink: () => request<{ key: string; path: string }>("/api/settings/figma-link", {}),
 
   projects: () => request<ProjectListItem[]>("/api/projects"),
   createProject: (name: string) => request<ProjectOverview>("/api/projects", { name }),

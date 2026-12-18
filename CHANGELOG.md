@@ -4,6 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Plugin Figma « Proto Export »** (dossier `figma-plugin/`) : on sélectionne des écrans dans Figma et ils arrivent dans ProtoLab en un clic, sans jeton Figma ni proxy. Le plugin ajoute les écrans reliés par les liens de prototype, la géométrie des icônes, les images et les rendus des écrans. Les écrans d’un même fichier Figma vont toujours dans le même projet, et renvoyer un écran remplace seulement celui-là. Il peut aussi télécharger un fichier à importer, ou exporter un ZIP ou un JSON pour d’autres outils.
+- **Bibliothèques depuis Figma** (onglet « Bibliothèque » du plugin) : les composants d’un fichier, avec leurs variantes, et ses variables (couleurs, tailles, textes, modes) partent vers le design system ou la bibliothèque d’un projet. Les variables sont lues directement dans Figma, sans l’offre Enterprise. Renvoyer le même fichier remplace l’import précédent.
+- Le plugin propose la liste des projets : les écrans vont dans le projet choisi, ou automatiquement dans celui du fichier Figma.
+- **Paramètres › Liaison avec Figma** : l’adresse et la clé à coller dans le plugin, avec « Créer une nouvelle clé ».
+- Les adresses `/?projet=…` et `/?page=libraries` ouvrent directement un projet ou le design system (bouton « Ouvrir dans ProtoLab » du plugin).
+
+### Sécurité
+- Le plugin Figma n’a pas d’origine web (« null »), comme une page piégée placée dans un cadre isolé. Seules les routes du plugin (`/api/import/figma…` : import d’écrans, de bibliothèque, liste des projets) l’acceptent, et seulement avec la clé de liaison du poste : sans elle, rien n’est importé. Toutes les autres routes refusent toujours ces requêtes.
 ### Corrigé
 - Le chargement après un clic se voit aussi sur un bouton qui a une variante « Chargement » (le libellé gardé de l’instance la rendait identique au repos).
 - Arbre : pendant un glisser, la zone « Autre format » apparaît sous les états et ne déplace plus la zone visée (une variante pouvait atterrir en « autre format »).
