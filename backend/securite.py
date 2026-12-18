@@ -32,7 +32,7 @@ def nom_d_hote(valeur: str) -> str:
         return ""
 
 
-def refus(requete: Request, nom: str, origine_nulle: frozenset[str] = frozenset()) -> str | None:
+def refus(requete: Request, nom: str) -> str | None:
     hote = requete.headers.get("host", "")
     if nom_d_hote(hote) not in HOTES_LOCAUX:
         return f"Adresse refusée : {nom} ne répond qu'à 127.0.0.1."
@@ -40,10 +40,6 @@ def refus(requete: Request, nom: str, origine_nulle: frozenset[str] = frozenset(
         origine = requete.headers.get("origin")
         site = requete.headers.get("sec-fetch-site", "")
         meme = {f"http://{hote}".lower(), f"https://{hote}".lower()}
-        # Exception étroite : un plugin Figma n'a pas d'origine (« null »). La route concernée exige
-        # alors sa propre clé, qu'une page web piégée ne connaît pas.
-        if origine == "null" and requete.url.path in origine_nulle:
-            return None
         if origine is not None and origine.rstrip("/").lower() not in meme:
             return f"Requête refusée : elle ne vient pas de l'interface de {nom}."
         if origine is None and site in ("cross-site", "same-site"):
@@ -51,11 +47,10 @@ def refus(requete: Request, nom: str, origine_nulle: frozenset[str] = frozenset(
     return None
 
 
-def proteger(app: FastAPI, nom: str, origine_nulle: frozenset[str] = frozenset()) -> None:
-    """`origine_nulle` : routes qui acceptent `Origin: null` (plugin Figma) ; chacune vérifie une clé."""
+def proteger(app: FastAPI, nom: str) -> None:
     @app.middleware("http")
     async def garde_locale(requete: Request, suite):
-        raison = refus(requete, nom, origine_nulle)
+        raison = refus(requete, nom)
         if raison:
             return JSONResponse({"detail": raison}, status_code=403)
         reponse = await suite(requete)

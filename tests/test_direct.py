@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from test_plugin_figma import _send
+from conftest import import_export
 
 
 def _text(node_id: str, name: str, characters: str) -> dict[str, Any]:
@@ -64,16 +64,15 @@ def _payload(direct_name: str = "Fichier direct") -> dict[str, Any]:
     def entry(frame: dict[str, Any]) -> dict[str, Any]:
         return {"document": frame, "components": {}, "componentSets": {}, "styles": {}}
 
-    return {"format": "protolab-figma-plugin", "version": 1, "name": direct_name,
+    return {"format": "figma-rest-export", "version": 1, "name": direct_name,
             "source": {"fileKey": direct_name, "fileName": direct_name},
             "nodes": {"10:1": entry(FORM), "20:1": entry(LIST), "30:1": entry(HELP)}}
 
 
 @pytest.fixture
 def model(client) -> dict[str, Any]:
-    key = client.get("/api/settings/figma-link").json()["key"]
-    pid = _send(client, key, _payload()).json()["project_id"]
-    assert client.get(f"/api/projects/{pid}").json().get("direct") in (True, None)
+    pid = import_export(client, _payload())
+    assert client.get(f"/api/projects/{pid}").json()["direct"] is True  # an export of the plugin: direct mode
     return client.get(f"/api/projects/{pid}/prototype").json()
 
 
@@ -143,8 +142,7 @@ def test_the_mockup_values_are_the_starting_data(model):
 
 
 def test_settings_in_protolab_win_over_figma(client):
-    key = client.get("/api/settings/figma-link").json()["key"]
-    pid = _send(client, key, _payload("Fichier réglé")).json()["project_id"]
+    pid = import_export(client, _payload("Fichier réglé"))
     model = client.get(f"/api/projects/{pid}/prototype").json()
     screen = _screen(model, "Nouvelle demande")
     response = client.post(f"/api/projects/{pid}/screens/{screen['id']}/behaviors",
@@ -173,8 +171,7 @@ def test_without_direct_mode_only_named_layers_count(client):
 
 
 def test_model_writes_data_for_the_mockup_objects(client, fake_llm):
-    key = client.get("/api/settings/figma-link").json()["key"]
-    pid = _send(client, key, _payload("Fichier données")).json()["project_id"]
+    pid = import_export(client, _payload("Fichier données"))
     fake_llm.queue({"seed": {"demandes": [{"objet": "Clavier", "montant": "45"}, {"objet": "Casque", "montant": 89, "inconnu": "x"}],
                              "client": [{"nom": "Martin"}], "inventé": [{"a": 1}]}})
     response = client.post(f"/api/projects/{pid}/data/generate", json={"count": 2})
@@ -224,12 +221,11 @@ PLAIN_LIST = _frame("50:1", "Mes commandes", [
 
 @pytest.fixture
 def plain(client) -> tuple[str, dict[str, Any]]:
-    key = client.get("/api/settings/figma-link").json()["key"]
     def entry(frame: dict[str, Any]) -> dict[str, Any]:
         return {"document": frame, "components": {}, "componentSets": {}, "styles": {}}
-    payload = {"format": "protolab-figma-plugin", "version": 1, "name": "Sans nommage", "source": {"fileKey": "PLAIN", "fileName": "Sans nommage"},
+    payload = {"format": "figma-rest-export", "version": 1, "name": "Sans nommage", "source": {"fileKey": "PLAIN", "fileName": "Sans nommage"},
                "nodes": {"40:1": entry(PLAIN_FORM), "50:1": entry(PLAIN_LIST)}}
-    pid = _send(client, key, payload).json()["project_id"]
+    pid = import_export(client, payload)
     return pid, client.get(f"/api/projects/{pid}/prototype").json()
 
 
@@ -261,3 +257,15 @@ def test_data_names_are_set_in_protolab(client, plain):
     entity = next(e for e in client.get(f"/api/projects/{pid}/prototype").json()["entities"] if e["name"] == "mes_commandes")
     assert entity["label"] == "Commandes" and {f["name"]: f["label"] for f in entity["fields"]} == {"texte_1": "Article", "montant": "Montant"}
     assert client.put(f"/api/projects/{pid}/data/../labels", json={}).status_code in (404, 405)
+
+
+def test_earlier_plugin_exports_still_open_in_direct_mode(client):
+    payload = {**_payload("Ancien format"), "format": "protolab-figma-plugin"}
+    pid = import_export(client, payload)
+    assert client.get(f"/api/projects/{pid}").json()["direct"] is True
+
+
+def test_the_plugin_has_no_link_to_protolab_any_more(client):
+    # The plugin only writes files: no route accepts requests without origin, no pairing key.
+    assert client.post("/api/import/figma", json={}, headers={"origin": "null"}).status_code in (403, 404, 405)
+    assert client.get("/api/settings/figma-link").status_code in (404, 405)

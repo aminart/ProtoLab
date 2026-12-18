@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from test_direct import _frame, _screen, _text
-from test_plugin_figma import _send
+from conftest import import_export
 
 
 def _box(x: float, y: float, w: float, h: float) -> dict[str, float]:
@@ -43,14 +43,13 @@ def payload(key: str = "DND") -> dict[str, Any]:
     def entry(frame: dict[str, Any]) -> dict[str, Any]:
         return {"document": frame, "components": {}, "componentSets": {}, "styles": {}}
 
-    return {"format": "protolab-figma-plugin", "version": 1, "name": "Glisser", "source": {"fileKey": key, "fileName": key},
+    return {"format": "figma-rest-export", "version": 1, "name": "Glisser", "source": {"fileKey": key, "fileName": key},
             "nodes": {"90:1": entry(BOARD), "91:1": entry(TASKS)}}
 
 
 @pytest.fixture
 def project(client) -> tuple[str, dict[str, Any]]:
-    key = client.get("/api/settings/figma-link").json()["key"]
-    pid = _send(client, key, payload()).json()["project_id"]
+    pid = import_export(client, payload())
     return pid, client.get(f"/api/projects/{pid}/prototype").json()
 
 

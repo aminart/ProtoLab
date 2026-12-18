@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from test_direct import _field, _frame, _node, _screen, _text
-from test_plugin_figma import _send
+from conftest import import_export
 
 RED = {"r": 0.9, "g": 0.1, "b": 0.1, "a": 1}
 GREEN = {"r": 0.1, "g": 0.7, "b": 0.3, "a": 1}
@@ -86,16 +86,14 @@ def payload() -> dict[str, Any]:
     def entry(frame: dict[str, Any]) -> dict[str, Any]:
         return {"document": frame, "components": {}, "componentSets": {}, "styles": {}}
 
-    return {"format": "protolab-figma-plugin", "version": 1, "name": "Proto plus", "source": {"fileKey": "PLUS", "fileName": "Proto plus"},
+    return {"format": "figma-rest-export", "version": 1, "name": "Proto plus", "source": {"fileKey": "PLUS", "fileName": "Proto plus"},
             "nodes": {"60:1": entry(SCREEN), "70:1": entry(DONE), "80:1": entry(CATEGORIES)}, "variables": VARIABLES}
 
 
 @pytest.fixture
 def model(client) -> dict[str, Any]:
-    key = client.get("/api/settings/figma-link").json()["key"]
-    response = _send(client, key, payload())
-    assert response.status_code == 200, response.text
-    return client.get(f"/api/projects/{response.json()['project_id']}/prototype").json()
+    pid = import_export(client, payload())
+    return client.get(f"/api/projects/{pid}/prototype").json()
 
 
 def test_rich_list_keeps_icons_and_badges_of_each_item(model):

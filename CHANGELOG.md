@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Modifié
+- **Plugin Figma publiable** : le plugin « Proto Export » n’accède plus à aucun réseau et ne connaît plus ProtoLab. Il enregistre des fichiers génériques : le JSON de l’API Figma (écrans, avec géométrie des icônes, variables, images et rendus), un ZIP de bibliothèque (composants et variables), ou un format structuré simplifié. Son interface est en français ou en anglais, selon la langue de Figma. Il peut être publié sur la communauté Figma.
+- **Import dans ProtoLab** : le fichier du plugin s’importe comme un export Figma ; chaque écran y devient un export à part, et le premier export du plugin met le projet en mode direct.
+
+### Supprimé
+- **Paramètres › Liaison avec Figma** et les routes `/api/import/figma…` : le plugin n’envoie plus rien à ProtoLab.
+
+### Sécurité
+- Plus aucune route n’accepte de requête sans origine (« null ») : l’exception faite pour le plugin est retirée, et `backend/securite.py` redevient identique à celui des autres apps de la suite.
+
 ## [0.4.0] — 2026-12-18
 
 ### Ajouté
