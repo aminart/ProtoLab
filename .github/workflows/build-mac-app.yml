@@ -29,8 +29,12 @@ jobs:
         include:
           - runner: macos-15-intel
             arch: intel
+            # cryptography ne publie plus de version toute prête pour Mac Intel à partir de 49 : compilée
+            # sur place, elle embarquerait un OpenSSL qui exige macOS 15.
+            constraint: "cryptography<49"
           - runner: macos-14
             arch: apple
+            constraint: ""
     runs-on: ${{ matrix.runner }}
     env:
       # Les Mac de l'équipe peuvent être sur macOS 12 (Monterey) : rien ne doit exiger plus récent.
@@ -76,7 +80,9 @@ jobs:
       - name: Application
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt pyinstaller
+          echo "${{ matrix.constraint }}" > "$RUNNER_TEMP/constraints.txt"
+          # Jamais de cryptography compilée sur place : seulement une version toute prête (compatible macOS 12).
+          pip install --only-binary=cryptography -c "$RUNNER_TEMP/constraints.txt" -r backend/requirements.txt pyinstaller
           pyinstaller --noconfirm ProtoLab.spec
           scripts/build_mac_app.sh
 
