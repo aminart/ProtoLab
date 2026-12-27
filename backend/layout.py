@@ -1,7 +1,8 @@
 """Changes of layout made in ProtoLab, without going back to Figma: a block moved up or down among
 its siblings, hidden, or duplicated. Saved per screen:
 
-    project["layout"][screen_id] = {"order": {parent_id: [child ids]}, "hidden": [node ids], "copies": {node_id: n}}
+    project["layout"][screen_id] = {"order": {parent_id: [child ids]}, "hidden": [node ids], "copies": {node_id: n},
+                                    "added": [block, …], "texts": {node_id: text}}   (free_screens.py)
 
 Applied to the screen's tree when the model is built; listed as differences with Figma.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-OPERATIONS = ("up", "down", "hide", "show", "duplicate", "unduplicate")
+OPERATIONS = ("up", "down", "hide", "show", "duplicate", "unduplicate", "after")
 
 
 class LayoutError(ValueError):
@@ -27,9 +28,9 @@ def _find(root: dict[str, Any], node_id: str) -> tuple[dict[str, Any] | None, di
     return None, None
 
 
-def change(layout: dict[str, Any], root: dict[str, Any], node_id: str, operation: str) -> dict[str, Any]:
+def change(layout: dict[str, Any], root: dict[str, Any], node_id: str, operation: str, after: str | None = None) -> dict[str, Any]:
     """Applies one operation to the saved layout of a screen (root: the screen as in Figma, with
-    the copies already made)."""
+    the copies already made). « after »: put right after this sibling (None: first)."""
     if operation not in OPERATIONS:
         raise LayoutError("Opération inconnue.")
     layout = copy.deepcopy(layout or {})
@@ -44,6 +45,12 @@ def change(layout: dict[str, Any], root: dict[str, Any], node_id: str, operation
         if 0 <= other < len(ids):
             ids[index], ids[other] = ids[other], ids[index]
             layout.setdefault("order", {})[parent["id"]] = ids
+    elif operation == "after":
+        ids = [child["id"] for child in parent.get("children") or [] if child["id"] != node_id]
+        if after is not None and after not in ids:
+            raise LayoutError("Ce bloc ne peut changer de place que parmi ses voisins.")
+        ids.insert(ids.index(after) + 1 if after is not None else 0, node_id)
+        layout.setdefault("order", {})[parent["id"]] = ids
     elif operation == "hide":
         layout["hidden"] = sorted(set(layout.get("hidden") or []) | {node_id})
     elif operation == "show":
@@ -93,15 +100,12 @@ def apply(root: dict[str, Any] | None, layout: dict[str, Any] | None, keep_hidde
             wanted = order.get(node["id"])
             if wanted:
                 rank = {node_id: index for index, node_id in enumerate(wanted)}
-                def place(item: tuple[int, dict[str, Any]]) -> tuple[float, int]:
-                    index, child = item
-                    if child["id"] in rank:
-                        return (rank[child["id"]], 0)
-                    base = child["id"].split("~c")[0]  # a copy follows its original
-                    return (rank[base], index) if base in rank else (len(rank) + index, 0)
-
-                ordered = sorted(enumerate(children), key=place)
-                children = [child for _, child in ordered]
+                # A block the order does not know (come from Figma since, or a copy) follows the one before it.
+                keys, last = {}, -1
+                for index, child in enumerate(children):
+                    last = rank.get(child["id"], last)
+                    keys[child["id"]] = (last, 0 if child["id"] in rank else 1, index)
+                children = sorted(children, key=lambda child: keys[child["id"]])
             node["children"] = [child for child in children if child is not None]
         if not keep_hidden and node.get("layout_hidden"):
             return None  # type: ignore[return-value]
@@ -131,4 +135,9 @@ def differences(root: dict[str, Any] | None, layout: dict[str, Any] | None) -> l
     for node_id, count in (layout.get("copies") or {}).items():
         if node_id in names:
             lines.append(f"« {names[node_id]} » dupliqué ({count})")
+    for node_id, text in (layout.get("texts") or {}).items():
+        if node_id in names:
+            lines.append(f"Texte changé : « {text[:40]}{'…' if len(text) > 40 else ''} »")
+    for block in layout.get("added") or []:
+        lines.append(f"« {names.get(block['id'], 'Bloc')} » ajouté")
     return lines

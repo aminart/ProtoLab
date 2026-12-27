@@ -584,6 +584,9 @@ export interface FreeBlock extends Partial<Omit<FreeLayout, "align">> {
   component?: string;
   props?: Record<string, string | number | boolean>;
   texts?: Record<string, string>;
+  /** Added to a mockup of Figma: the layer it is in, and the one before it. */
+  in?: string;
+  after?: string | null;
 }
 
 export interface FreeScreen extends FreeLayout {
@@ -596,6 +599,9 @@ export interface FreeScreen extends FreeLayout {
   /** Its screen in the prototype. */
   screen?: string | null;
 }
+
+/** A change of place in a mockup of Figma (backend/layout.py). « after »: right after a sibling, or first. */
+export type LayoutOp = "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate" | "after";
 
 export interface PaletteItem {
   key: string;
@@ -624,6 +630,8 @@ export interface ReactComponentInfo {
 
 export interface FreeScreensView {
   screens: FreeScreen[];
+  /** Blocks added to the mockups of Figma, by screen. */
+  added: Record<string, FreeBlock[]>;
   palette: PaletteItem[];
   react: ReactComponentInfo[];
   created?: string;

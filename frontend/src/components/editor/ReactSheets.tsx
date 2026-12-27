@@ -12,7 +12,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { useToast } from "../Toasts";
 import { BusyButton } from "../ui";
 import { previewModel, standalone } from "./componentPreview";
-import { PropField, Row, startProps } from "./ComposePanel";
+import { PropField, Row, startProps } from "./BlockSettings";
 
 const FIELD = "input-area h-9 min-h-0 py-0 text-[13px]";
 const settable = (prop: ReactProp) => prop.type !== "function" && prop.type !== "other";

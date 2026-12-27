@@ -3,10 +3,10 @@ import { SquarePlus } from "lucide-react";
 import { api } from "../../lib/api";
 import { useToast } from "../Toasts";
 import { BusyButton } from "../ui";
-import { SIZES } from "./freeBlocks";
+import { SIZES } from "./blocks";
 
 /** « Nouvel écran libre » : son nom et sa taille, puis il s'ouvre pour être composé. Avec `onClose`, le formulaire seul, sans son bouton. */
-export function NewFreeScreen({ projectId, onCreated, onClose }: { projectId: string; onCreated: (screenId: string) => Promise<void> | void; onClose?: () => void }) {
+export function NewFreeScreen({ projectId, llmReady, onCreated, onClose }: { projectId: string; llmReady: boolean; onCreated: (screenId: string) => Promise<void> | void; onClose?: () => void }) {
   const toast = useToast();
   const [opened, setOpened] = useState(false);
   const open = opened || Boolean(onClose);
@@ -18,6 +18,7 @@ export function NewFreeScreen({ projectId, onCreated, onClose }: { projectId: st
   const [preset, setPreset] = useState(SIZES[0][0]);
   const [size, setSize] = useState({ width: "390", height: "844" });
   const [busy, setBusy] = useState(false);
+  const [wish, setWish] = useState("");
 
   if (!open) {
     return (
@@ -38,8 +39,18 @@ export function NewFreeScreen({ projectId, onCreated, onClose }: { projectId: st
         try {
           const view = await api.createFreeScreen(projectId, { name, width: Math.round(Number(size.width)), height: Math.round(Number(size.height)) });
           const created = view.screens.find((item) => item.id === view.created);
+          if (created?.screen && wish.trim()) {
+            // The screen is there either way: without the model, it opens empty.
+            try {
+              const { blocks } = await api.describeBlocks(projectId, created.screen, wish);
+              await api.saveFreeScreen(projectId, { ...created, blocks });
+            } catch (error) {
+              toast("error", `L’écran est créé, mais vide : ${(error as Error).message}`);
+            }
+          }
           close();
           setName("");
+          setWish("");
           if (created?.screen) await onCreated(created.screen);
         } catch (error) {
           toast("error", (error as Error).message);
@@ -49,6 +60,7 @@ export function NewFreeScreen({ projectId, onCreated, onClose }: { projectId: st
       }}
     >
       <input autoFocus aria-label="Nom de l’écran" className="input-area h-9 py-0 text-[13px]" placeholder="Nom de l’écran" maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
+      {llmReady && <textarea rows={3} aria-label="Ce que l’écran contient" className="input-area text-[13px]" placeholder="Ce qu’il contient (facultatif) : « une liste de demandes avec un filtre »" value={wish} onChange={(event) => setWish(event.target.value)} />}
       <select aria-label="Taille de l’écran" className="input-area h-9 py-0 text-[13px]" value={preset} onChange={(event) => {
         setPreset(event.target.value);
         const chosen = SIZES.find(([label]) => label === event.target.value);

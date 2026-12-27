@@ -280,6 +280,7 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
         start_override if start_override in active_ids else result.structure.get("start") if result.structure.get("start") in active_ids
         else (active[0]["id"] if active else None)
     )
+    _complete_mockups(project, result, global_library)
     _coherence(result)
     result.inventory = inventory(result.report.as_dict()["instances"], project.get("library"), global_library, result.local_component_keys)
     if result.inventory["counts"]["missing"]:
@@ -289,6 +290,19 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
                               "composants de la maquette introuvables dans les bibliothèques importées : ils sont affichés tels que dans la maquette, sans leurs autres états."),
         })
     return result
+
+
+def _complete_mockups(project: dict[str, Any], result: Assembly, global_library: dict[str, Any] | None) -> None:
+    """The texts changed and the blocks added to the mockups in ProtoLab: from here on, layers like the others."""
+    changed = {screen_id: layout for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added") or layout.get("texts")}
+    frames = {screen["id"]: screen["frame"] for screen in result.screens if screen["id"] in changed and screen["frame"] in result.roots}
+    if not frames:
+        return
+    libraries = [project.get("library"), global_library]
+    theme, sources = theme_from(libraries), free_screens.sources(libraries, dict(result.roots))
+    react = {item["id"]: item["name"] for item in (project.get("react") or {}).get("components") or []}
+    for screen_id, frame_id in frames.items():
+        result.roots[frame_id] = free_screens.complete(result.roots[frame_id], changed[screen_id], theme, sources, react)
 
 
 def _chosen_mapline(project: dict[str, Any], mapline: dict[str, Any] | None) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:

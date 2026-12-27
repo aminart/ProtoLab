@@ -21,6 +21,7 @@ ProtoLab est une application locale : un serveur qui écoute seulement sur `127.
 | Le texte des maquettes affiché dans l’interface | React échappe tout ; aucun `innerHTML` |
 | Un composant React importé contient du code malveillant, ou une dépendance piégée | Le serveur ne l’exécute jamais. Dans le navigateur, il tourne dans un cadre isolé (`iframe sandbox` sans même origine) : pas d’accès à la page, aux projets ni au stockage ; sa politique (`default-src 'none'`) bloque tout appel réseau, et celle de la page (`frame-src 'none'`) l’empêche d’ouvrir une autre adresse. Les messages reçus ne sont lus que s’ils viennent de ce cadre |
 | Un écran libre ou un chemin de fichier React fabriqué à la main | Types de blocs, couleurs, tailles et identifiants vérifiés par le serveur ; chemins relatifs sans `..`, 3 Mo au plus par fichier, 400 fichiers au plus |
+| Un nom, un texte ou un style de maquette injecte du code dans le projet React exporté | Textes écrits en chaînes JSON, noms de fichiers et de variables réduits à des lettres et des chiffres, styles qui sortent de leur règle écartés, seuls les liens web, mail et téléphone sont suivis |
 | Une séance de test garde des données personnelles tapées par le participant | Seul le nom des champs remplis est enregistré, jamais leur contenu |
 | Ce que le modèle IA renvoie (chat, enrichissement) | Chaque comportement est vérifié contre les écrans, calques, données et variables existants avant d’être appliqué |
 
@@ -31,6 +32,7 @@ ProtoLab est une application locale : un serveur qui écoute seulement sur `127.
 - **Données au repos** : les projets (maquettes, données fictives, historique) sont en clair dans le profil utilisateur (`%APPDATA%\ProtoLab`). Pour des maquettes confidentielles, activer BitLocker ; supprimer un projet efface tout son dossier. Un fichier retiré d’un projet reste sur le poste (dossier `trash` du projet) tant que sa suppression peut être annulée.
 - **Séances de test** : le nom donné au participant et les notes de l’observateur sont enregistrés en clair sur le poste. Préférer un code (« P1 ») à un nom, et supprimer les séances quand elles ne servent plus.
 - **Composants React** : l’isolation protège les projets, mais n’importer que des fichiers dont on connaît l’origine. Un composant voit les textes du prototype qu’on lui donne à afficher.
+- **Projet React exporté** : vos composants y tournent sans isolation, et `npm install` télécharge les paquets qu’ils demandent. Vérifier leur version dans `package.json`. Le ZIP contient les données fictives et le code des composants.
 - **Le modèle IA de l’entreprise** reçoit les textes des maquettes et du document de contexte : ne l’utiliser qu’avec un service autorisé à les recevoir.
 
 ## Signaler un problème

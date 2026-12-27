@@ -1,4 +1,4 @@
-/** Les blocs d'un écran libre : chercher, ajouter, déplacer, supprimer. Chaque fonction rend une nouvelle liste. */
+/** Les blocs d'un écran, libre ou venu de Figma : chercher, ajouter, déplacer, supprimer. Chaque fonction rend une nouvelle liste. */
 import type { BlockKind, FreeBlock } from "../../lib/types";
 
 export const KIND_LABEL: Record<BlockKind, string> = {
@@ -82,6 +82,43 @@ export function move(blocks: FreeBlock[], id: string, place: Place): FreeBlock[]
 export const copy = (block: FreeBlock): FreeBlock => ({
   ...block, id: newId(), ...(block.x !== undefined ? { x: block.x + 16, y: (block.y ?? 0) + 16 } : {}), ...(block.children ? { children: block.children.map(copy) } : {}),
 });
+
+/** Where a block goes on a screen, said with its layers: in which one, and after which. */
+export interface Spot {
+  container: string;
+  /** The layer before it (none: first). */
+  after: string | null;
+  /** In a layer without auto layout: its position. */
+  x?: number;
+  y?: number;
+}
+
+/** Without a block, in a mockup of Figma: the blocks that held on to it hold on to what was before it. */
+function release(blocks: FreeBlock[], id: string): FreeBlock[] {
+  const gone = blocks.find((block) => block.id === id);
+  return remove(blocks, id).map((block) => (gone && block.after === id ? { ...block, after: gone.after } : block));
+}
+
+/** Removes a block, wherever it is. */
+export const drop = (blocks: FreeBlock[], id: string): FreeBlock[] => release(blocks, id);
+
+/**
+ * Puts a block (new, or already there) at a spot. A free screen is made of blocks only: `root` is its
+ * frame. In a mockup of Figma, a block outside a group keeps the layer it is in and the one before it.
+ */
+export function put(blocks: FreeBlock[], block: FreeBlock, spot: Spot, free: string | null): FreeBlock[] {
+  if (spot.container === block.id || spot.after === block.id || find(block.children ?? [], spot.container)) return blocks;
+  const { x: _x, y: _y, in: _in, after: _after, ...own } = block;
+  const placed: FreeBlock = spot.x === undefined ? own : { ...own, x: spot.x, y: spot.y, ...(own.width === "fill" ? { width: 320 } : {}) };
+  const rest = release(blocks, block.id);
+  const parent = find(rest, spot.container);
+  if (parent || spot.container === free) {
+    const siblings = childrenOf(rest, parent ? parent.id : null);
+    return insert(rest, { parent: parent ? parent.id : null, index: spot.after === null ? 0 : siblings.findIndex((item) => item.id === spot.after) + 1 }, placed);
+  }
+  // Last in the list: the closest to the layer before it.
+  return [...rest, { ...placed, in: spot.container, after: spot.after }];
+}
 
 /** The groups a block can go in, with their depth. */
 export function groups(blocks: FreeBlock[], except: string | null, depth = 0): { id: string; depth: number }[] {

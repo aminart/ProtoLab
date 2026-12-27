@@ -22,7 +22,7 @@ const SEARCH_FROM = 10;
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Colonne de gauche : les écrans et un bouton « Ajouter » ; dessous, repliées, les sources importées. */
-export function ScreensPanel({ project, structure, current, onPick, onFold, onChanged, onRemoved, onDropLink, onFree }: {
+export function ScreensPanel({ project, structure, current, onPick, onFold, onChanged, onRemoved, linkOver, llmReady, onFree }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
@@ -32,12 +32,12 @@ export function ScreensPanel({ project, structure, current, onPick, onFold, onCh
   onChanged: () => Promise<void>;
   /** Says what was removed, with « Annuler ». */
   onRemoved: (message: string) => Promise<void> | void;
-  /** An element of the preview dropped on a screen: it leads there. */
-  onDropLink?: (screenId: string) => void;
+  /** The screen under the arrow pulled from an element of the preview (CanvasLayer reads « data-link-screen »). */
+  linkOver: string | null;
+  llmReady: boolean;
   /** A new free screen: opened to be composed. */
   onFree: (screenId: string) => Promise<void> | void;
 }) {
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -206,7 +206,7 @@ export function ScreensPanel({ project, structure, current, onPick, onFold, onCh
           </button>
           <AddMenu groups={adding} busy={busy !== null && busy !== "hide"} note="Vous pouvez aussi déposer vos fichiers sur cette colonne." />
         </div>
-        {creating && <NewFreeScreen projectId={project.id} onCreated={onFree} onClose={() => setCreating(false)} />}
+        {creating && <NewFreeScreen projectId={project.id} llmReady={llmReady} onCreated={onFree} onClose={() => setCreating(false)} />}
         {searchable && (
           <label className="relative mb-1 block">
             <span className="sr-only">Chercher un écran</span>
@@ -227,20 +227,8 @@ export function ScreensPanel({ project, structure, current, onPick, onFold, onCh
           return (
             <div
               key={screen.id}
-              className={`group relative rounded-lg ${dropTarget === screen.id ? "bg-accent-soft ring-2 ring-accent" : active ? "bg-accent-soft" : "hover:bg-surface-3"}`}
-              onDragOver={(event) => {
-                if (!onDropLink || !event.dataTransfer.types.includes("application/x-protolab-node")) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "link";
-                setDropTarget(screen.id);
-              }}
-              onDragLeave={() => setDropTarget((value) => (value === screen.id ? null : value))}
-              onDrop={(event) => {
-                if (!event.dataTransfer.types.includes("application/x-protolab-node")) return;
-                event.preventDefault();
-                setDropTarget(null);
-                onDropLink?.(screen.id);
-              }}
+              className={`group relative rounded-lg ${linkOver === screen.id ? "bg-accent-soft ring-2 ring-accent" : active ? "bg-accent-soft" : "hover:bg-surface-3"}`}
+              data-link-screen={active ? undefined : screen.id}
             >
               <button
                 type="button"

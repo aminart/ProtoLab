@@ -1,19 +1,11 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Eye, Layers, MessageSquare, Send, SlidersHorizontal, SquareStack, Trash2, X } from "lucide-react";
+import { Eye } from "lucide-react";
 import { ScreenChoices, linkOrigin } from "./LeadsTo";
 import type { Action, Model, PNode, Screen } from "../../player/types";
 
-type Tile = { id: string; label: string; hint: string; icon: typeof ArrowRight };
-const TILES: Tile[] = [
-  { id: "go", label: "Aller à un écran", hint: "une carte de l’arbre", icon: ArrowRight },
-  { id: "modal", label: "Ouvrir une modale", hint: "ou un message", icon: SquareStack },
-  { id: "submit", label: "Envoyer le formulaire", hint: "vérifie les champs", icon: Send },
-  { id: "state", label: "Afficher un état", hint: "vide, erreur, filtre…", icon: Layers },
-  { id: "delete", label: "Supprimer la ligne", hint: "dans une liste", icon: Trash2 },
-  { id: "back", label: "Revenir", hint: "écran précédent", icon: ArrowLeft },
-  { id: "message", label: "Afficher un message", hint: "succès, info", icon: MessageSquare },
-  { id: "variable", label: "Changer une variable", hint: "connecté, rôle, panier…", icon: SlidersHorizontal },
-  { id: "none", label: "Aucune action", hint: "ne fait rien", icon: X },
+const ACTIONS: [string, string][] = [
+  ["none", "Aucune action"], ["go", "Aller à un écran"], ["back", "Revenir"], ["submit", "Envoyer le formulaire"], ["modal", "Ouvrir une modale"],
+  ["message", "Afficher un message"], ["state", "Afficher un état de l’écran"], ["delete", "Supprimer la ligne"], ["variable", "Changer une variable"],
 ];
 
 /** The quick action an element has, from its behaviour or its link. */
@@ -31,7 +23,7 @@ function currentTile(model: Model, screen: Screen, node: PNode, action: Action |
 }
 
 /**
- * Actions en un clic : ce que fait l'élément, choisi parmi les cas courants. ProtoLab règle le
+ * Au clic : ce que fait l'élément, choisi parmi les cas courants. ProtoLab règle le
  * reste (vérification des champs, écran suivant d'après l'arbre, fermeture d'une modale).
  */
 export function QuickActions({ model, screen, node, action, onSet }: {
@@ -54,7 +46,7 @@ export function QuickActions({ model, screen, node, action, onSet }: {
   const lists = Object.values(screen.behaviors.lists ?? {});
 
   const choose = (tile: string) => {
-    setOpen(tile);
+    setOpen(tile === "none" ? null : tile);
     if (tile === "back") void onSet({ type: "back", target: null, entity: null });
     if (tile === "none") void onSet(null);
     if (tile === "submit") void onSet({ type: "submit", target: action?.type === "submit" ? action.target : null, entity: action?.entity ?? null, disabled_until_valid: action?.disabled_until_valid ?? false });
@@ -77,27 +69,9 @@ export function QuickActions({ model, screen, node, action, onSet }: {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-1.5">
-        {TILES.map((tile) => {
-          const Icon = tile.icon;
-          const on = shown === tile.id;
-          return (
-            <button
-              key={tile.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => choose(tile.id)}
-              className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-[12px] font-medium transition ${on ? "border-accent bg-accent-soft text-accent-ink" : "border-line-strong bg-surface text-ink hover:border-accent"}`}
-            >
-              <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>
-                {tile.label}
-                <span className="block text-[11px] font-normal text-ink-subtle">{tile.hint}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <select aria-label="Ce que fait un clic" className="input-area min-h-[36px] py-1 text-[13px]" value={shown ?? "none"} onChange={(event) => choose(event.target.value)}>
+        {ACTIONS.filter(([id]) => id !== "none" || !node.nav || action).map(([id, label]) => <option key={id} value={id}>{id === "none" && node.nav ? "Comme à l’origine" : label}</option>)}
+      </select>
       {shown === "go" && picker("Écran", pages, "Aucun autre écran.")}
       {shown === "modal" && picker("Modale", modals, "Aucune modale : ajoutez une carte « Modale » dans l’arbre.")}
       {shown === "message" && picker("Message", messages, "Aucun message : ajoutez une carte « Message » dans l’arbre.")}

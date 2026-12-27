@@ -14,7 +14,7 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 En haut de l’éditeur, trois vues, dans l’ordre que vous voulez : **Écrans**, **Arbre**, **Composants**. Un projet venu du plugin Figma a **Écrans** et **Données**. Les tests avec des participants ont leur propre onglet, **Tests**, en haut de la page. Le chiffre orange à côté d’une vue dit ce qui reste à faire ; un clic dessus montre quoi.
 
-À droite : Annuler, Rétablir, et le menu **…** avec les réglages du prototype, les liens automatiques et l’export HTML.
+À droite : Annuler, Rétablir, et le menu **…** avec les réglages du prototype, les liens automatiques et les exports : en HTML, ou en projet React.
 
 - **Liens automatiques** (menu **…**) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
 - **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
@@ -38,14 +38,20 @@ Déposer un nouvel export d’écrans déjà importés ouvre « Que reprendre de
 
 ## Écrans libres
 
-« Ajouter › Écran libre » (colonne des écrans), ou « Nouvel écran libre » dans un projet vide, crée un écran à la taille choisie : iPhone, Android, tablette, bureau, ou en pixels. En mode **Composer** :
+« Ajouter › Écran libre » (colonne des écrans), ou « Nouvel écran libre » dans un projet vide, crée un écran à la taille choisie : iPhone, Android, tablette, bureau, ou en pixels. Avec un modèle IA connecté, une description facultative (« une liste de demandes avec un filtre ») le remplit de blocs, avec les composants du projet quand ils conviennent. Le modèle pose la mise en page ; les liens et les données se règlent ensuite.
 
-- un clic à droite ajoute un bloc : texte, bouton, champ, case, image, groupe, séparateur, espace, composant du design system ou composant React ;
-- un bloc se glisse sur l’écran pour changer de place, ou se règle à droite (textes, variante, largeur, hauteur, groupe). « Placer librement » le détache de la colonne ;
-- un groupe range ses blocs en ligne ou en colonne, comme un auto layout ;
-- au clavier : flèches pour déplacer le bloc, Suppr pour le retirer.
+Il se compose avec **+ Blocs**, se range dans l’arbre, se relie, se teste et s’exporte comme une maquette. Un réimport Figma n’y touche pas.
 
-L’écran se range ensuite dans l’arbre, se relie, se teste et s’exporte comme une maquette. Un réimport Figma n’y touche pas.
+## Composer sur l’écran
+
+Les mêmes gestes valent pour un écran libre et pour un écran venu de Figma, en mode **Éditer** :
+
+- **ajouter** : « + Blocs » ouvre la palette (texte, bouton, champ, case, image, groupe, séparateur, espace, composants du design system, composants React). Un clic ajoute le bloc, ou on le glisse à sa place. Avec un modèle IA, on peut aussi décrire ce qu’il faut ajouter ;
+- **écrire** : un double-clic sur un texte le change ;
+- **déplacer** : un élément se glisse à sa nouvelle place ; au clavier, Alt et les flèches. Suppr retire un bloc et masque un calque Figma ;
+- **relier** : la flèche au bord de l’élément sélectionné se tire vers un écran, dans la bande du bas ou dans la liste de gauche. « Nouvel écran » en crée un et le relie.
+
+Ce qui est ajouté ou changé dans un écran Figma reste après un réimport : un bloc tient à ses voisins, et va en bas de l’écran s’ils ont disparu. « Revenir à Figma » retire tout.
 
 ## Composants React
 
@@ -107,20 +113,16 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 | Zone | Contenu |
 |---|---|
 | Gauche | Les écrans (en masquer un, et en chercher un à partir de 10 écrans), et **Ajouter** : écran libre, maquettes Figma, projet Mapline, données, images, bibliothèque, document de contexte, specs. On peut aussi déposer les fichiers sur la colonne. En bas, repliées, les sources déjà importées et les profils de test |
-| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne ; au clavier : flèches, Entrée, Échap). **Essayer** : le prototype fonctionne comme pour un participant. Sur un écran libre, **Composer** ajoute et déplace les blocs, et « Éditer » s’appelle **Relier** |
-| Droite | Affiché seulement quand il sert : **Propriétés** de l’élément sélectionné, ou **Chat** et **Interactions**, ouverts par leurs boutons au-dessus de l’aperçu. **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Relier à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, reliés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire) |
+| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne ; au clavier : flèches, Entrée, Échap). **Essayer** : le prototype fonctionne comme pour un participant. |
+| Droite | Affiché seulement quand il sert : **Propriétés** de l’élément sélectionné, **Blocs**, **Chat** et **Interactions**, ouverts par leurs boutons au-dessus de l’aperçu. **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Relier à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, reliés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire) |
 
-**Propriétés** (à droite, dès qu’on sélectionne un élément) : régler sans écrire au chat. On y trouve :
+**Propriétés** (à droite, dès qu’on sélectionne un élément) : régler sans écrire au chat. D’abord l’essentiel : le texte, l’aspect, ce qui se passe au clic, les règles d’un champ, les données d’une liste. Sous **Plus de réglages** :
 
-- où mène l’élément, et son changement d’état au clic ;
-- les règles d’un champ (obligatoire, format, minimum, maximum, message, où l’enregistrer) ;
 - ce qu’affiche un texte (champ de l’élément choisi, nombre, total) ;
-- une liste : ses données, le champ de chaque texte, l’écran ouvert au clic, le tri, la recherche ;
-- quand l’élément est visible (profils, condition sur une donnée).
+- quand l’élément est visible (profils, condition sur une donnée ou une variable) ;
+- les variables et les conditions d’une action.
 
 Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’annule comme une demande.
-
-**Relier en glissant** : en mode Éditer, glissez l’élément sélectionné sur un écran de la liste de gauche.
 
 **Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
 
@@ -136,6 +138,17 @@ Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’an
   - les images manquantes.
 - **Tout rendre interactif** fait passer le modèle sur chaque écran, ou seulement sur ceux qui n’ont encore rien. Chaque écran garde sa demande dans son historique, annulable.
 
+## Exporter un projet React
+
+Menu **… › Exporter le projet React** : un ZIP avec un projet Vite qui se lance seul (`npm install`, puis `npm run dev`, avec Node.js).
+
+- `src/screens` : un fichier par écran, en JSX lisible, ses styles à côté ;
+- `src/components` : vos composants React, tels que vous les avez importés ;
+- `src/data.ts` : les données fictives ; `src/theme.css` : les couleurs et la police ;
+- `src/proto` : un petit moteur (navigation, fenêtres, formulaires, listes, variables), à remplacer par un routeur et des services pour en faire une vraie application.
+
+Ne sont pas repris : les animations, les états dessinés dans Figma (survol, focus, erreur, chargement), les interactions Figma au survol, au glissement et au clavier, les variables Figma, le glisser-déposer des listes, le second format d’un écran et les scénarios de test. Le README du projet le rappelle.
+
 ## Ce qui passe par le modèle IA
 
 Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reçoit le plan de l’écran (calques, textes, composants), jamais une image : un modèle sans vision convient.
@@ -146,9 +159,10 @@ Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reç
 | États des composants | Variantes de la bibliothèque | — |
 | Données fictives | Tableau CSV ou JSON | « génère 15 demandes réalistes » |
 | Liens, règles des champs, listes, textes liés | Liens Figma s’il y en a | Le chat, élément par élément ou pour tout l’écran |
+| Blocs d’un écran | La palette | « une liste de demandes avec un filtre » |
 | Structure du parcours (facultatif) | Diagramme Mermaid du contexte | — |
 
-Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat.
+Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat et la création d’écrans à partir d’une description.
 
 ## Modèle qui lit les images (facultatif)
 
@@ -350,7 +364,7 @@ Sur Mac : télécharger `ProtoLab.app` (Intel ou Apple, macOS 12 ou plus récent
 
 Développement de l’interface : `python backend/launcher.py --no-browser` et `npm run dev` dans `frontend` (5173, relaie `/api` et `/health` vers 8030).
 
-`npm run build` produit aussi le **lecteur autonome** (`frontend/dist-player/protolab-player.js`) inséré dans les exports HTML.
+`npm run build` produit aussi le **lecteur autonome** (`frontend/dist-player/protolab-player.js`) inséré dans les exports HTML. L’export React part des fichiers de `backend/react_template` ; `proto/engine.ts` y est la copie de `frontend/src/player/engine.ts` (un test le vérifie).
 
 ### Connexion au modèle
 

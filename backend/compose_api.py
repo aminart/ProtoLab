@@ -11,6 +11,7 @@ import free_screens
 import project_store as store
 import react_components as react
 import removals
+from figma_reader import iter_nodes
 from prototype_builder import Assembly, assemble, build_model
 from library_reader import merged_components
 
@@ -38,15 +39,25 @@ def list_screens(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
     global_library = store.load_global_library()
     result = _assembly(project, global_library)
+    in_screens = {screen["frame"]: screen["id"] for screen in result.screens if screen["frame"]}
+    return {"screens": [{**screen, "screen": in_screens.get(free_screens.frame_id(screen["id"]))} for screen in project.get("free_screens") or []],
+            "added": {screen_id: layout["added"] for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added")},
+            "palette": palette_of(project, global_library, result),
+            "react": react_palette(project)}
+
+
+def react_palette(project: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{**item, "props": react.all_props(item)} for item in (project.get("react") or {}).get("components") or []]
+
+
+def palette_of(project: dict[str, Any], global_library: dict[str, Any] | None, result: Assembly) -> list[dict[str, Any]]:
+    """The components of the libraries and of the mockups: variants, properties at rest, texts."""
     palette = []
     for key, variants in free_screens.sources([project.get("library"), global_library], result.roots).items():
         rest = component_ops.rest_variant(variants)
         texts = [{"layer": layer["path"], "name": layer["name"], "text": layer["text"]} for layer in component_ops.layers_of(rest["tree"]) if layer.get("text")]
         palette.append({"key": key, "name": variants[0]["name"], "props": rest["props"], "variants": [item["props"] for item in variants], "texts": texts})
-    in_screens = {screen["frame"]: screen["id"] for screen in result.screens if screen["frame"]}
-    return {"screens": [{**screen, "screen": in_screens.get(free_screens.frame_id(screen["id"]))} for screen in project.get("free_screens") or []],
-            "palette": sorted(palette, key=lambda item: item["name"].lower()),
-            "react": [{**item, "props": react.all_props(item)} for item in (project.get("react") or {}).get("components") or []]}
+    return sorted(palette, key=lambda item: item["name"].lower())
 
 
 class NewScreen(BaseModel):
@@ -98,6 +109,74 @@ def delete_screen(project_id: str, screen_id: str) -> dict[str, Any]:
     project["free_screens"].pop(_position(project, screen_id))
     store.save_project(project)
     return list_screens(project_id)
+
+
+# --- Blocks and texts changed in a mockup of Figma ----------------------------------------------------------
+
+
+def _set_layout(project: dict[str, Any], screen_id: str, **changes: Any) -> None:
+    layouts = project.get("layout") or {}
+    layout = {key: value for key, value in {**(layouts.get(screen_id) or {}), **changes}.items() if value}
+    project["layout"] = {key: value for key, value in {**layouts, screen_id: layout}.items() if value}
+
+
+class Added(BaseModel):
+    blocks: list[dict[str, Any]]
+
+
+@router.put("/added/{screen_id}")
+def update_added(project_id: str, screen_id: str, payload: Added) -> dict[str, Any]:
+    """The blocks added to a mockup, all of them, each with its place."""
+    project = _project(project_id)
+    result = _assembly(project, store.load_global_library())
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    if screen is None or screen["frame"] not in result.roots:
+        raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
+    try:
+        blocks = free_screens.clean_added(payload.blocks)
+    except free_screens.FreeScreenError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    layout = (project.get("layout") or {}).get(screen_id) or {}
+    before = {block["id"]: (block["in"], block["after"]) for block in layout.get("added") or []}
+    now = {block["id"]: (block["in"], block["after"]) for block in blocks}
+    # A block that changed place no longer keeps the rank « Monter » or « Descendre » gave it.
+    moved = {block_id for block_id, place in before.items() if now.get(block_id) != place}
+    order = {parent: [child for child in children if child not in moved] for parent, children in (layout.get("order") or {}).items()}
+    _set_layout(project, screen_id, added=blocks, order={parent: children for parent, children in order.items() if children})
+    store.save_project(project)
+    return {"blocks": blocks}
+
+
+class NewText(BaseModel):
+    node: str
+    text: str
+
+
+@router.put("/texts/{screen_id}")
+def change_text(project_id: str, screen_id: str, payload: NewText) -> dict[str, Any]:
+    """The text of a layer, written on the screen itself: in its block, or over the text of Figma."""
+    project = _project(project_id)
+    result = _assembly(project, store.load_global_library())
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    root = result.roots.get((screen or {}).get("frame") or "")
+    if root is None:
+        raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
+    text = payload.text[:4000]
+    nodes = {node["id"]: node for node in iter_nodes(root)}
+    owner = payload.node.partition("~")[0]
+    layout = (project.get("layout") or {}).get(screen_id) or {}
+    free = next((item for item in project.get("free_screens") or [] if free_screens.frame_id(item["id"]) == screen["frame"]), None)
+    block = free_screens.find_block(free["blocks"] if free else layout.get("added") or [], owner)
+    if block:
+        if owner not in nodes or not free_screens.set_text(block, nodes[owner], payload.node, text):
+            raise HTTPException(status_code=422, detail="Ce texte ne se change pas ici : réglez-le dans Propriétés.")
+    else:
+        node_id = payload.node if payload.node in nodes else payload.node.split("~c")[0]
+        if (nodes.get(node_id) or {}).get("type") != "text":
+            raise HTTPException(status_code=404, detail="Ce texte n’est plus dans la maquette.")
+        _set_layout(project, screen_id, texts={**(layout.get("texts") or {}), node_id: text})
+    store.save_project(project)
+    return {"text": text}
 
 
 # --- React components ---------------------------------------------------------------------------------------

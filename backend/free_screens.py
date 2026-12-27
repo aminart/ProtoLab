@@ -6,7 +6,7 @@ design system, the imported React components, and simple blocks (text, button, f
     block = {"id", "kind", "width": "auto" | "fill" | px, "height": "auto" | px, "x", "y" (placed freely), …}
 
 Each becomes a frame like the ones read in Figma: it is placed in the tree, linked, made
-interactive, tested and exported the same way.
+interactive, tested and exported the same way. The same blocks can be added to a mockup of Figma.
 """
 from __future__ import annotations
 
@@ -109,6 +109,10 @@ def _clean_block(raw: Any, seen: set[str], depth: int) -> dict[str, Any]:
     return block
 
 
+def clean_block(raw: dict[str, Any]) -> dict[str, Any]:
+    return _clean_block(raw, set(), 1)
+
+
 def clean(raw: dict[str, Any], screen_id: str) -> dict[str, Any]:
     seen: set[str] = set()
     return {
@@ -117,6 +121,101 @@ def clean(raw: dict[str, Any], screen_id: str) -> dict[str, Any]:
         "background": _color(raw.get("background")) or "#FFFFFF", **_layout(raw, "column", 16, 24),
         "blocks": [_clean_block(block, seen, 1) for block in raw.get("blocks") or []],
     }
+
+
+# --- Blocks added to a mockup of Figma --------------------------------------------------------------------
+#
+#    project["layout"][screen_id]["added"] = [{…block, "in": id of the layer it is in, "after": id of the layer before it, or None}]
+#    project["layout"][screen_id]["texts"] = {layer id: text}
+#
+# They hold on to the layers around them: an import of the mockup again leaves them where they are.
+
+
+def clean_added(raw: Any) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    blocks = []
+    for item in raw if isinstance(raw, list) else []:
+        block = _clean_block(item, seen, 1)
+        parent, after = item.get("in"), item.get("after")
+        if not isinstance(parent, str) or len(parent) > 300 or (after is not None and (not isinstance(after, str) or len(after) > 300)):
+            raise FreeScreenError("Place du bloc invalide.")
+        blocks.append({**block, "in": parent, "after": after})
+    return blocks
+
+
+def complete(root: dict[str, Any], layout: dict[str, Any], theme: dict[str, str], components: dict[str, list[dict[str, Any]]], react: dict[str, str]) -> dict[str, Any]:
+    """The mockup with the texts changed and the blocks added in ProtoLab. A block whose place is gone
+    from the mockup goes at the end of the screen, never lost."""
+    texts = layout.get("texts") or {}
+
+    def visit(node: dict[str, Any]) -> dict[str, Any]:
+        node = dict(node)
+        if node.get("type") == "text" and node["id"] in texts:
+            node["text"] = texts[node["id"]]
+            node.pop("spans", None)
+        if node.get("input") and node["input"].get("valueText") in texts:
+            node["input"] = {**node["input"], "placeholder": texts[node["input"]["valueText"]]}
+        if node.get("children") is not None:
+            node["children"] = [visit(child) for child in node["children"]]
+        return node
+
+    root = visit(root)
+    places = {node["id"]: node for node in iter_nodes(root) if node.get("type") == "box"}
+    for block in layout.get("added") or []:
+        parent = places.get(block["in"]) or root
+        style = parent.get("style") or {}
+        built = _block(block, theme, components, react, "row" if style.get("display") == "flex" and style.get("flexDirection", "row") == "row" else "column")
+        built["added"] = True
+        if "x" in block and not style.get("position"):
+            parent["style"] = {**style, "position": "relative"}
+        children = parent.setdefault("children", [])
+        at = next((index + 1 for index, child in enumerate(children) if child["id"] == block["after"]), 0 if block["after"] is None and parent["id"] == block["in"] else len(children))
+        children.insert(at, built)
+        places[built["id"]] = built
+    return root
+
+
+def set_text(block: dict[str, Any], built: dict[str, Any], node_id: str, text: str) -> bool:
+    """Changes, in a block, the text shown by one of its layers (built: the block as drawn)."""
+    kind, layer = block["kind"], node_id.partition("~")[2]
+    if kind in ("text", "button"):
+        block["text"] = text
+    elif kind == "input" and layer == "value":
+        block["placeholder"] = text
+    elif kind in ("input", "checkbox"):
+        block["label"] = text
+    elif kind == "component":
+        path = _paths(built).get(node_id)
+        if not path:
+            return False
+        block["texts"] = {**(block.get("texts") or {}), path: text}
+    else:
+        return False
+    return True
+
+
+def _paths(root: dict[str, Any]) -> dict[str, str]:
+    """Layer id → its path of names under a component, as in components.py (« /Label », « /Item#2 »)."""
+    paths: dict[str, str] = {}
+
+    def visit(node: dict[str, Any], path: str) -> None:
+        paths[node["id"]] = path
+        seen: dict[str, int] = {}
+        for child in node.get("children") or []:
+            name = child.get("name") or ""
+            seen[name] = seen.get(name, 0) + 1
+            visit(child, f"{path}/{name}{'#' + str(seen[name]) if seen[name] > 1 else ''}")
+
+    visit(root, "")
+    return paths
+
+
+def find_block(blocks: list[dict[str, Any]], block_id: str) -> dict[str, Any] | None:
+    for block in blocks:
+        found = block if block["id"] == block_id else find_block(block.get("children") or [], block_id)
+        if found:
+            return found
+    return None
 
 
 # --- The frame of a screen --------------------------------------------------------------------------------

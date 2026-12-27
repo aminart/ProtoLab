@@ -1007,9 +1007,15 @@ export const Player = forwardRef<PlayerHandle, {
       const changes: Record<string, Record<string, string>> = { [nodeId]: wanted };
       const parent = nodesById.get(nodeId)?.parent;
       const setKey = nodesById.get(nodeId)?.node.component?.setKey;
+      // Not chosen any more: the value the others of the group have in the mockup (the clicked one may be the one chosen there).
+      const group = (parent?.children ?? []).filter((item) => item.component?.setKey === setKey);
+      const off = Object.fromEntries(Object.entries(action.props).flatMap(([key, value]) => {
+        const other = [original[key], ...group.map((item) => item.component?.props[key])].find((one) => one !== undefined && one !== value);
+        return other === undefined ? [] : [[key, other]];
+      }));
       for (const sibling of parent?.children ?? []) {
         if (sibling.id !== nodeId && sibling.component?.setKey === setKey && sameProps(propsOf(sibling.id), { ...propsOf(sibling.id), ...action.props })) {
-          changes[sibling.id] = { ...propsOf(sibling.id), ...Object.fromEntries(Object.keys(action.props).map((key) => [key, original[key] ?? propsOf(sibling.id)[key]])) };
+          changes[sibling.id] = { ...propsOf(sibling.id), ...off };
         }
       }
       return chooseVariants(changes);
@@ -1253,13 +1259,6 @@ export const Player = forwardRef<PlayerHandle, {
 
   const editHandlers = (target: PNode) => ({
     "data-pl-target": target.id,
-    // The selected element can be dragged onto a screen of the editor's list to lead there.
-    draggable: selected === target.id,
-    onDragStart: (event: { dataTransfer: DataTransfer; stopPropagation: () => void }) => {
-      event.stopPropagation();
-      event.dataTransfer.setData("application/x-protolab-node", target.id);
-      event.dataTransfer.effectAllowed = "link";
-    },
     onClick: (event: { stopPropagation: () => void }) => {
       event.stopPropagation();
       onSelect?.(target);
@@ -1845,6 +1844,7 @@ export const Player = forwardRef<PlayerHandle, {
     onFocus: (event: React.FocusEvent<HTMLElement>) => { if (event.target === event.currentTarget && event.target.matches(":focus-visible")) point(editHover ?? selected ?? targets()[0]); },
     onBlur: () => setEditHover(null),
     onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.altKey) return; // the editor moves the selected element
       const ids = targets();
       const at = ids.indexOf(editHover ?? selected ?? "");
       const next = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: ids.length - 1 }[event.key];

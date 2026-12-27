@@ -35,6 +35,8 @@ datas = [
     ("frontend/dist", "frontend_dist"),
     # Standalone player inlined into the HTML exports (backend/export_html.py).
     ("frontend/dist-player/protolab-player.js", "player"),
+    # What every exported React project starts with (backend/export_react.py).
+    ("backend/react_template", "react_template"),
     ("VERSION", "."),
 ]
 icon = os.path.join(SPECPATH, "icone", "protolab.ico")

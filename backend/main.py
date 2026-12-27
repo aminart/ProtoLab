@@ -21,19 +21,22 @@ from ai_enrichment import analyze_context, enrich_screen
 from app_info import APP_ID, APP_NAME, VERSION
 from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
+import export_react
 from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import removals
+import compose_api
 import reimport_choice
 import screen_match
+import screen_writer
 import securite
 import tree as tree_ops
 import components as component_ops
 import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
-from compose_api import router as compose_router
+from figma_reader import iter_nodes
 from user_tests_api import router as user_tests_router
 
 FRONTEND_DIST = frontend_dist_dir()
@@ -41,7 +44,7 @@ FRONTEND_DIST = frontend_dist_dir()
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
 app.include_router(user_tests_router)
-app.include_router(compose_router)
+app.include_router(compose_api.router)
 
 # The changes « Annuler » can take back, named for the user.
 UNDOABLE = [
@@ -55,7 +58,7 @@ UNDOABLE = [
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
     ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
-    ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
+    ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("PUT", r"/added/[^/]+$", "Blocs de l’écran modifiés"), ("PUT", r"/texts/[^/]+$", "Texte modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
     ("PUT", r"/react/links/[^/]+$", "Composant relié à React"), ("DELETE", r"/react/links/[^/]+$", "Lien avec React retiré"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
     ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
@@ -213,8 +216,6 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
 
 
 def _images_summary(project: dict[str, Any], result: Assembly) -> dict[str, Any]:
-    from figma_reader import iter_nodes
-
     images = project.get("images") or {}
     fills = images.get("fills") or {}
     used = {(node.get("image") or {}).get("ref") for root in result.roots.values() for node in iter_nodes(root) if isinstance(node.get("image"), dict)}
@@ -895,7 +896,6 @@ def redo_change(project_id: str) -> dict[str, Any]:
 
 
 def _autowire_view(project: dict[str, Any]) -> dict[str, Any]:
-    from figma_reader import iter_nodes
     from prototype_builder import autowire_rules
 
     model = build_model(project, _assembly(project), store.load_global_library())
@@ -1216,8 +1216,9 @@ def structure(project_id: str) -> dict[str, Any]:
 
 class LayoutPayload(BaseModel):
     node: str
-    # up, down, hide, show, duplicate, unduplicate
+    # up, down, hide, show, duplicate, unduplicate, after (right after a sibling; none: first)
     op: str
+    after: str | None = None
 
 
 def _figma_root(project: dict[str, Any], screen_id: str) -> dict[str, Any]:
@@ -1237,7 +1238,7 @@ def change_layout(project_id: str, screen_id: str, payload: LayoutPayload) -> di
     layouts = project.setdefault("layout", {}) or {}
     project["layout"] = layouts
     try:
-        updated = layout_ops.change(layouts.get(screen_id) or {}, root, payload.node, payload.op)
+        updated = layout_ops.change(layouts.get(screen_id) or {}, root, payload.node, payload.op, payload.after)
     except layout_ops.LayoutError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if updated:
@@ -1254,6 +1255,34 @@ def reset_layout(project_id: str, screen_id: str) -> dict[str, Any]:
     (project.get("layout") or {}).pop(screen_id, None)
     store.save_project(project)
     return {"changes": []}
+
+
+class Description(BaseModel):
+    text: str
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/describe")
+def describe_blocks(project_id: str, screen_id: str, payload: Description) -> dict[str, Any]:
+    """Blocks for a screen, written by the model from a description. Nothing is saved: the editor adds
+    them like the blocks of the palette, as one change."""
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="Décrivez ce qu’il faut ajouter.")
+    _require_llm()
+    project = _project(project_id)
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    if screen is None or screen["frame"] not in result.roots:
+        raise HTTPException(status_code=404, detail="Écran introuvable.")
+    frame = result.frames[screen["frame"]]
+    present = [node["text"].strip()[:80] for node in iter_nodes(result.roots[screen["frame"]]) if node.get("type") == "text" and (node.get("text") or "").strip()]
+    palette = compose_api.palette_of(project, store.load_global_library(), result)
+    try:
+        blocks, left = screen_writer.write(payload.text, {"name": screen["name"], "width": frame["width"], "height": frame["height"]}, present, palette, compose_api.react_palette(project))
+    except Exception as exc:  # noqa: BLE001 - said to the user, whatever the service answered
+        raise _model_error(exc) from exc
+    if not blocks:
+        raise HTTPException(status_code=502, detail="Le modèle n’a proposé aucun bloc utilisable. Précisez votre demande et réessayez.")
+    return {"blocks": blocks, "left_out": left}
 
 
 class ScreenPayload(BaseModel):
@@ -1816,6 +1845,29 @@ def export(project_id: str, version: str | None = None) -> Response:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     filename = f"{_safe_filename(project['name'], 'prototype')}-{_safe_filename(label, 'version')}.html"
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/projects/{project_id}/export-react")
+def export_react_project(project_id: str) -> Response:
+    """The prototype as a React project (a zip): one file per screen, the components of the user, the data."""
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    if not model["screens"]:
+        raise HTTPException(status_code=400, detail="Aucun écran à exporter : ajoutez-en un d’abord.")
+    prefix = f"/api/projects/{project_id}/images/"
+    names: dict[str, str] = {}
+    images: dict[str, bytes] = {}
+    for ref, url in (model.get("images") or {}).items():
+        if isinstance(url, str) and url.startswith(prefix):
+            name = url[len(prefix):]
+            try:
+                images[name] = store.image_path(project_id, name).read_bytes()
+            except (store.NotFound, OSError):
+                continue
+            names[ref] = name
+    files = export_react.build_files(model, project["name"], store.read_react(project), names)
+    folder = f"{_safe_filename(project['name'], 'prototype')}-react"
+    return Response(content=export_react.build_zip(files, images, folder), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
 
 
 def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:

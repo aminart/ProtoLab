@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Download, Ellipsis, Loader2, Redo2, Settings2, Undo2, Workflow } from "lucide-react";
+import { ChevronLeft, Code2, Download, Ellipsis, Loader2, Redo2, Settings2, Undo2, Workflow } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ViewId } from "../../lib/route";
@@ -27,7 +27,7 @@ export function ViewsBar({ projectId, views, current, onView, onTodo, history, o
   onUndo: () => void;
   onRedo: () => void;
   onChanged: () => Promise<void> | void;
-  onExport: () => void;
+  onExport: (what: "html" | "react") => void;
   exporting: boolean;
 }) {
   return (
@@ -65,8 +65,8 @@ export function ViewsBar({ projectId, views, current, onView, onTodo, history, o
   );
 }
 
-/** Le menu « … » : réglages du prototype, liens automatiques, export HTML. */
-function MoreMenu({ projectId, onChanged, onExport, exporting }: { projectId: string; onChanged: () => Promise<void> | void; onExport: () => void; exporting: boolean }) {
+/** Le menu « … » : réglages du prototype, liens automatiques, exports. */
+function MoreMenu({ projectId, onChanged, onExport, exporting }: { projectId: string; onChanged: () => Promise<void> | void; onExport: (what: "html" | "react") => void; exporting: boolean }) {
   const [open, setOpen] = useState<"menu" | "settings" | "wiring" | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -97,7 +97,8 @@ function MoreMenu({ projectId, onChanged, onExport, exporting }: { projectId: st
         <div className="absolute right-0 top-10 z-30 w-[260px] rounded-xl border border-line bg-surface p-1.5 shadow-lg">
           <button type="button" className={entry} onClick={() => setOpen("settings")}><Settings2 className="h-4 w-4 text-ink-subtle" aria-hidden />Réglages du prototype</button>
           <button type="button" className={entry} onClick={() => setOpen("wiring")}><Workflow className="h-4 w-4 text-ink-subtle" aria-hidden />Liens automatiques</button>
-          <button type="button" className={entry} disabled={exporting} onClick={() => { setOpen(null); onExport(); }}><Download className="h-4 w-4 text-ink-subtle" aria-hidden />Exporter en HTML</button>
+          <button type="button" className={entry} disabled={exporting} onClick={() => { setOpen(null); onExport("html"); }}><Download className="h-4 w-4 text-ink-subtle" aria-hidden />Exporter en HTML</button>
+          <button type="button" className={entry} disabled={exporting} onClick={() => { setOpen(null); onExport("react"); }}><Code2 className="h-4 w-4 text-ink-subtle" aria-hidden />Exporter le projet React</button>
         </div>
       )}
       {(open === "settings" || open === "wiring") && (

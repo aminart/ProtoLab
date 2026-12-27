@@ -1,6 +1,6 @@
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeScreen, FreeScreensView, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -90,8 +90,8 @@ export const api = {
   uploadFigma: (id: string, files: File[], refused?: Refusals) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files, refused ? { refused: JSON.stringify(refused) } : {}),
   revertFigma: (id: string) => request<ProjectOverview>(`${project(id)}/figma/revert`, {}),
   previewFigma: (id: string, files: File[]) => uploadMany<ReimportDiff>(`${project(id)}/figma/preview`, files),
-  changeLayout: (id: string, screenId: string, node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") =>
-    request<{ changes: string[] }>(`${project(id)}/layout/${encodeURIComponent(screenId)}`, { node, op }, "PUT"),
+  changeLayout: (id: string, screenId: string, node: string, op: LayoutOp, after?: string | null) =>
+    request<{ changes: string[] }>(`${project(id)}/layout/${encodeURIComponent(screenId)}`, { node, op, after }, "PUT"),
   resetLayout: (id: string, screenId: string) => request<{ changes: string[] }>(`${project(id)}/layout/${encodeURIComponent(screenId)}`, undefined, "DELETE"),
   choosePage: (id: string, fileId: string, pageId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}/page`, { page_id: pageId }, "PUT"),
   deleteFigma: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/figma/${fileId}`, undefined, "DELETE"),
@@ -130,6 +130,9 @@ export const api = {
   freeScreens: (id: string) => request<FreeScreensView>(`${project(id)}/free-screens`),
   createFreeScreen: (id: string, screen: { name: string; width: number; height: number }) => request<FreeScreensView>(`${project(id)}/free-screens`, screen),
   saveFreeScreen: (id: string, screen: FreeScreen) => request<FreeScreen>(`${project(id)}/free-screens/${screen.id}`, screen, "PUT"),
+  saveAdded: (id: string, screenId: string, blocks: FreeBlock[]) => request<{ blocks: FreeBlock[] }>(`${project(id)}/added/${screenId}`, { blocks }, "PUT"),
+  changeText: (id: string, screenId: string, node: string, text: string) => request<{ text: string }>(`${project(id)}/texts/${screenId}`, { node, text }, "PUT"),
+  describeBlocks: (id: string, screenId: string, text: string) => request<{ blocks: FreeBlock[]; left_out: string[] }>(`${project(id)}/screens/${screenId}/describe`, { text }),
   deleteFreeScreen: (id: string, screenId: string) => request<FreeScreensView>(`${project(id)}/free-screens/${screenId}`, undefined, "DELETE"),
   react: (id: string) => request<ReactView>(`${project(id)}/react`),
   reactBundle: (id: string) => request<ReactBundle>(`${project(id)}/react/bundle`),
@@ -193,15 +196,22 @@ export const api = {
 };
 
 export async function downloadExport(id: string, versionId?: string): Promise<void> {
-  const query = versionId ? `?version=${encodeURIComponent(versionId)}` : "";
-  const response = await call(`${project(id)}/export${query}`);
+  await download(`${project(id)}/export${versionId ? `?version=${encodeURIComponent(versionId)}` : ""}`, "prototype.html");
+}
+
+/** The prototype as a React project (a zip). */
+export async function downloadReact(id: string): Promise<void> {
+  await download(`${project(id)}/export-react`, "prototype-react.zip");
+}
+
+async function download(path: string, fallback: string): Promise<void> {
+  const response = await call(path);
   if (!response.ok) throw await parseError(response);
   const disposition = response.headers.get("Content-Disposition") ?? "";
-  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "prototype.html";
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallback;
   link.click();
   URL.revokeObjectURL(url);
 }
