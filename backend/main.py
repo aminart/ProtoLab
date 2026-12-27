@@ -27,6 +27,7 @@ from library_reader import LibraryError, add_files, library_summary, merged_comp
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import removals
 import compose_api
+import screen_homes
 import reimport_choice
 import screen_match
 import screen_writer
@@ -154,6 +155,12 @@ def _assembly(project: dict[str, Any]) -> Assembly:
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     return assemble(project, context, store.read_specs(project), store.read_figma_files(project), store.load_global_library(),
                     store.read_mapline(project), store.read_react(project))
+
+
+def _save_screens(project: dict[str, Any]) -> None:
+    """Saves a change that can give other ids to the screens: what was set on each mockup follows it."""
+    screen_homes.settle(project, _assembly(project).screens)
+    store.save_project(project)
 
 
 def _require_llm() -> None:
@@ -302,7 +309,12 @@ def create_project(payload: ProjectPayload) -> dict[str, Any]:
 
 @app.get("/api/projects/{project_id}")
 def project_overview(project_id: str) -> dict[str, Any]:
-    return _overview(_project(project_id))
+    project = _project(project_id)
+    homes = project.get("homes")
+    if screen_homes.settle(project, _assembly(project).screens) or project["homes"] != (homes or {}):
+        # A project from before the homes: the links it had lost are found again when it opens.
+        store.save_project(project)
+    return _overview(project)
 
 
 @app.patch("/api/projects/{project_id}")
@@ -335,7 +347,7 @@ def upload_context(project_id: str, file: UploadFile = File(...)) -> dict[str, A
         raise HTTPException(status_code=422, detail="Le document de contexte est vide.")
     store.write_text(project_id, "context.md", markdown)
     project["context"] = {"name": file.filename or "contexte.md", "imported_at": store.now()}
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -343,7 +355,7 @@ def upload_context(project_id: str, file: UploadFile = File(...)) -> dict[str, A
 def delete_context(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
     removals.take_away(project, "context")
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -552,7 +564,7 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
             _add_figma_export(project, *reimport_choice.kept_export(frame_id, current[frame_id]))
     # Remembered: offered again unticked as long as Figma brings the same thing.
     project["figma_refused"] = {**(project.get("figma_refused") or {}), **{frame: value for frame, value in refusals.items() if isinstance(value, dict)}}
-    store.save_project(project)
+    _save_screens(project)
     return {**_overview(project), "imported": added, "import_errors": errors}
 
 
@@ -562,7 +574,7 @@ def revert_figma(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
     if not store.swap_figma(project):
         raise HTTPException(status_code=409, detail="Aucun réimport à annuler.")
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -577,7 +589,7 @@ def choose_page(project_id: str, file_id: str, payload: PagePayload) -> dict[str
     if meta is None:
         raise HTTPException(status_code=404, detail="Export Figma introuvable.")
     meta["page_id"] = payload.page_id
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -586,7 +598,7 @@ def delete_figma(project_id: str, file_id: str) -> dict[str, Any]:
     project = _project(project_id)
     if any(meta["id"] == file_id for meta in store.figma_files(project)):
         removals.take_away(project, "figma", file_id)
-        store.save_project(project)
+        _save_screens(project)
     return _overview(project)
 
 
@@ -723,7 +735,7 @@ def upload_mapline(project_id: str, file: UploadFile = File(...)) -> dict[str, A
         "flows": [flow for flow in previous.get("flows") or [] if flow in flow_ids],
     }
     _refresh_tree_from_mapline(project, data)
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -747,7 +759,7 @@ def choose_mapline(project_id: str, payload: MaplineChoice) -> dict[str, Any]:
         project["mapline"]["flows"] = [flow for flow in payload.flows if flow in known]
     if payload.sitemap_id is not None:
         _refresh_tree_from_mapline(project, data)
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -755,7 +767,7 @@ def choose_mapline(project_id: str, payload: MaplineChoice) -> dict[str, Any]:
 def delete_mapline(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
     removals.take_away(project, "mapline")
-    store.save_project(project)
+    _save_screens(project)
     return _overview(project)
 
 
@@ -883,6 +895,7 @@ def undo_change(project_id: str, payload: UndoPayload | None = None) -> dict[str
     label = store.step_history(project_id, backwards=True)
     if label is None:
         raise HTTPException(status_code=409, detail="Rien à annuler.")
+    _save_screens(_project(project_id))
     return {"label": label, **store.history(project_id)}
 
 
@@ -892,6 +905,7 @@ def redo_change(project_id: str) -> dict[str, Any]:
     label = store.step_history(project_id, backwards=False)
     if label is None:
         raise HTTPException(status_code=409, detail="Rien à rétablir.")
+    _save_screens(_project(project_id))
     return {"label": label, **store.history(project_id)}
 
 
@@ -1045,7 +1059,7 @@ def _tree_change(project: dict[str, Any], change) -> dict[str, Any]:
         change(_tree(project))
     except tree_ops.TreeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    store.save_project(project)
+    _save_screens(project)
     return _tree_view(project)
 
 
@@ -1079,7 +1093,7 @@ def create_tree(project_id: str, payload: TreeInit) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Origine inconnue.")
     placed = tree_ops.auto_place(built, result.frames)
     project["tree"] = built
-    store.save_project(project)
+    _save_screens(project)
     return {**_tree_view(project), "auto_placed": placed}
 
 
@@ -1087,7 +1101,7 @@ def create_tree(project_id: str, payload: TreeInit) -> dict[str, Any]:
 def delete_tree(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
     project["tree"] = None
-    store.save_project(project)
+    _save_screens(project)
     return _tree_view(project)
 
 
@@ -1326,7 +1340,7 @@ def update_screen(project_id: str, screen_id: str, payload: ScreenPayload) -> di
             override.pop("name", None)
     if not override:
         overrides.pop(screen_id, None)
-    store.save_project(project)
+    _save_screens(project)
     return structure(project_id)
 
 

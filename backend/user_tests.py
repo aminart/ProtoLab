@@ -239,6 +239,7 @@ def task_runs(session: dict[str, Any]) -> list[dict[str, Any]]:
         started = ended = None
         clicks = misses = errors = 0
         path: list[str] = []
+        begun = 0  # 1 once the path holds the screen the task starts on: being there is not a detour
         goal = False
         current = cut = False
         shown: str | None = None  # the screen already there when the task starts
@@ -250,6 +251,7 @@ def task_runs(session: dict[str, Any]) -> list[dict[str, Any]]:
                 if current and started is None:
                     started = event["t"]
                     path = [shown] if shown else []
+                    begun = len(path)
                 continue
             if not current:
                 continue
@@ -280,7 +282,7 @@ def task_runs(session: dict[str, Any]) -> list[dict[str, Any]]:
             "id": task["id"], "title": task["title"], "started": started is not None, "finished": finished,
             "duration": (ended or started) - started if started is not None else None,
             "clicks": clicks, "misses": misses, "errors": errors, "path": path, "expected": expected,
-            "detours": [screen for screen in path if screen not in expected] if expected else [],
+            "detours": [screen for screen in path[begun:] if screen not in expected] if expected else [],
             "goal": goal, "result": result, "result_by": task.get("result_by"), "ease": task.get("ease"),
             "last_screen": path[-1] if path else None,
         })
