@@ -1,3 +1,4 @@
+import type { PropRule } from "../player/types";
 export type Page = "projects" | "editor" | "tests" | "libraries" | "settings";
 
 export interface Health {
@@ -545,4 +546,106 @@ export interface Synthesis {
   tasks: { id: string; title: string; count: number; success: number; help: number; fail: number; time: number | null; ease: number | null; misses: number; detoured: number }[];
   screens: ScreenFinding[];
   quotes: (SessionNote & { participant: string; screen_name: string })[];
+}
+
+/** Écrans composés dans ProtoLab (backend/free_screens.py). */
+export type BlockKind = "text" | "button" | "input" | "checkbox" | "image" | "divider" | "spacer" | "box" | "component" | "react";
+
+export interface FreeLayout {
+  direction: "row" | "column";
+  gap: number;
+  padding: number;
+  align: "start" | "center" | "end" | "stretch";
+  justify: "start" | "center" | "end" | "between";
+}
+
+export interface FreeBlock extends Partial<Omit<FreeLayout, "align">> {
+  id: string;
+  kind: BlockKind;
+  width: "auto" | "fill" | number;
+  height: "auto" | number;
+  x?: number;
+  y?: number;
+  text?: string;
+  size?: "title" | "subtitle" | "body" | "caption";
+  look?: "primary" | "secondary" | "link";
+  color?: string | null;
+  align?: FreeLayout["align"];
+  label?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  radius?: number;
+  background?: string | null;
+  border?: string | null;
+  children?: FreeBlock[];
+  key?: string;
+  component?: string;
+  props?: Record<string, string | number | boolean>;
+  texts?: Record<string, string>;
+}
+
+export interface FreeScreen extends FreeLayout {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  background: string;
+  blocks: FreeBlock[];
+  /** Its screen in the prototype. */
+  screen?: string | null;
+}
+
+export interface PaletteItem {
+  key: string;
+  name: string;
+  props: Record<string, string>;
+  variants: Record<string, string>[];
+  texts: { layer: string; name: string; text: string }[];
+}
+
+export interface ReactProp {
+  name: string;
+  type: "enum" | "boolean" | "string" | "number" | "node" | "function" | "other";
+  values?: (string | number)[];
+  required?: boolean;
+  default?: string | number | boolean;
+}
+
+export interface ReactComponentInfo {
+  id: string;
+  name: string;
+  file: string;
+  export: string;
+  props: ReactProp[];
+  extra?: ReactProp[];
+}
+
+export interface FreeScreensView {
+  screens: FreeScreen[];
+  palette: PaletteItem[];
+  react: ReactComponentInfo[];
+  created?: string;
+}
+
+export interface ReactLink {
+  component: string | null;
+  props: Record<string, PropRule>;
+}
+
+export interface FigmaComponent {
+  key: string;
+  name: string;
+  count: number;
+  kind: string;
+  props: Record<string, string[]>;
+  texts: { layer: string; text: string }[];
+  instance: import("../player/types").PNode;
+  suggestion: ReactLink | null;
+}
+
+export interface ReactView {
+  files: { path: string; size: number; at: string }[];
+  components: ReactComponentInfo[];
+  links: Record<string, ReactLink>;
+  figma: FigmaComponent[];
 }

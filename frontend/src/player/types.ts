@@ -24,6 +24,8 @@ export interface PNode {
   /** Root of a screen that opens over the current one. */
   overlay?: OverlaySettings;
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
+  /** Drawn by an imported React component: by the rules of a link with Figma, or with its own properties. */
+  react?: { component: string; link?: string; props?: Record<string, string | number | boolean> };
   role?: "input" | "button" | "checkbox" | "upload" | "slider";
   /** A row that scrolls sideways (carousel): it snaps, and a mouse can drag it. */
   hscroll?: boolean;
@@ -227,6 +229,8 @@ export interface Screen {
   overlay?: OverlaySettings | null;
   /** Containers whose children repeat (lists, cards): the first child is the template. */
   groups?: { container: string; template: string; texts: string[] }[];
+  /** Composed in ProtoLab: its id among the free screens. */
+  free?: string;
   /** The same screen in another format (desktop beside mobile), with the same behaviours. */
   alt?: { width: number; height: number; root: PNode; behaviors: Behaviors; groups?: Screen["groups"] } | null;
   /** Layout changes made in ProtoLab, said for the user. */
@@ -260,6 +264,19 @@ export interface Variant {
   tree: PNode;
 }
 
+/** How a property of a React component is found from the Figma instance. */
+export type PropRule =
+  | { from: "prop"; prop: string; values: Record<string, string | number | boolean> }
+  | { from: "text"; layer: string }
+  | { from: "fixed"; value: string | number | boolean };
+
+/** The React components of the prototype: their compiled files, run in an isolated frame. */
+export interface ReactBundle {
+  components: Record<string, { name: string; file: string; export: string; flags: string[] }>;
+  files: Record<string, string>;
+  links: Record<string, { component: string | null; props: Record<string, PropRule> }>;
+}
+
 export interface Model {
   model_version: number;
   project: string;
@@ -285,6 +302,7 @@ export interface Model {
   typed_fields?: { name: string; label: string; screen: string }[];
   /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
   components?: Record<string, import("./components").ComponentSetting>;
+  react?: ReactBundle;
   version?: { id: string; label: string; created_at: string; screens: number };
 }
 

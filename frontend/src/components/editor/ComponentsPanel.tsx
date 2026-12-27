@@ -471,14 +471,14 @@ function Preview({ title, hint, icon, children }: { title: string; hint: string;
 }
 
 /** The instance, alone, without its place in the screen. */
-function standalone(instance: PNode): PNode {
+export function standalone(instance: PNode): PNode {
   const style = { ...instance.style };
   for (const key of ["position", "left", "top", "right", "bottom", "margin", "alignSelf", "flex", "flexGrow"]) delete style[key];
   if (style.width === "100%" || !style.width) style.width = "240px";
   return { ...instance, style, nav: undefined };
 }
 
-function previewModel(model: Model, root: PNode, setting: ComponentSetting | null, key: string, libraryVariants?: Variant[]): Model {
+export function previewModel(model: Model, root: PNode, setting: ComponentSetting | null, key: string, libraryVariants?: Variant[]): Model {
   const width = Math.min(parseFloat(root.style.width ?? "320") || 320, 560) + 48;
   const height = Math.min(parseFloat(root.style.height ?? "120") || 120, 600) + 48;
   const screen: Screen = {

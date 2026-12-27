@@ -1,6 +1,6 @@
-import type { Model } from "../player/types";
+import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeScreen, FreeScreensView, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -126,6 +126,19 @@ export const api = {
   uploadGlobalLibrary: (files: File[]) => uploadMany<{ library: GlobalLibrary; imported: number; import_errors: ImportError[] }>("/api/libraries/global", files),
   deleteGlobalLibraryFile: (fileId: string) => request<GlobalLibrary | null>(`/api/libraries/global/files/${fileId}`, undefined, "DELETE"),
   deleteGlobalLibrary: () => request<null>("/api/libraries/global", undefined, "DELETE"),
+
+  freeScreens: (id: string) => request<FreeScreensView>(`${project(id)}/free-screens`),
+  createFreeScreen: (id: string, screen: { name: string; width: number; height: number }) => request<FreeScreensView>(`${project(id)}/free-screens`, screen),
+  saveFreeScreen: (id: string, screen: FreeScreen) => request<FreeScreen>(`${project(id)}/free-screens/${screen.id}`, screen, "PUT"),
+  deleteFreeScreen: (id: string, screenId: string) => request<FreeScreensView>(`${project(id)}/free-screens/${screenId}`, undefined, "DELETE"),
+  react: (id: string) => request<ReactView>(`${project(id)}/react`),
+  reactBundle: (id: string) => request<ReactBundle>(`${project(id)}/react/bundle`),
+  reactSource: (id: string, path: string) => request<{ path: string; source: string }>(`${project(id)}/react/source?path=${encodeURIComponent(path)}`),
+  addReactFiles: (id: string, files: { path: string; source: string; code: string }[]) => request<ReactView>(`${project(id)}/react/files`, { files }),
+  deleteReactFile: (id: string, path: string) => request<ReactView>(`${project(id)}/react/files?path=${encodeURIComponent(path)}`, undefined, "DELETE"),
+  setReactProps: (id: string, component: string, props: ReactProp[]) => request<ReactView>(`${project(id)}/react/components/${component}/props`, { props }, "PUT"),
+  linkReact: (id: string, key: string, link: ReactLink) => request<ReactView>(`${project(id)}/react/links/${encodeURIComponent(key)}`, link, "PUT"),
+  unlinkReact: (id: string, key: string) => request<ReactView>(`${project(id)}/react/links/${encodeURIComponent(key)}`, undefined, "DELETE"),
 
   structure: (id: string) => request<Structure>(`${project(id)}/structure`),
   tree: (id: string) => request<TreeView>(`${project(id)}/tree`),

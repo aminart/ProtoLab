@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Component, Download, Layers, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Atom, Component, Download, Layers, LayoutTemplate, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
@@ -21,10 +21,15 @@ import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel } from "./editor/TreePanel";
 import { StepsBar, type StepId, type StepInfo } from "./editor/StepsBar";
+import { ComposePanel } from "./editor/ComposePanel";
+import { NewFreeScreen } from "./editor/NewFreeScreen";
 import { ComponentsPanel } from "./editor/ComponentsPanel";
 import { DataPanel } from "./editor/DataPanel";
 import { usePersistentState } from "../lib/usePersistentState";
 import { BusyButton, FileDrop } from "./ui";
+
+// Loaded when opened: it brings React for the isolated frames.
+const ReactPanel = lazy(() => import("./editor/ReactPanel").then((module) => ({ default: module.ReactPanel })));
 
 type Tab = "properties" | "chat" | "interactions";
 
@@ -62,7 +67,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [structure, setStructure] = useState<Structure | null>(null);
   const [model, setModel] = useState<Model | null>(null);
   const [screenId, setScreenId] = useState<string | null>(null);
-  const [mode, setMode] = useState<"edit" | "test">("edit");
+  const [mode, setMode] = useState<"compose" | "edit" | "test">("edit");
   const [overview, setOverview] = useState(false);
   const [tool, setTool] = useState<OverviewTool>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
@@ -74,7 +79,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [tab, setTab] = useState<Tab>("properties");
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [view, setView] = usePersistentState<"tree" | "components" | "screens" | "data">(`view:${projectId}`, "tree");
+  const [view, setView] = usePersistentState<"tree" | "components" | "react" | "screens" | "data">(`view:${projectId}`, "tree");
   // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
   const openedDirect = useRef(false);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
@@ -143,7 +148,16 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     setView("screens");
     setOverview(false);
     setScreenId(id);
+    setMode((current) => (current === "compose" && !model?.screens.find((item) => item.id === id)?.free ? "edit" : current));
     player.current?.goTo(id);
+  };
+
+  const openFree = async (id: string) => {
+    await reload();
+    setView("screens");
+    setOverview(false);
+    setScreenId(id);
+    setMode("compose");
   };
 
   const setBehavior = async (kind: string, key: string, value: Record<string, unknown> | null) => {
@@ -227,7 +241,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   if (!project || !structure || !model) return <main className="px-7 py-12 text-ink-muted">Chargement du projet…</main>;
 
-  if (!model.screens.length && view !== "components") {
+  if (!model.screens.length && view !== "components" && view !== "react") {
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
         <div className="flex flex-col gap-2">
@@ -257,15 +271,27 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         <p className="text-[13px] text-ink-subtle">
           Conseil : ajoutez <code>geometry=paths</code> à la requête de votre script pour récupérer les icônes, et exportez aussi votre bibliothèque pour les états des composants.
         </p>
-        <button type="button" className="btn-secondary self-start" onClick={() => setView("components")}>
-          <Component className="h-4 w-4" aria-hidden />
-          Régler d’avance les composants de la bibliothèque
-        </button>
+        <div className="flex flex-col gap-3 border-t border-line pt-6">
+          <h2 className="text-[17px] font-bold text-ink">Ou sans maquette</h2>
+          <p className="text-sm leading-normal text-ink-muted">Composez un écran à la taille de votre choix, avec des blocs simples, votre bibliothèque ou vos composants React.</p>
+          <div className="flex flex-wrap items-start gap-3">
+            <NewFreeScreen projectId={projectId} onCreated={openFree} prominent />
+            <button type="button" className="btn-secondary" onClick={() => setView("react")}>
+              <Atom className="h-4 w-4" aria-hidden />
+              Importer des composants React
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setView("components")}>
+              <Component className="h-4 w-4" aria-hidden />
+              Régler les composants de la bibliothèque
+            </button>
+          </div>
+        </div>
       </main>
     );
   }
 
-  const editing = mode === "edit";
+  const editing = mode !== "test";
+  const composing = mode === "compose" && Boolean(screen?.free) && !overview;
   const interactive = model.screens.filter((item) => item.root).every((item) => Object.values(item.behaviors).some((value) => value && Object.keys(value).length) || wiredCount(item) > 0);
   const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
   const openTool = (value: OverviewTool) => {
@@ -292,97 +318,35 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
     { id: "tree", label: "Arbre", done: structure.source === "tree", todo: treeTodo },
     { id: "components", label: "Composants", done: componentsTodo === 0, todo: componentsTodo },
+    { id: "react", label: "React", done: Boolean(model.react), todo: 0 },
     { id: "interactions", label: "Interactions", done: interactive, todo: warnings },
   ];
-  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "data" ? "data" : "interactions";
+  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "react" ? "react" : view === "data" ? "data" : "interactions";
   const goStep = (step: StepId) => {
-    if (step === "tree" || step === "components" || step === "data") return setView(step);
+    if (step === "tree" || step === "components" || step === "react" || step === "data") return setView(step);
     setView("screens");
     setMode("edit");
     setSelection(null);
     if (step === "import") setOverview(false);
   };
 
-  return (
-    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
-    <StepsBar
-      projectId={projectId}
-      steps={steps}
-      current={currentStep}
-      onStep={goStep}
-      onTodo={(step) => (step === "interactions" ? (setView("screens"), openTool("readiness")) : goStep(step))}
-      history={changes}
-      onUndo={() => void stepHistory(true)}
-      onRedo={() => void stepHistory(false)}
-      onChanged={reload}
-    />
-    {view === "tree" ? (
-      <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
-    ) : view === "components" ? (
-      <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
-    ) : view === "data" ? (
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
-      </main>
-    ) : (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
-        <ScreensPanel
-          project={project}
-          structure={structure}
-          current={screenId}
-          overview={overview}
-          onOverview={() => {
-            setOverview(true);
-            setSelection(null);
-          }}
-          onPick={pick}
-          onChanged={reload}
-          onLibraries={onLibraries}
-          onDropLink={(target) => void setLink(target)}
-          steps={startSteps}
-        />
-      </aside>
-
-      {overview && <OverviewPanel
-          projectId={projectId}
-          model={model}
-          structure={structure}
-          llmReady={llmReady}
-          vision={vision}
-          missingImages={project.images?.missing_count ?? 0}
-          tool={tool}
-          onTool={setTool}
-          onOpen={pick}
-          onOpenNode={(screenId, nodeId) => {
-            pick(screenId);
-            setMode("edit");
-            if (nodeId) {
-              const target = model.screens.find((item) => item.id === screenId);
-              window.setTimeout(() => setSelection(findNode(target?.root, nodeId)), 80);
-              setTab("properties");
-            }
-          }}
-          onChanged={reload}
-        />}
-
-      <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
+  const toolbar = (
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
           <h1 className="min-w-0 flex-[1_1_160px] truncate text-base font-bold text-ink">{screen?.name ?? "Écran"}</h1>
           <div className="inline-flex h-10 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Mode">
-            {(["edit", "test"] as const).map((value) => (
+            {([...(screen?.free ? (["compose"] as const) : []), "edit", "test"] as const).map((value) => (
               <button
                 key={value}
                 type="button"
-                aria-pressed={mode === value}
+                aria-pressed={(screen?.free || mode !== "compose" ? mode : "edit") === value}
                 onClick={() => {
                   setMode(value);
                   setSelection(null);
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium ${mode === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}
               >
-                {value === "edit" ? <Pencil className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                {value === "edit" ? "Éditer" : "Essayer"}
+                {value === "compose" ? <LayoutTemplate className="h-4 w-4" aria-hidden /> : value === "edit" ? <Pencil className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+                {value === "compose" ? "Composer" : value === "edit" ? (screen?.free ? "Relier" : "Éditer") : "Essayer"}
               </button>
             ))}
           </div>
@@ -458,6 +422,90 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
             Exporter
           </BusyButton>
         </div>
+  );
+
+  return (
+    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
+    <StepsBar
+      projectId={projectId}
+      steps={steps}
+      current={currentStep}
+      onStep={goStep}
+      onTodo={(step) => (step === "interactions" ? (setView("screens"), openTool("readiness")) : goStep(step))}
+      history={changes}
+      onUndo={() => void stepHistory(true)}
+      onRedo={() => void stepHistory(false)}
+      onChanged={reload}
+    />
+    {view === "tree" ? (
+      <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
+    ) : view === "components" ? (
+      <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
+    ) : view === "react" ? (
+      <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
+        <ReactPanel key={`react-${revision}`} projectId={projectId} model={model} onChanged={reload} />
+      </Suspense>
+    ) : view === "data" ? (
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
+      </main>
+    ) : (
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+        <ScreensPanel
+          project={project}
+          structure={structure}
+          current={screenId}
+          overview={overview}
+          onOverview={() => {
+            setOverview(true);
+            setSelection(null);
+          }}
+          onPick={pick}
+          onChanged={reload}
+          onLibraries={onLibraries}
+          onFree={openFree}
+          onDropLink={(target) => void setLink(target)}
+          steps={startSteps}
+        />
+      </aside>
+
+      {overview && <OverviewPanel
+          projectId={projectId}
+          model={model}
+          structure={structure}
+          llmReady={llmReady}
+          vision={vision}
+          missingImages={project.images?.missing_count ?? 0}
+          tool={tool}
+          onTool={setTool}
+          onOpen={pick}
+          onOpenNode={(screenId, nodeId) => {
+            pick(screenId);
+            setMode("edit");
+            if (nodeId) {
+              const target = model.screens.find((item) => item.id === screenId);
+              window.setTimeout(() => setSelection(findNode(target?.root, nodeId)), 80);
+              setTab("properties");
+            }
+          }}
+          onChanged={reload}
+        />}
+
+      {composing && screen?.free ? (
+        <div className="flex min-w-0 flex-1 flex-col">
+          {toolbar}
+          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <ComposePanel key={`${screen.free}-${revision}`} projectId={projectId} freeId={screen.free} model={model} onChanged={reload} onReact={() => setView("react")}
+              onDeleted={() => {
+                setMode("edit");
+                void reload();
+              }} />
+          </div>
+        </div>
+      ) : (<>
+      <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
+        {toolbar}
 
         {compare && screen?.reference && (
           <ComparePanel
@@ -507,7 +555,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 profile={profile}
                 scenario={editing ? "normal" : scenario}
                 initialScreen={screenId}
-                mode={mode}
+                mode={editing ? "edit" : "test"}
                 selected={selection?.id ?? null}
                 onSelect={(node) => {
                   setSelection(node);
@@ -621,6 +669,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           />
         )}
       </aside>
+      </>)}
     </div>
     )}
     </div>

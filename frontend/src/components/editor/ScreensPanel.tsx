@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GettingStarted, type Step } from "./GettingStarted";
+import { NewFreeScreen } from "./NewFreeScreen";
 import { ReimportDialog } from "./ReimportDialog";
 import type { Refusals, ReimportDiff } from "../../lib/types";
 import { Users } from "lucide-react";
@@ -12,7 +13,7 @@ import { useToast } from "../Toasts";
 import { FileDrop } from "../ui";
 
 /** Colonne de gauche : les écrans, les données, et les sources facultatives. */
-export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries, onDropLink, steps }: {
+export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries, onDropLink, onFree, steps }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
@@ -23,6 +24,8 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
   onLibraries: () => void;
   /** An element of the preview dropped on a screen: it leads there. */
   onDropLink?: (screenId: string) => void;
+  /** A new free screen: opened to be composed. */
+  onFree: (screenId: string) => Promise<void> | void;
   steps?: Step[];
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -194,7 +197,8 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
             </ul>
           </details>
         )}
-        <div className="pt-2">
+        <div className="flex flex-col gap-2 pt-2">
+          <NewFreeScreen projectId={project.id} onCreated={onFree} />
           <FileDrop
             accept=".json,application/json"
             multiple

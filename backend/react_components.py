@@ -380,7 +380,7 @@ def figma_components(roots: list[dict[str, Any]], items: list[dict[str, Any]]) -
                 if value not in props.setdefault(name, []):
                     props[name].append(value)
         texts = [{"layer": layer["path"], "text": layer["text"]} for layer in item["layers"] if layer.get("text")]
-        out.append({"key": item["key"], "name": item["name"], "count": counts.get(item["key"], 0), "props": props, "texts": texts, "kind": item["kind"]})
+        out.append({"key": item["key"], "name": item["name"], "count": counts.get(item["key"], 0), "props": props, "texts": texts, "kind": item["kind"], "instance": item["instance"]})
     return out
 
 

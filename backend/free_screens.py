@@ -234,7 +234,8 @@ def _block(block: dict[str, Any], theme: dict[str, str], components: dict[str, l
             node["react"] = {"component": block["component"], "props": block["props"]}
     style = node["style"]
     if "x" in block:
-        style |= {"position": "absolute", "left": f"{block['x']}px", "top": f"{block['y']}px"}
+        # Above the blocks that follow it in the flow.
+        style |= {"position": "absolute", "left": f"{block['x']}px", "top": f"{block['y']}px", "zIndex": "1"}
         if block["width"] == "fill":
             style["right"] = "0px"
             style.pop("width", None)
@@ -244,7 +245,7 @@ def _block(block: dict[str, Any], theme: dict[str, str], components: dict[str, l
             style.pop("width", None)
         else:
             style |= {"alignSelf": "stretch", "width": "auto"}
-    elif kind not in ("component",) and block["width"] == "auto" and parent == "column":
+    elif block["width"] == "auto" and parent == "column":
         style["alignSelf"] = "flex-start"
     if isinstance(block["width"], int):
         style |= {"width": f"{block['width']}px", "flexShrink": "0"}

@@ -131,3 +131,14 @@ def test_refused_files(client, path):
     base = f"/api/projects/{client.post('/api/projects', json={'name': 'R'}).json()['id']}"
     assert _add(client, base, [{"path": path, "source": "", "code": ""}]).status_code == 422
     assert client.get(f"{base}/react").json()["files"] == []
+
+
+def test_the_export_holds_the_player_and_blocks_frames(tmp_path, monkeypatch):
+    import export_html
+
+    bundle = tmp_path / "player.js"
+    bundle.write_text('var a="<!-- <script>",b="</script>";', encoding="utf-8")
+    monkeypatch.setattr(export_html, "player_bundle", lambda: bundle)
+    page = export_html.build_html({"react": {"files": {"a.js": "'</script><!--<script>'"}}}, "T")
+    assert page.count("</script>") == 2 and "<!--" not in page
+    assert "frame-src 'none'" in page
