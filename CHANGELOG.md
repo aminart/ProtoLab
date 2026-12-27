@@ -40,6 +40,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Paramètres › Liaison avec Figma** et les routes `/api/import/figma…` : le plugin n’envoie plus rien à ProtoLab.
 
 ### Corrigé
+- **Liens gardés quand l’arborescence change** : importer ou retirer un projet Mapline, créer l’arbre ou déplacer une maquette sur une autre carte ne fait plus disparaître les liens, les réglages, le chat ni les blocs ajoutés d’un écran. Les liens déjà perdus reviennent à l’ouverture du projet.
+- **Réimport Mapline** : une carte garde sa maquette d’« Autre format », et les cartes ajoutées à la main restent sous leur carte parente.
+- **Tests** : l’écran où commence une tâche n’est plus compté « hors du chemin attendu ».
+- **Miniatures de l’arbre** : les textes ne sont plus centrés, ils s’affichent comme dans l’écran.
 - **Onglets** : revenir sur l’onglet choisi dans la maquette éteint bien l’autre.
 - **Une suppression s’annule** : écran, import, images, bibliothèque, contexte, specs ou composant React reviennent avec leurs fichiers par « Annuler ».
 - Un clic qui ne change rien à l’écran est compté dans la synthèse au lieu de passer pour un clic réussi.

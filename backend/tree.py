@@ -57,28 +57,28 @@ def from_mapline(sitemap: dict[str, Any], previous: dict[str, Any] | None = None
         cards.append({
             "id": cid, "name": raw["name"], "parent": parent, "global": is_global, "kind": "modal" if raw.get("kind") == "modal" else "screen",
             "status": raw.get("status"), "note": raw.get("note", ""), "mapline": True,
-            "screen": old.get("screen"), "states": old.get("states") or [],
+            "screen": old.get("screen"), "alt": old.get("alt"), "states": old.get("states") or [],
         })
         for extra in raw.get("extras") or []:
             eid = extra_id(extra["id"])
             old_extra = kept.pop(eid, None) or {}
             cards.append({
                 "id": eid, "name": extra["name"], "parent": cid, "global": False, "kind": extra["kind"] if extra["kind"] in KINDS else "info",
-                "status": None, "note": "", "mapline": True, "screen": old_extra.get("screen"), "states": old_extra.get("states") or [],
+                "status": None, "note": "", "mapline": True, "screen": old_extra.get("screen"), "alt": old_extra.get("alt"),
+                "states": old_extra.get("states") or [],
             })
 
     for screen, parent, _ in _walk(sitemap["roots"]):
         add(screen, screen_id(parent) if parent else None, False)
     for screen in sitemap["globals"]:
         add(screen, None, True)
-    ids = {card["id"] for card in cards}
+    ids = {card["id"] for card in cards} | set(kept)
     for card in kept.values():  # made by hand, or no longer in Mapline
         card = {**card, "parent": card["parent"] if card["parent"] in ids else None}
         if card.get("mapline"):
             card["mapline"] = False
             card["removed_from_mapline"] = True
         cards.append(card)
-        ids.add(card["id"])
     return {"source": "mapline", "cards": cards}
 
 

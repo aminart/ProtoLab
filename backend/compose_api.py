@@ -11,6 +11,7 @@ import free_screens
 import project_store as store
 import react_components as react
 import removals
+import screen_homes
 from figma_reader import iter_nodes
 from prototype_builder import Assembly, assemble, build_model
 from library_reader import merged_components
@@ -28,6 +29,12 @@ def _project(project_id: str) -> dict[str, Any]:
 def _assembly(project: dict[str, Any], global_library: dict[str, Any] | None) -> Assembly:
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     return assemble(project, context, store.read_specs(project), store.read_figma_files(project), global_library, store.read_mapline(project), store.read_react(project))
+
+
+def _save_screens(project: dict[str, Any]) -> None:
+    """As in main.py: a screen added, renamed or removed can change which mockup a planned screen shows."""
+    screen_homes.settle(project, _assembly(project, store.load_global_library()).screens)
+    store.save_project(project)
 
 
 # --- Screens composed in ProtoLab ------------------------------------------------------------------------
@@ -81,7 +88,7 @@ def create_screen(project_id: str, payload: NewScreen) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=f"{free_screens.MAX_SCREENS} écrans libres au plus.")
     screen = _cleaned(payload.model_dump(), store.new_id())
     screens.append(screen)
-    store.save_project(project)
+    _save_screens(project)
     return list_screens(project_id) | {"created": screen["id"]}
 
 
@@ -98,8 +105,9 @@ def update_screen(project_id: str, screen_id: str, payload: dict[str, Any]) -> d
     index = _position(project, screen_id)
     screen = _cleaned(payload, screen_id)
     if screen != project["free_screens"][index]:
+        renamed = screen["name"] != project["free_screens"][index]["name"]
         project["free_screens"][index] = screen
-        store.save_project(project)
+        (_save_screens if renamed else store.save_project)(project)
     return screen
 
 
@@ -107,7 +115,7 @@ def update_screen(project_id: str, screen_id: str, payload: dict[str, Any]) -> d
 def delete_screen(project_id: str, screen_id: str) -> dict[str, Any]:
     project = _project(project_id)
     project["free_screens"].pop(_position(project, screen_id))
-    store.save_project(project)
+    _save_screens(project)
     return list_screens(project_id)
 
 

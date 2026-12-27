@@ -1863,7 +1863,7 @@ export const Player = forwardRef<PlayerHandle, {
       ref={rootRef}
       className={`pl-root${showHotspots && !editing ? " pl-hotspots" : ""}${editing ? " pl-edit" : ""}`}
       data-screen={mainScreen.id}
-      style={{ position: "relative", overflow: "hidden" }}
+      style={{ position: "relative", overflow: "hidden", textAlign: "left" }}
       onMouseLeave={() => setEditHover(null)}
       {...recorders}
       {...keyboard}
