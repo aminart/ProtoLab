@@ -157,7 +157,7 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, 
 
       <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
 
-      {!isRoot && (
+      {!isRoot && !screen.free && (
         <Section title="Mise en page">
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "up")}><ArrowUp className="h-3.5 w-3.5" aria-hidden />Monter</button>
