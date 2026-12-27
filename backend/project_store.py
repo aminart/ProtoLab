@@ -109,7 +109,7 @@ def load_project(project_id: str) -> dict[str, Any]:
 # ProtoLab come back: the imported files (Figma, Mapline, images, specs) stay as they are.
 
 HISTORY_SIZE = 40
-FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "name", "id", "created_at")
+FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "figma_refused", "figma_previous", "name", "id", "created_at")
 CHANGE: ContextVar[dict[str, Any] | None] = ContextVar("protolab_change", default=None)
 
 
@@ -230,6 +230,32 @@ def read_figma_files(project: dict[str, Any]) -> list[tuple[dict[str, Any], Any]
 def delete_figma_file(project_id: str, file_id: str) -> None:
     if SAFE_ID.match(file_id):
         (_project_dir(project_id) / "figma" / f"{file_id}.json").unlink(missing_ok=True)
+
+
+def backup_figma(project: dict[str, Any]) -> None:
+    """Keeps the mockups as they are before an import, so that it can be taken back."""
+    folder = _project_dir(project["id"])
+    files = [dict(meta) for meta in figma_files(project)]
+    if not files:
+        return
+    shutil.rmtree(folder / "figma_previous", ignore_errors=True)
+    if (folder / "figma").is_dir():
+        shutil.copytree(folder / "figma", folder / "figma_previous")
+    project["figma_previous"] = {"at": now(), "files": files}
+
+
+def swap_figma(project: dict[str, Any]) -> bool:
+    """Exchanges the mockups with those of before the last import."""
+    folder = _project_dir(project["id"])
+    previous = project.get("figma_previous")
+    if not previous or not (folder / "figma_previous").is_dir():
+        return False
+    project["figma_previous"] = {"at": now(), "files": figma_files(project)}
+    project["figma_files"] = previous["files"]
+    (folder / "figma").rename(folder / "figma_swap")
+    (folder / "figma_previous").rename(folder / "figma")
+    (folder / "figma_swap").rename(folder / "figma_previous")
+    return True
 
 
 def write_mapline(project_id: str, data: dict[str, Any]) -> None:

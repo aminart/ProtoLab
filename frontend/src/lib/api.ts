@@ -1,6 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -40,8 +40,9 @@ export function fileLabel(file: File): string {
   return (file as File & { webkitRelativePath?: string }).webkitRelativePath || (file as File & { relativePath?: string }).relativePath || file.name;
 }
 
-async function uploadMany<T>(path: string, files: File[]): Promise<T> {
+async function uploadMany<T>(path: string, files: File[], fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
   for (const file of files) form.append("files", file, fileLabel(file));
   const response = await call(path, { method: "POST", body: form });
   if (!response.ok) throw await parseError(response);
@@ -86,7 +87,8 @@ export const api = {
   deleteContext: (id: string) => request<ProjectOverview>(`${project(id)}/context`, undefined, "DELETE"),
   uploadSpec: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/specs`, file),
   deleteSpec: (id: string, specId: string) => request<ProjectOverview>(`${project(id)}/specs/${specId}`, undefined, "DELETE"),
-  uploadFigma: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files),
+  uploadFigma: (id: string, files: File[], refused?: Refusals) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files, refused ? { refused: JSON.stringify(refused) } : {}),
+  revertFigma: (id: string) => request<ProjectOverview>(`${project(id)}/figma/revert`, {}),
   previewFigma: (id: string, files: File[]) => uploadMany<ReimportDiff>(`${project(id)}/figma/preview`, files),
   changeLayout: (id: string, screenId: string, node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") =>
     request<{ changes: string[] }>(`${project(id)}/layout/${encodeURIComponent(screenId)}`, { node, op }, "PUT"),

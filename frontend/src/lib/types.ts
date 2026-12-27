@@ -148,6 +148,8 @@ export interface ProjectOverview {
   /** Mode direct: the Figma import is ready to test, fields and data read in the layers. */
   direct: boolean;
   versions: VersionInfo[];
+  /** When the last Figma import replaced mockups: it can be taken back. */
+  figma_previous: string | null;
   mapline: MaplineSummary | null;
   profiles: { id: string; name: string; start: string | null }[];
   suggested_profiles: string[];
@@ -378,8 +380,23 @@ export interface HistoryView {
   redo: string[];
 }
 
+/** One difference between the mockup in the project and the new export, to take or to leave. */
+export interface ReimportChange {
+  id: string;
+  kind: "text" | "look" | "layout" | "link" | "visible" | "added" | "removed" | "moved" | "variant" | "order" | "rest";
+  node: string;
+  label: string;
+  detail: string;
+  print: string;
+  accept: boolean;
+  reason: string | null;
+}
+
+/** Screen → "all" (left as it is), or the refused changes with their print. */
+export type Refusals = Record<string, "all" | Record<string, string>>;
+
 export interface ReimportDiff {
-  modified: { frame: string; name: string; screen: string | null; lines: string[] }[];
+  modified: { frame: string; name: string; screen: string | null; lines: string[]; changes: ReimportChange[] }[];
   added: { frame: string; name: string; suggestion?: string | null }[];
   removed: { frame: string; name: string; screen: string | null; interactions: number }[];
   conflicts: { key: string; component: string; path: string; layer: string; prop: string; mine: string; before: string | null; after: string | null }[];

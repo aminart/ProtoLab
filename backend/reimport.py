@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import reimport_choice
 from components import catalog
 from figma_reader import iter_nodes
 
@@ -33,7 +34,22 @@ def _behaviour_nodes(behaviors: dict[str, Any]) -> dict[str, str]:
     return nodes
 
 
-def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict[str, Any], model_after: dict[str, Any]) -> dict[str, Any]:
+def choices(old: dict[str, Any] | None, new: dict[str, Any] | None, own: set[str], refused: dict[str, str]) -> list[dict[str, Any]]:
+    """The changes of a screen to choose from. Ticked in advance, except a layer Figma removes while an
+    interaction set in ProtoLab is on it, and what was already refused."""
+    if not old or not new:
+        return []
+    listed = []
+    for change in reimport_choice.changes(old, new):
+        touched = own & set(change["nodes"]) if change["kind"] in ("removed", "variant") else set()
+        again = refused.get(change["id"]) == change["print"]
+        reason = "déjà refusé la dernière fois" if again else "porte une interaction réglée dans ProtoLab" if touched else None
+        listed.append({key: change[key] for key in ("id", "kind", "node", "label", "detail", "print")} | {"accept": reason is None, "reason": reason})
+    return listed
+
+
+def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict[str, Any], model_after: dict[str, Any],
+            old_frames: dict[str, dict[str, Any]] | None = None, new_frames: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     behaviors = project.get("behaviors") or {}
     frame_screen = {screen["frame"]: screen for screen in before.screens if screen.get("frame")}
     modified, added, removed = [], [], []
@@ -71,6 +87,8 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
         if (old_root or {}).get("style", {}).get("height") != (new_root or {}).get("style", {}).get("height"):
             lines.append("Taille de l’écran changée")
         modified.append({"frame": frame_id, "name": frame["name"], "screen": screen["id"] if screen else None,
+                         "changes": choices(((old_frames or {}).get(frame_id) or {}).get("frame"), ((new_frames or {}).get(frame_id) or {}).get("frame"), set(own),
+                                            (project.get("figma_refused") or {}).get(frame_id) or {}),
                          "lines": lines or ["Mise en forme changée (couleurs, positions)"]})
     for frame_id, frame in before.frames.items():
         if frame_id not in after.frames:

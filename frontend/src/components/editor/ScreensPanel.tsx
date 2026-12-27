@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { GettingStarted, type Step } from "./GettingStarted";
 import { ReimportDialog } from "./ReimportDialog";
-import type { ReimportDiff } from "../../lib/types";
+import type { Refusals, ReimportDiff } from "../../lib/types";
 import { Users } from "lucide-react";
 import { ChevronDown, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
@@ -47,11 +47,11 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
       setBusy(null);
     }
   };
-  const applyReimport = async () => {
+  const applyReimport = async (refused: Refusals) => {
     if (!reimport) return;
     const { files, diff, keep } = reimport;
     await run("figma", async () => {
-      const result = await api.uploadFigma(project.id, files);
+      const result = await api.uploadFigma(project.id, files, refused);
       // « Prendre Figma » : the change made in ProtoLab is dropped for that property.
       const taken = diff.conflicts.filter((_, index) => keep[index] === false);
       const byKey = new Map<string, typeof taken>();
@@ -111,7 +111,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
           busy={busy === "figma"}
           onKeep={(index, value) => setReimport({ ...reimport, keep: { ...reimport.keep, [index]: value } })}
           onCancel={() => setReimport(null)}
-          onApply={() => void applyReimport()}
+          onApply={(refused) => void applyReimport(refused)}
         />
       )}
       {steps && <GettingStarted projectId={project.id} steps={steps} />}
@@ -205,6 +205,12 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
             onFiles={(files) => void importFigma(files)}
           />
         </div>
+        {project.figma_previous && (
+          <button type="button" className="self-start px-2 pt-1 text-left text-xs font-medium text-accent hover:underline" disabled={busy !== null}
+            title="Échange les maquettes avec celles d’avant ; un second clic revient au réimport" onClick={() => void run("figma", () => api.revertFigma(project.id))}>
+            Revenir aux maquettes d’avant le dernier import
+          </button>
+        )}
         {(project.figma?.files.length ?? 0) > 0 && (
           <details className="px-2 pt-1 text-xs text-ink-subtle">
             <summary className="cursor-pointer">{plural(project.figma!.files.length, "export Figma", "exports Figma")}</summary>
