@@ -12,7 +12,7 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 ## Le parcours de construction
 
-En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**, **Interactions**, **Tester**. Le chiffre orange à côté d’une étape dit ce qui reste à faire ; un clic dessus montre quoi.
+En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**, **React**, **Interactions**. Les tests avec des participants ont leur propre onglet, **Tests**, en haut de la page. Le chiffre orange à côté d’une étape dit ce qui reste à faire ; un clic dessus montre quoi.
 
 - **Câblage auto** (à droite) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
 - **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
@@ -30,7 +30,40 @@ Le bouton **Réglages** (en haut à droite de l’éditeur) règle le prototype 
 
 ## Réimporter depuis Figma
 
-Déposer un nouvel export d’écrans déjà importés ouvre « Ce que change ce réimport » : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans l’onglet Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer les changements ».
+Déposer un nouvel export d’écrans déjà importés ouvre « Que reprendre de Figma ? », où chaque changement se coche ou se laisse : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans l’onglet Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer mes choix ». Un changement refusé est proposé décoché la fois suivante, et « Revenir aux maquettes d’avant le dernier import » (colonne de gauche) échange les deux versions.
+
+## Écrans libres
+
+« Nouvel écran libre » (colonne des écrans, ou page d’un projet vide) crée un écran à la taille choisie : iPhone, Android, tablette, bureau, ou en pixels. En mode **Composer** :
+
+- un clic à droite ajoute un bloc : texte, bouton, champ, case, image, groupe, séparateur, espace, composant du design system ou composant React ;
+- un bloc se glisse sur l’écran pour changer de place, ou se règle à droite (textes, variante, largeur, hauteur, groupe). « Placer librement » le détache de la colonne ;
+- un groupe range ses blocs en ligne ou en colonne, comme un auto layout ;
+- au clavier : flèches pour déplacer le bloc, Suppr pour le retirer.
+
+L’écran se range ensuite dans l’arbre, se relie, se teste et s’exporte comme une maquette. Un réimport Figma n’y touche pas.
+
+## Composants React
+
+À l’étape **React**, importez vos fichiers (`.tsx`, `.jsx`, `.ts`, `.js`, `.css`, ou un dossier) ou écrivez un composant. Les propriétés sont lues dans les types du code ; on peut en ajouter à la main.
+
+Chaque composant Figma peut ensuite être relié à un composant React. ProtoLab propose une correspondance d’après les noms et les valeurs (« Type = Primary » → `variant="primary"`, texte du calque → `children`) ; rien n’est relié avant « Relier ». Le composant React prend alors la place des calques, à sa propre hauteur, dans l’éditeur, les tests et l’export.
+
+Limites :
+
+- React 18 est fourni, avec `clsx` et `classnames`. Pour un composant qui utilise un autre paquet npm, importez une version construite (bundle) qui le contient ; Tailwind et Sass doivent être compilés en `.css` ;
+- chaque composant tourne dans un cadre isolé, sans réseau : un menu qui s’ouvre hors du composant est coupé au bord du cadre ;
+- le chat avec vision et la comparaison à la maquette ne voient pas le contenu de ces cadres.
+
+## Tests utilisateurs
+
+L’onglet **Tests** travaille sur une version figée : tous les participants voient le même prototype.
+
+1. **Préparer** : le scénario et les tâches, à la main ou « Depuis le flow » Mapline (l’écran d’arrivée de chaque tâche est repris).
+2. **Séances** : « Nouvelle séance », puis « Ouvrir la fenêtre » pour le participant. Écrans, clics, clics à côté et erreurs s’enregistrent ; l’observateur note, passe à la tâche suivante et indique la réussite.
+3. **Synthèse** : réussite et durée par tâche, clics à côté, notes, export CSV.
+
+L’enregistrement se fait dans ProtoLab, sur ce poste. Un export HTML se teste à distance, mais n’enregistre rien.
 
 ## Mise en page dans ProtoLab
 
@@ -70,8 +103,8 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 | Zone | Contenu |
 |---|---|
 | Gauche | **Vue d’ensemble**, les écrans (ajouter des exports Figma, masquer un écran), l’arborescence Mapline, les données, les sources facultatives (contexte, specs, bibliothèque du projet) |
-| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Tester** : le prototype fonctionne comme pour un participant |
-| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
+| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Essayer** : le prototype fonctionne comme pour un participant. Sur un écran libre, **Composer** ajoute et déplace les blocs, et « Éditer » s’appelle **Relier** |
+| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire) |
 
 **Propriétés** (onglet de droite, ouvert dès qu’on sélectionne un élément) : régler sans écrire au chat. On y trouve :
 
@@ -147,8 +180,8 @@ Un texte de la variante nommé « Helper text », « Message », « Erreur »…
 - **listes** : « le champ Rechercher filtre la liste », « la puce En attente filtre les demandes en attente » (un clic active ou désactive le filtre), « trie par montant décroissant » ;
 - **compteurs et totaux** : « ce texte affiche le nombre de demandes validées », « le total des montants » ;
 - **affichage conditionnel** : « le badge Urgent n’apparaît que si la priorité est Haute », « ce bouton n’est visible que pour le manager ». En mode Éditer, un élément masqué reste visible en transparence ;
-- **profils de test** (colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Tester, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
-- **scénarios** (mode Tester, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
+- **profils de test** (colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Essayer, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
+- **scénarios** (mode Essayer, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
   - « Comme prévu » ;
   - « Listes vides » (`empty`) ;
   - « Chargement lent » (`loading`) : chaque écran affiche d’abord un squelette ;

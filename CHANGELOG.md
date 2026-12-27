@@ -4,7 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Onglet Tests**, à part de la création du prototype : préparer un test sur une version figée, avec des tâches écrites à la main ou tirées d’un flow Mapline ; ouvrir la fenêtre du participant ; suivre la séance (écrans, clics, clics à côté, erreurs), prendre des notes et noter la réussite de chaque tâche ; lire la synthèse (réussite, durée, clics à côté, écrans les plus longs) et l’exporter en CSV.
+- **Écrans libres** : « Nouvel écran libre » crée un écran à la taille voulue (iPhone, Android, tablette, bureau ou personnalisée). On y pose des blocs simples, les composants du design system et les composants React, on les déplace à la souris, dans des groupes en ligne ou en colonne ou librement. Un écran libre se relie, se teste et s’exporte comme une maquette, et un projet peut commencer sans Figma.
+- **Composants React** (étape React) : importer des fichiers `.tsx`, `.jsx`, `.ts`, `.js` et `.css`, ou écrire un composant dans l’app. Leurs propriétés sont lues dans leur code. Chaque composant Figma peut être relié à un composant React, propriété par propriété : ProtoLab propose, rien n’est relié sans validation. Le composant React remplace alors les calques dans tout le prototype, y compris dans les tests et l’export HTML ; les calques restent en secours s’il échoue.
+- **Réimport au choix** : chaque changement venu de Figma (texte, style, calque ajouté ou retiré, écran) se prend ou se laisse. Un refus est retenu au réimport suivant, et « Revenir aux maquettes d’avant le dernier import » échange les deux versions.
+- **Police Roboto livrée avec l’app** et dans les exports HTML : plus aucun appel à Google Fonts.
+
 ### Modifié
+- L’étape « Tester » et l’onglet « Versions » de l’éditeur sont remplacés par l’onglet Tests ; dans l’éditeur, le bouton « Tester » s’appelle « Essayer ».
 - **Plugin Figma publiable** : le plugin « Proto Export » n’accède plus à aucun réseau et ne connaît plus ProtoLab. Il enregistre des fichiers génériques : le JSON de l’API Figma (écrans, avec géométrie des icônes, variables, images et rendus), un ZIP de bibliothèque (composants et variables), ou un format structuré simplifié. Son interface est en français ou en anglais, selon la langue de Figma. Il peut être publié sur la communauté Figma.
 - **Import dans ProtoLab** : le fichier du plugin s’importe comme un export Figma ; chaque écran y devient un export à part, et le premier export du plugin met le projet en mode direct.
 
@@ -12,6 +20,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Paramètres › Liaison avec Figma** et les routes `/api/import/figma…` : le plugin n’envoie plus rien à ProtoLab.
 
 ### Sécurité
+- Le code des composants React importés ne tourne ni sur le serveur ni dans la page de ProtoLab, mais dans un cadre isolé : il ne peut lire ni les projets, ni la clé API, ni appeler Internet.
+- Les séances de test n’enregistrent jamais ce que le participant tape, seulement le nom des champs remplis.
 - Plus aucune route n’accepte de requête sans origine (« null ») : l’exception faite pour le plugin est retirée, et `backend/securite.py` redevient identique à celui des autres apps de la suite.
 
 ## [0.4.0] — 2026-12-18
