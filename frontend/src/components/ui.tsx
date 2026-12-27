@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FolderOpen, Loader2, Upload } from "lucide-react";
+import { FolderOpen, Loader2, Plus, Upload } from "lucide-react";
 
 export function PageHead({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
@@ -32,7 +32,7 @@ export function SourceCard({ icon, title, tag, description, children }: { icon: 
 }
 
 /** Files of a drop, folders included (walked recursively; each file keeps its path in the folder). */
-async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
+export async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
   const entries = Array.from(transfer.items)
     .map((item) => item.webkitGetAsEntry?.())
     .filter((entry): entry is FileSystemEntry => Boolean(entry));
@@ -56,6 +56,12 @@ async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
   return files;
 }
 
+/** The files of the accepted types (`accept` as in an input), hidden files left out. */
+export function acceptedFiles(files: File[], accept: string): File[] {
+  const extensions = accept.split(",").map((item) => item.trim().toLowerCase()).filter((item) => item.startsWith("."));
+  return files.filter((file) => !file.name.startsWith(".") && (!extensions.length || extensions.some((extension) => file.name.toLowerCase().endsWith(extension))));
+}
+
 /** Zone de dépôt + bouton Parcourir (et Dossier) : appelle `onFiles` avec les fichiers choisis. */
 export function FileDrop({ accept, multiple, folder, label, onFiles, busy, compact }: {
   accept: string;
@@ -70,11 +76,8 @@ export function FileDrop({ accept, multiple, folder, label, onFiles, busy, compa
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const extensions = accept.split(",").map((item) => item.trim().toLowerCase()).filter((item) => item.startsWith("."));
-  const keep = (files: File[]) =>
-    files.filter((file) => !file.name.startsWith(".") && (!extensions.length || extensions.some((extension) => file.name.toLowerCase().endsWith(extension))));
   const deliver = (files: File[]) => {
-    const kept = keep(files);
+    const kept = acceptedFiles(files, accept);
     if (kept.length) onFiles(multiple ? kept : kept.slice(0, 1));
   };
 
@@ -165,6 +168,105 @@ export function Empty({ title, children, action }: { title: string; children?: R
       <h2 className="text-lg font-bold text-ink">{title}</h2>
       {children && <p className="max-w-[520px] text-sm leading-normal text-ink-muted">{children}</p>}
       {action}
+    </div>
+  );
+}
+
+export interface AddEntry {
+  label: string;
+  hint?: string;
+  icon: ReactNode;
+  /** Opens something… */
+  onPick?: () => void;
+  /** … or asks for files; `folder` also offers a whole folder. */
+  files?: { accept: string; multiple?: boolean; folder?: boolean; onFiles: (files: File[]) => void };
+}
+
+/** Le bouton « Ajouter » d'une colonne : tout ce qu'on peut y créer ou importer, en groupes. */
+export function AddMenu({ groups, busy, note }: { groups: AddEntry[][]; busy?: boolean; note?: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const wanted = useRef<AddEntry["files"]>(undefined);
+
+  useEffect(() => {
+    folderInput.current?.setAttribute("webkitdirectory", "");
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  const ask = (files: NonNullable<AddEntry["files"]>, folder: boolean) => {
+    wanted.current = files;
+    setOpen(false);
+    const target = folder ? folderInput.current : input.current;
+    if (!target) return;
+    if (!folder) {
+      target.accept = files.accept;
+      target.multiple = Boolean(files.multiple);
+    }
+    target.click();
+  };
+  const deliver = (target: HTMLInputElement) => {
+    const files = wanted.current;
+    const kept = files ? acceptedFiles(Array.from(target.files ?? []), files.accept) : [];
+    target.value = "";
+    if (files && kept.length) files.onFiles(files.multiple ? kept : kept.slice(0, 1));
+  };
+
+  return (
+    <div className="relative" ref={box}>
+      <button ref={button} type="button" className="btn-soft btn-sm" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
+        Ajouter
+      </button>
+      {open && (
+        // As wide as the column on a large screen: the column scrolls, so it would cut a wider menu.
+        <div className="absolute right-0 top-11 z-30 flex w-[min(320px,calc(100vw-24px))] flex-col rounded-xl border border-line bg-surface p-1.5 shadow-lg lg:w-[236px]">
+          {groups.map((entries, index) => (
+            <div key={index} className={index ? "mt-1.5 border-t border-line pt-1.5" : ""}>
+              {entries.map((entry) => (
+                <div key={entry.label} className="flex items-center gap-1">
+                  <button type="button" className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-surface-3"
+                    onClick={() => {
+                      if (entry.files) return ask(entry.files, false);
+                      setOpen(false);
+                      entry.onPick?.();
+                    }}>
+                    <span className="shrink-0 text-ink-subtle" aria-hidden>{entry.icon}</span>
+                    <span className="min-w-0">
+                      {entry.label}
+                      {entry.hint && <span className="block text-xs text-ink-subtle">{entry.hint}</span>}
+                    </span>
+                  </button>
+                  {entry.files?.folder && (
+                    <button type="button" className="nn-icon-btn shrink-0" aria-label={`${entry.label} : choisir un dossier`} title="Choisir un dossier" onClick={() => ask(entry.files!, true)}>
+                      <FolderOpen className="h-4 w-4" aria-hidden />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+          {note && <p className="px-2.5 pb-1 pt-2 text-xs leading-snug text-ink-subtle">{note}</p>}
+        </div>
+      )}
+      <input ref={input} type="file" className="hidden" aria-hidden tabIndex={-1} onChange={(event) => deliver(event.currentTarget)} />
+      <input ref={folderInput} type="file" multiple className="hidden" aria-hidden tabIndex={-1} onChange={(event) => deliver(event.currentTarget)} />
     </div>
   );
 }

@@ -29,7 +29,7 @@ export function ComposePanel({ projectId, freeId, model, onChanged, onDeleted, o
   model: Model;
   onChanged: () => Promise<void>;
   onDeleted: () => void;
-  /** Opens the step where React components are imported. */
+  /** Opens the view where React components are imported. */
   onReact: () => void;
 }) {
   const toast = useToast();
@@ -632,7 +632,7 @@ function BlockSettings({ block, blocks, view, onChange, onParent, onStep, onDupl
               onChange({ props }, prop.type === "boolean" || prop.type === "enum");
             }} />
           ))}
-          {!component.props.length && <p className="hint">Aucune propriété trouvée dans son code : ajoutez-les à l’étape React.</p>}
+          {!component.props.length && <p className="hint">Aucune propriété trouvée dans son code : ajoutez-les dans la vue Composants.</p>}
         </>
       )}
       {((block.kind === "component" && !item) || (block.kind === "react" && !component)) && <p className="text-[13px] text-danger-text">Ce composant n’est plus dans le projet : réimportez-le, ou supprimez ce bloc.</p>}

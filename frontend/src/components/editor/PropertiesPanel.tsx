@@ -373,7 +373,7 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
   if (!entities.length) {
     return (
       <Section title="Liste">
-        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (colonne de gauche), ou demandez au chat d’en générer.</p>
+        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (« Ajouter », à gauche), ou demandez au chat d’en générer.</p>
       </Section>
     );
   }

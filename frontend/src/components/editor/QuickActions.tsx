@@ -132,7 +132,7 @@ export function QuickActions({ model, screen, node, action, onSet }: {
 
 function VariableAction({ model, action, pages, onSet }: { model: Model; action: Action | undefined; pages: Screen[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
   const variables = model.variables ?? [];
-  if (!variables.length) return <p className="hint">Aucune variable : créez-en dans « Réglages » en haut (connecté, rôle, panier…).</p>;
+  if (!variables.length) return <p className="hint">Aucune variable : créez-en dans le menu « … » en haut, « Réglages du prototype » (connecté, rôle, panier…).</p>;
   const current = action?.type === "variable" ? action : null;
   const variable = variables.find((item) => item.name === current?.variable) ?? variables[0];
   const op = current?.op ?? (variable.type === "bool" ? "toggle" : variable.type === "number" ? "add" : "set");

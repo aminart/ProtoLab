@@ -138,7 +138,7 @@ function Workspace() {
               type="button"
               onClick={() => setPage("settings")}
               aria-label={`${llmReady ? "Modèle IA connecté" : "IA non configurée"} : paramètres de connexion`}
-              title={llmReady ? `Modèle : ${health.model}` : "Configurer la connexion"}
+              title={llmReady ? `Modèle : ${health.model}` : "Sans connexion au modèle IA, le chat et la génération sont indisponibles ; le reste fonctionne. Cliquez pour la configurer."}
               className={`flex min-h-[32px] items-center gap-2 rounded-full px-3 text-[13px] font-medium transition hover:opacity-90 ${
                 llmReady ? "bg-success-soft text-success-text" : "bg-warning-soft text-warning-text"
               }`}
@@ -161,18 +161,11 @@ function Workspace() {
         </div>
       </header>
 
-      {(healthError || (health && !llmReady)) && page !== "settings" && (
+      {healthError && (
         <div className="border-b border-warning-line bg-warning-soft">
           <p className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-warning-text sm:px-7">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
-            {healthError
-              ? "Le serveur Python est injoignable. Vérifiez qu’il est bien démarré."
-              : "Sans connexion au modèle IA, le chat est indisponible : les écrans, les liens Figma, les données importées et les tests fonctionnent."}
-            {!healthError && (
-              <button type="button" className="ml-1 font-medium underline" onClick={() => setPage("settings")}>
-                Configurer
-              </button>
-            )}
+            Le serveur Python est injoignable. Vérifiez qu’il est bien démarré.
           </p>
         </div>
       )}
@@ -205,7 +198,7 @@ function Workspace() {
       )}
       {page === "tests" && project && projectId && <TestsPage key={projectId} projectId={projectId} onTest={(version) => void openTest(version)} />}
       {page === "editor" && project && projectId && (
-        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} vision={Boolean(health?.vision)} onTest={openTest} onSettings={() => setPage("settings")} onLibraries={() => setPage("libraries")} />
+        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} vision={Boolean(health?.vision)} onTest={openTest} onSettings={() => setPage("settings")} />
       )}
     </div>
   );

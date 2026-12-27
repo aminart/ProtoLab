@@ -91,7 +91,7 @@ export function readiness(model: Model, missingImages: number): Issue[] {
     issues.push({ level: "info", title: `${deduced.length} écran${deduced.length > 1 ? "s" : ""} sans maquette`, detail: `${deduced.map((screen) => screen.name).join(", ")} : affichés en version simple.`, screen: deduced[0].id });
   }
   if (missingImages) {
-    issues.push({ level: "info", title: `${missingImages} image${missingImages > 1 ? "s" : ""} manquante${missingImages > 1 ? "s" : ""}`, detail: "Remplacées par un gris : ajoutez-les dans Images, colonne de gauche." });
+    issues.push({ level: "info", title: `${missingImages} image${missingImages > 1 ? "s" : ""} manquante${missingImages > 1 ? "s" : ""}`, detail: "Remplacées par un gris : « Ajouter › Images et rendus Figma », à gauche." });
   }
   return issues;
 }

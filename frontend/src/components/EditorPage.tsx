@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Atom, Component, Download, Layers, LayoutTemplate, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
+import { Component, Layers, LayoutTemplate, ListChecks, Maximize2, MessageSquare, MousePointerClick, Pencil, Play, RotateCcw, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
@@ -19,16 +19,15 @@ import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel } from "./editor/TreePanel";
-import { StepsBar, type StepId, type StepInfo } from "./editor/StepsBar";
+import { ViewsBar, type ViewId, type ViewInfo } from "./editor/ViewsBar";
 import { ComposePanel } from "./editor/ComposePanel";
 import { NewFreeScreen } from "./editor/NewFreeScreen";
-import { ComponentsPanel } from "./editor/ComponentsPanel";
 import { DataPanel } from "./editor/DataPanel";
 import { usePersistentState } from "../lib/usePersistentState";
-import { BusyButton, FileDrop } from "./ui";
+import { FileDrop } from "./ui";
 
-// Loaded when opened: it brings React for the isolated frames.
-const ReactPanel = lazy(() => import("./editor/ReactPanel").then((module) => ({ default: module.ReactPanel })));
+// Loaded when opened: it brings the compiler of React components.
+const ComponentsPanel = lazy(() => import("./editor/ComponentsPanel").then((module) => ({ default: module.ComponentsPanel })));
 
 type Tab = "properties" | "chat" | "interactions";
 
@@ -37,25 +36,13 @@ type Tab = "properties" | "chat" | "interactions";
  * Essayer : le prototype fonctionne), et à droite le chat et la liste des interactions. Les tests avec
  * des participants, et les versions figées, sont dans l'onglet Tests.
  */
-function wiredCount(screen: Model["screens"][number]): number {
-  let count = 0;
-  const visit = (node: PNode | null | undefined) => {
-    if (!node) return;
-    if (node.nav) count++;
-    node.children?.forEach(visit);
-  };
-  visit(screen.root);
-  return count;
-}
-
-export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries }: {
+export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: {
   projectId: string;
   llmReady: boolean;
   /** The model reads images: the chat sends a capture of the screen. */
   vision: boolean;
   onTest: (versionId: string | null) => void;
   onSettings: () => void;
-  onLibraries: () => void;
 }) {
   const toast = useToast();
   const player = useRef<PlayerHandle>(null);
@@ -76,7 +63,9 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [tab, setTab] = useState<Tab>("properties");
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [view, setView] = usePersistentState<"tree" | "components" | "react" | "screens" | "data">(`view:${projectId}`, "tree");
+  const [storedView, setView] = usePersistentState<ViewId | "react">(`view:${projectId}`, "screens");
+  // « React » was a view of its own, now part of « Composants ».
+  const view: ViewId = storedView === "react" ? "components" : storedView;
   // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
   const openedDirect = useRef(false);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
@@ -238,7 +227,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   if (!project || !structure || !model) return <main className="px-7 py-12 text-ink-muted">Chargement du projet…</main>;
 
-  if (!model.screens.length && view !== "components" && view !== "react") {
+  if (!model.screens.length && view !== "components") {
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
         <div className="flex flex-col gap-2">
@@ -272,14 +261,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           <h2 className="text-[17px] font-bold text-ink">Ou sans maquette</h2>
           <p className="text-sm leading-normal text-ink-muted">Composez un écran à la taille de votre choix, avec des blocs simples, votre bibliothèque ou vos composants React.</p>
           <div className="flex flex-wrap items-start gap-3">
-            <NewFreeScreen projectId={projectId} onCreated={openFree} prominent />
-            <button type="button" className="btn-secondary" onClick={() => setView("react")}>
-              <Atom className="h-4 w-4" aria-hidden />
-              Importer des composants React
-            </button>
+            <NewFreeScreen projectId={projectId} onCreated={openFree} />
             <button type="button" className="btn-secondary" onClick={() => setView("components")}>
               <Component className="h-4 w-4" aria-hidden />
-              Régler les composants de la bibliothèque
+              Importer ou régler des composants
             </button>
           </div>
         </div>
@@ -289,7 +274,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   const editing = mode !== "test";
   const composing = mode === "compose" && Boolean(screen?.free) && !overview;
-  const interactive = model.screens.filter((item) => item.root).every((item) => Object.values(item.behaviors).some((value) => value && Object.keys(value).length) || wiredCount(item) > 0);
   const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
   const openTool = (value: OverviewTool) => {
     setOverview(true);
@@ -299,24 +283,19 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const treeTodo = structure.source === "tree"
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
     : 0;
-  const steps: StepInfo[] = project.direct ? [
-    { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
-    { id: "data", label: "Données", done: model.entities.length > 0, todo: 0 },
-    { id: "interactions", label: "Ajuster", done: interactive, todo: warnings },
+  const views: ViewInfo[] = project.direct ? [
+    { id: "screens", label: "Écrans", todo: warnings },
+    { id: "data", label: "Données", todo: 0 },
   ] : [
-    { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
-    { id: "tree", label: "Arbre", done: structure.source === "tree", todo: treeTodo },
-    { id: "components", label: "Composants", done: componentsTodo === 0, todo: componentsTodo },
-    { id: "react", label: "React", done: Boolean(model.react), todo: 0 },
-    { id: "interactions", label: "Interactions", done: interactive, todo: warnings },
+    { id: "screens", label: "Écrans", todo: warnings },
+    { id: "tree", label: "Arbre", todo: treeTodo },
+    { id: "components", label: "Composants", todo: componentsTodo },
   ];
-  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "react" ? "react" : view === "data" ? "data" : "interactions";
-  const goStep = (step: StepId) => {
-    if (step === "tree" || step === "components" || step === "react" || step === "data") return setView(step);
-    setView("screens");
-    setMode("edit");
+  // Beside the preview only when it has something to say: a selected element, or a tab one asked for.
+  const panel = !overview && !composing && (tab !== "properties" || (editing && Boolean(selection)));
+  const closePanel = () => {
+    setTab("properties");
     setSelection(null);
-    if (step === "import") setOverview(false);
   };
 
   const toolbar = (
@@ -406,33 +385,47 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Essayer en plein écran" aria-label="Essayer en plein écran">
             <Maximize2 className="h-4 w-4" aria-hidden />
           </button>
-          <BusyButton className="btn-secondary btn-sm" busy={busy === "export:draft"} onClick={() => exportHtml()}>
-            <Download className="h-4 w-4" aria-hidden />
-            Exporter
-          </BusyButton>
+          {!composing && ([["chat", "Chat", MessageSquare], ["interactions", "Interactions de l’écran", ListChecks]] as const).map(([value, label, Icon]) => (
+            <button key={value} type="button" className={`${value === "chat" ? "btn-ghost btn-sm" : "nn-icon-btn"} ${panel && tab === value ? "bg-accent-soft text-accent-ink" : ""}`} aria-pressed={panel && tab === value} title={value === "chat" ? undefined : label} aria-label={label}
+              onClick={() => setTab(tab === value ? "properties" : value)}>
+              <Icon className="h-4 w-4" aria-hidden />
+              {value === "chat" && label}
+            </button>
+          ))}
         </div>
   );
 
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
-    <StepsBar
+    <ViewsBar
       projectId={projectId}
-      steps={steps}
-      current={currentStep}
-      onStep={goStep}
-      onTodo={(step) => (step === "interactions" ? (setView("screens"), openTool("readiness")) : goStep(step))}
+      views={views}
+      current={view}
+      onView={(next) => {
+        // « Écrans » again, from the overview or a test: back to the screen being built.
+        if (next === "screens" && view === "screens") {
+          setOverview(false);
+          setMode("edit");
+          setSelection(null);
+        }
+        setView(next);
+      }}
+      onTodo={(next) => {
+        setView(next);
+        if (next === "screens") openTool("readiness");
+      }}
       history={changes}
       onUndo={() => void stepHistory(true)}
       onRedo={() => void stepHistory(false)}
       onChanged={reload}
+      onExport={() => void exportHtml()}
+      exporting={busy === "export:draft"}
     />
     {view === "tree" ? (
       <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
     ) : view === "components" ? (
-      <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
-    ) : view === "react" ? (
       <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
-        <ReactPanel key={`react-${revision}`} projectId={projectId} model={model} onChanged={reload} />
+        <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
       </Suspense>
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
@@ -452,7 +445,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           }}
           onPick={pick}
           onChanged={reload}
-          onLibraries={onLibraries}
           onFree={openFree}
           onDropLink={(target) => void setLink(target)}
         />
@@ -484,7 +476,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         <div className="flex min-w-0 flex-1 flex-col">
           {toolbar}
           <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            <ComposePanel key={`${screen.free}-${revision}`} projectId={projectId} freeId={screen.free} model={model} onChanged={reload} onReact={() => setView("react")}
+            <ComposePanel key={`${screen.free}-${revision}`} projectId={projectId} freeId={screen.free} model={model} onChanged={reload} onReact={() => setView("components")}
               onDeleted={() => {
                 setMode("edit");
                 void reload();
@@ -572,14 +564,14 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         </div>
       </main>
 
-      <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Propriétés, chat et interactions">
-        <div className="flex gap-1 border-b border-line px-3" role="tablist">
+      {panel && <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Propriétés, chat et interactions">
+        <div className="flex items-center gap-1 border-b border-line px-3" role="tablist">
           {(
             [
-              ["properties", "Propriétés"],
-              ["chat", "Chat"],
-              ["interactions", "Interactions"],
-            ] as const
+              ...(selection && editing ? [["properties", "Propriétés"] as const] : []),
+              ["chat", "Chat"] as const,
+              ["interactions", "Interactions"] as const,
+            ]
           ).map(([value, label]) => (
             <button
               key={value}
@@ -592,6 +584,9 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               {label}
             </button>
           ))}
+          <button type="button" className="nn-icon-btn ml-auto" aria-label="Fermer le panneau" title="Fermer" onClick={closePanel}>
+            <X className="h-4 w-4" aria-hidden />
+          </button>
         </div>
         {tab === "properties" && screen && (
           <PropertiesPanel
@@ -656,7 +651,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
             }}
           />
         )}
-      </aside>
+      </aside>}
       </>)}
     </div>
     )}

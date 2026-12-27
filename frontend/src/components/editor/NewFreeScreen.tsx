@@ -5,10 +5,15 @@ import { useToast } from "../Toasts";
 import { BusyButton } from "../ui";
 import { SIZES } from "./freeBlocks";
 
-/** « Nouvel écran libre » : son nom et sa taille, puis il s'ouvre pour être composé. */
-export function NewFreeScreen({ projectId, onCreated, prominent = false }: { projectId: string; onCreated: (screenId: string) => Promise<void> | void; prominent?: boolean }) {
+/** « Nouvel écran libre » : son nom et sa taille, puis il s'ouvre pour être composé. Avec `onClose`, le formulaire seul, sans son bouton. */
+export function NewFreeScreen({ projectId, onCreated, onClose }: { projectId: string; onCreated: (screenId: string) => Promise<void> | void; onClose?: () => void }) {
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const open = opened || Boolean(onClose);
+  const close = () => {
+    setOpened(false);
+    onClose?.();
+  };
   const [name, setName] = useState("");
   const [preset, setPreset] = useState(SIZES[0][0]);
   const [size, setSize] = useState({ width: "390", height: "844" });
@@ -16,7 +21,7 @@ export function NewFreeScreen({ projectId, onCreated, prominent = false }: { pro
 
   if (!open) {
     return (
-      <button type="button" className={prominent ? "btn-secondary self-start" : "btn-soft btn-sm w-full"} onClick={() => setOpen(true)}>
+      <button type="button" className="btn-secondary self-start" onClick={() => setOpened(true)}>
         <SquarePlus className="h-4 w-4" aria-hidden />
         Nouvel écran libre
       </button>
@@ -33,7 +38,7 @@ export function NewFreeScreen({ projectId, onCreated, prominent = false }: { pro
         try {
           const view = await api.createFreeScreen(projectId, { name, width: Math.round(Number(size.width)), height: Math.round(Number(size.height)) });
           const created = view.screens.find((item) => item.id === view.created);
-          setOpen(false);
+          close();
           setName("");
           if (created?.screen) await onCreated(created.screen);
         } catch (error) {
@@ -62,7 +67,7 @@ export function NewFreeScreen({ projectId, onCreated, prominent = false }: { pro
       {!valid && <p className="text-xs text-danger-text">Entre 200 et 4000 de large, 200 et 10000 de haut.</p>}
       <div className="flex gap-2">
         <BusyButton type="submit" className="btn-primary btn-sm" busy={busy} disabled={!valid || busy}>Créer</BusyButton>
-        <button type="button" className="btn-ghost btn-sm" onClick={() => setOpen(false)}>Annuler</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={close}>Annuler</button>
       </div>
     </form>
   );

@@ -1509,7 +1509,7 @@ def describe_fidelity(project_id: str, screen_id: str, payload: FidelityPayload)
     screen = next((item for item in result.screens if item["id"] == screen_id), None)
     render_name = ((project.get("images") or {}).get("renders") or {}).get((screen or {}).get("frame") or "")
     if screen is None or not render_name:
-        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez le rendu de l’écran (colonne de gauche, Images).")
+        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez le rendu de l’écran (« Ajouter › Images et rendus Figma »).")
     try:
         path = store.image_path(project_id, render_name)
     except store.NotFound as exc:
