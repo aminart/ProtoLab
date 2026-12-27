@@ -31,11 +31,13 @@ import components as component_ops
 import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
+from user_tests_api import router as user_tests_router
 
 FRONTEND_DIST = frontend_dist_dir()
 
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
+app.include_router(user_tests_router)
 
 # The changes « Annuler » can take back, named for the user.
 UNDOABLE = [

@@ -7,8 +7,7 @@ import { captureElement, compareWithReference } from "../lib/capture";
 import { SCENARIOS } from "../player/TestShell";
 import type { Scenario } from "../player/types";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
-import type { ChatEntry, HistoryView, ProjectOverview, Structure, VersionInfo } from "../lib/types";
-import { ConfirmDialog } from "./ConfirmDialog";
+import type { ChatEntry, HistoryView, ProjectOverview, Structure } from "../lib/types";
 import { ChatPanel } from "./editor/ChatPanel";
 import { findNode } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
@@ -17,7 +16,7 @@ import { PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
 import type { Step } from "./editor/GettingStarted";
 import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
-import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
+import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel } from "./editor/TreePanel";
@@ -27,11 +26,12 @@ import { DataPanel } from "./editor/DataPanel";
 import { usePersistentState } from "../lib/usePersistentState";
 import { BusyButton, FileDrop } from "./ui";
 
-type Tab = "properties" | "chat" | "interactions" | "versions";
+type Tab = "properties" | "chat" | "interactions";
 
 /**
  * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : un clic sélectionne ;
- * Tester : le prototype fonctionne), et à droite le chat, la liste des interactions et les versions.
+ * Essayer : le prototype fonctionne), et à droite le chat et la liste des interactions. Les tests avec
+ * des participants, et les versions figées, sont dans l'onglet Tests.
  */
 function wiredCount(screen: Model["screens"][number]): number {
   let count = 0;
@@ -44,7 +44,7 @@ function wiredCount(screen: Model["screens"][number]): number {
   return count;
 }
 
-export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries }: {
+export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries, onUserTests }: {
   projectId: string;
   llmReady: boolean;
   /** The model reads images: the chat sends a capture of the screen. */
@@ -52,6 +52,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   onTest: (versionId: string | null) => void;
   onSettings: () => void;
   onLibraries: () => void;
+  /** Opens the « Tests » tab: versions, tasks and sessions live there. */
+  onUserTests: () => void;
 }) {
   const toast = useToast();
   const player = useRef<PlayerHandle>(null);
@@ -72,7 +74,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [tab, setTab] = useState<Tab>("properties");
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
   const [view, setView] = usePersistentState<"tree" | "components" | "screens" | "data">(`view:${projectId}`, "tree");
   // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
   const openedDirect = useRef(false);
@@ -213,10 +214,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     }
   };
 
-  const exportHtml = async (versionId?: string) => {
-    setBusy(`export:${versionId ?? "draft"}`);
+  const exportHtml = async () => {
+    setBusy("export:draft");
     try {
-      await downloadExport(projectId, versionId);
+      await downloadExport(projectId);
     } catch (error) {
       toast("error", (error as Error).message);
     } finally {
@@ -277,7 +278,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     { id: "data", title: "Ajouter des données fictives", hint: "Un tableau .csv, ou demandez au chat : « génère 15 demandes ».", done: model.entities.length > 0, optional: true },
     { id: "interactive", title: "Rendre les écrans interactifs", hint: "Le modèle passe sur chaque écran ; vous ajustez ensuite dans Propriétés.", done: interactive, action: { label: "Tout rendre interactif", run: () => openTool("batch") } },
     { id: "ready", title: "Vérifier « Prêt pour un test ? »", hint: "Écrans inatteignables, boutons sans effet.", done: interactive && warnings === 0, action: { label: "Vérifier", run: () => openTool("readiness") } },
-    { id: "version", title: "Figer une version pour le test", hint: "Tous les participants verront la même version.", done: project.versions.length > 0, action: { label: "Ouvrir Versions", run: () => setTab("versions") } },
+    { id: "version", title: "Préparer un test", hint: "L’onglet Tests fige une version et enregistre les séances.", done: project.versions.length > 0, action: { label: "Ouvrir Tests", run: onUserTests } },
   ];
 
   const treeTodo = structure.source === "tree"
@@ -287,19 +288,17 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
     { id: "data", label: "Données", done: model.entities.length > 0, todo: 0 },
     { id: "interactions", label: "Ajuster", done: interactive, todo: warnings },
-    { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
   ] : [
     { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
     { id: "tree", label: "Arbre", done: structure.source === "tree", todo: treeTodo },
     { id: "components", label: "Composants", done: componentsTodo === 0, todo: componentsTodo },
     { id: "interactions", label: "Interactions", done: interactive, todo: warnings },
-    { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
   ];
-  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "data" ? "data" : mode === "test" ? "test" : "interactions";
+  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "data" ? "data" : "interactions";
   const goStep = (step: StepId) => {
     if (step === "tree" || step === "components" || step === "data") return setView(step);
     setView("screens");
-    setMode(step === "test" ? "test" : "edit");
+    setMode("edit");
     setSelection(null);
     if (step === "import") setOverview(false);
   };
@@ -383,7 +382,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium ${mode === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}
               >
                 {value === "edit" ? <Pencil className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                {value === "edit" ? "Éditer" : "Tester"}
+                {value === "edit" ? "Éditer" : "Essayer"}
               </button>
             ))}
           </div>
@@ -451,7 +450,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               <Layers className="h-4 w-4" aria-hidden />
             </button>
           )}
-          <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Tester en plein écran" aria-label="Tester en plein écran">
+          <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Essayer en plein écran" aria-label="Essayer en plein écran">
             <Maximize2 className="h-4 w-4" aria-hidden />
           </button>
           <BusyButton className="btn-secondary btn-sm" busy={busy === "export:draft"} onClick={() => exportHtml()}>
@@ -537,14 +536,13 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         </div>
       </main>
 
-      <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Chat, interactions et versions">
+      <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Propriétés, chat et interactions">
         <div className="flex gap-1 border-b border-line px-3" role="tablist">
           {(
             [
               ["properties", "Propriétés"],
               ["chat", "Chat"],
               ["interactions", "Interactions"],
-              ["versions", "Versions"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -622,47 +620,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
             }}
           />
         )}
-        {tab === "versions" && (
-          <VersionsPanel
-            versions={project.versions}
-            busy={busy}
-            onFreeze={async (label) => {
-              setBusy("freeze");
-              try {
-                const version = await api.freeze(projectId, label);
-                setProject({ ...project, versions: [version, ...project.versions] });
-                toast("success", `« ${version.label} » figée : tous les participants verront cette version.`);
-              } catch (error) {
-                toast("error", (error as Error).message);
-              } finally {
-                setBusy(null);
-              }
-            }}
-            onTest={(versionId) => onTest(versionId)}
-            onExport={(versionId) => exportHtml(versionId)}
-            onDelete={setToDelete}
-          />
-        )}
       </aside>
-
-      <ConfirmDialog
-        open={toDelete !== null}
-        title="Supprimer cette version ?"
-        confirmLabel="Supprimer"
-        onCancel={() => setToDelete(null)}
-        onConfirm={async () => {
-          if (!toDelete) return;
-          try {
-            const versions = await api.deleteVersion(projectId, toDelete.id);
-            setProject({ ...project, versions });
-          } catch (error) {
-            toast("error", (error as Error).message);
-          }
-          setToDelete(null);
-        }}
-      >
-        <p>« {toDelete?.label} » ne pourra plus être ouverte en mode test. Les exports HTML déjà téléchargés restent utilisables.</p>
-      </ConfirmDialog>
     </div>
     )}
     </div>

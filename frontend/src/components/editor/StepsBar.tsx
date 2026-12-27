@@ -5,7 +5,7 @@ import { plural } from "../../lib/files";
 import type { AutowireView } from "../../lib/types";
 import { PrototypeSettings } from "./PrototypeSettings";
 
-export type StepId = "import" | "tree" | "components" | "data" | "interactions" | "test";
+export type StepId = "import" | "tree" | "components" | "data" | "interactions";
 export interface StepInfo {
   id: StepId;
   label: string;
@@ -15,7 +15,7 @@ export interface StepInfo {
 }
 
 /**
- * Le parcours de construction : Importer → Arbre → Composants → Interactions → Tester, chaque étape
+ * Le parcours de construction : Importer → Arbre → Composants → Interactions, chaque étape
  * avec ce qui reste à faire ; à droite, le câblage automatique par l'arbre et Annuler / Rétablir
  * pour tout le projet.
  */

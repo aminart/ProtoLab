@@ -1,5 +1,9 @@
 /** Point d'entrée de l'export HTML : le modèle figé est posé dans window.__PROTOLAB_MODEL__. */
 import { createRoot } from "react-dom/client";
+import roboto400 from "@fontsource/roboto/files/roboto-latin-400-normal.woff2?inline";
+import roboto500 from "@fontsource/roboto/files/roboto-latin-500-normal.woff2?inline";
+import roboto600 from "@fontsource/roboto/files/roboto-latin-600-normal.woff2?inline";
+import roboto700 from "@fontsource/roboto/files/roboto-latin-700-normal.woff2?inline";
 import { TestShell } from "./TestShell";
 import type { Model } from "./types";
 
@@ -7,6 +11,11 @@ declare global {
   interface Window {
     __PROTOLAB_MODEL__?: Model;
   }
+}
+
+// Roboto inside the file: the prototype looks the same offline, and asks nothing of Google Fonts.
+for (const [weight, url] of [["400", roboto400], ["500", roboto500], ["600", roboto600], ["700", roboto700]]) {
+  document.fonts.add(new FontFace("Roboto", `url(${url}) format("woff2")`, { weight }));
 }
 
 const container = document.getElementById("protolab-player");

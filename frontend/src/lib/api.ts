@@ -1,6 +1,6 @@
 import type { Model } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -158,6 +158,22 @@ export const api = {
   freeze: (id: string, label: string) => request<VersionInfo>(`${project(id)}/versions`, { label }),
   version: (id: string, versionId: string) => request<Model>(`${project(id)}/versions/${versionId}`),
   deleteVersion: (id: string, versionId: string) => request<VersionInfo[]>(`${project(id)}/versions/${versionId}`, undefined, "DELETE"),
+
+  tests: (id: string) => request<TestsView>(`${project(id)}/tests`),
+  createTest: (id: string, test: { name?: string; version_id: string; flow_id?: string | null }) => request<UserTest>(`${project(id)}/tests`, test),
+  updateTest: (id: string, testId: string, change: Partial<Omit<UserTest, "id" | "flow">>) => request<UserTest>(`${project(id)}/tests/${testId}`, change, "PATCH"),
+  deleteTest: (id: string, testId: string) => request<{ ok: boolean }>(`${project(id)}/tests/${testId}`, undefined, "DELETE"),
+  sessions: (id: string, testId: string) => request<SessionSummary[]>(`${project(id)}/tests/${testId}/sessions`),
+  synthesis: (id: string, testId: string) => request<Synthesis>(`${project(id)}/tests/${testId}/synthesis`),
+  createSession: (id: string, testId: string, participant: string) => request<TestSession>(`${project(id)}/tests/${testId}/sessions`, { participant }),
+  session: (id: string, sessionId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}`),
+  updateSession: (id: string, sessionId: string, change: { participant?: string; task?: string; result?: string; ease?: number; command?: "next"; ended?: boolean }) =>
+    request<TestSession>(`${project(id)}/sessions/${sessionId}`, change, "PATCH"),
+  deleteSession: (id: string, sessionId: string) => request<{ ok: boolean }>(`${project(id)}/sessions/${sessionId}`, undefined, "DELETE"),
+  addNote: (id: string, sessionId: string, note: { kind: NoteKind; text: string; screen?: string | null }) => request<TestSession>(`${project(id)}/sessions/${sessionId}/notes`, note),
+  deleteNote: (id: string, sessionId: string, noteId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}/notes/${noteId}`, undefined, "DELETE"),
+  recordEvents: (id: string, sessionId: string, events: (SessionEvent & { seq: number; ease?: number })[]) =>
+    request<{ started_at: string | null; last_seq: number; command: TestSession["command"]; ended: boolean }>(`${project(id)}/sessions/${sessionId}/events`, { events }),
 };
 
 export async function downloadExport(id: string, versionId?: string): Promise<void> {

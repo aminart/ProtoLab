@@ -6,6 +6,8 @@
     <config>/projects/<id>/figma/<id>.json  maquette (JSON de l'API Figma), un fichier par export
     <config>/projects/<id>/mapline.json     arborescence et flows du projet Mapline
     <config>/projects/<id>/versions/<id>.json   prototype figé
+    <config>/projects/<id>/tests/<id>.json      test utilisateur (version figée et tâches)
+    <config>/projects/<id>/sessions/<id>.json   séance d'un participant (clics, écrans, notes)
     <config>/libraries/global.json          design system global (composants + tokens)
 Everything stays on this computer.
 """
@@ -302,6 +304,41 @@ def load_version(project_id: str, version_id: str) -> dict[str, Any]:
 def delete_version(project_id: str, version_id: str) -> None:
     if SAFE_ID.match(version_id):
         (_project_dir(project_id) / "versions" / f"{version_id}.json").unlink(missing_ok=True)
+
+
+# --- User tests and their sessions: one file each, out of the reach of « Annuler » ---------------
+
+
+def _record_path(project_id: str, folder: str, record_id: str) -> Path:
+    if folder not in ("tests", "sessions") or not SAFE_ID.match(record_id):
+        raise NotFound(record_id)
+    return _project_dir(project_id) / folder / f"{record_id}.json"
+
+
+def save_record(project_id: str, folder: str, record: dict[str, Any]) -> None:
+    _write_json(_record_path(project_id, folder, record["id"]), record)
+
+
+def load_record(project_id: str, folder: str, record_id: str) -> dict[str, Any]:
+    path = _record_path(project_id, folder, record_id)
+    try:
+        return _read_json(path)
+    except (OSError, ValueError) as exc:
+        raise NotFound(record_id) from exc
+
+
+def list_records(project_id: str, folder: str) -> list[dict[str, Any]]:
+    records = []
+    for path in sorted((_project_dir(project_id) / folder).glob("*.json")):
+        try:
+            records.append(_read_json(path))
+        except (OSError, ValueError):
+            continue
+    return records
+
+
+def delete_record(project_id: str, folder: str, record_id: str) -> None:
+    _record_path(project_id, folder, record_id).unlink(missing_ok=True)
 
 
 # --- Global library ------------------------------------------------------------------------

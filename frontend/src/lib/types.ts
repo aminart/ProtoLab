@@ -1,4 +1,4 @@
-export type Page = "projects" | "editor" | "libraries" | "settings";
+export type Page = "projects" | "editor" | "tests" | "libraries" | "settings";
 
 export interface Health {
   configured: boolean;
@@ -393,4 +393,139 @@ export interface ReimportDiff {
 export interface PrototypeSettingsView {
   settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number };
   variables: import("../player/types").Variable[];
+}
+
+// --- Tests utilisateurs -------------------------------------------------------------------
+
+export type TaskResult = "success" | "help" | "fail";
+export type NoteKind = "block" | "friction" | "quote" | "idea" | "help";
+
+export interface TestTask {
+  id: string;
+  title: string;
+  instruction: string;
+  start: string | null;
+  goals: string[];
+  path: string[];
+}
+
+export interface UserTest {
+  id: string;
+  name: string;
+  created_at: string;
+  version_id: string;
+  version_label: string;
+  flow: { id: string; name: string } | null;
+  profile: string | null;
+  scenario: import("../player/types").Scenario;
+  device: import("../player/types").Device;
+  tasks: TestTask[];
+  sessions: number;
+}
+
+export interface TestsView {
+  tests: UserTest[];
+  flows: { id: string; name: string; linked: number }[];
+}
+
+export interface SessionEvent {
+  type: "screen" | "click" | "miss" | "input" | "error" | "goal" | "task_start" | "task_end";
+  t: number;
+  screen?: string;
+  overlay?: string;
+  node?: string;
+  label?: string;
+  task?: string;
+  x?: number;
+  y?: number;
+  gave_up?: boolean;
+}
+
+export interface SessionNote {
+  id: string;
+  kind: NoteKind;
+  text: string;
+  screen: string | null;
+  task: string | null;
+  t: number;
+}
+
+export interface TaskRun {
+  id: string;
+  title: string;
+  started: boolean;
+  finished: boolean;
+  duration: number | null;
+  clicks: number;
+  misses: number;
+  errors: number;
+  path: string[];
+  expected: string[];
+  detours: string[];
+  goal: boolean;
+  result: TaskResult | null;
+  result_by: string | null;
+  ease: number | null;
+}
+
+export interface SessionSummary {
+  id: string;
+  test_id: string;
+  participant: string;
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  version_label: string;
+  version_id: string;
+  tasks: number;
+  done: number;
+  success: number;
+  help: number;
+  fail: number;
+  notes: number;
+}
+
+export interface TestSession {
+  id: string;
+  test_id: string;
+  participant: string;
+  version_id: string;
+  version_label: string;
+  screens: Record<string, string>;
+  profile: string | null;
+  scenario: import("../player/types").Scenario;
+  device: import("../player/types").Device;
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  seen_at: string | null;
+  tasks: TestTask[];
+  events: SessionEvent[];
+  notes: SessionNote[];
+  last_seq: number;
+  command: { seq: number; type: "next" } | null;
+  runs: TaskRun[];
+  now: { screen: string | null; task: string | null };
+}
+
+export interface ScreenFinding {
+  id: string;
+  name: string;
+  visitors: number;
+  time: number | null;
+  misses: number;
+  errors: number;
+  level: "block" | "friction" | "fluid";
+  reasons: string[];
+  notes: (SessionNote & { participant: string })[];
+  clicks: { x: number; y: number; miss: boolean; label: string; version: string }[];
+}
+
+export interface Synthesis {
+  sessions: number;
+  participants: string[];
+  versions: string[];
+  tasks: { id: string; title: string; count: number; success: number; help: number; fail: number; time: number | null; ease: number | null; misses: number; detoured: number }[];
+  screens: ScreenFinding[];
+  quotes: (SessionNote & { participant: string; screen_name: string })[];
 }

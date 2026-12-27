@@ -4,7 +4,9 @@ import logoApp from "./assets/protolab.svg";
 import { EditorPage } from "./components/EditorPage";
 import { LibrariesPage } from "./components/LibrariesPage";
 import { ProjectsPage } from "./components/ProjectsPage";
+import { ParticipantPage } from "./components/tests/ParticipantPage";
 import { SettingsPage } from "./components/SettingsPage";
+import { TestsPage } from "./components/TestsPage";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { ToastProvider, useToast } from "./components/Toasts";
 import { api } from "./lib/api";
@@ -13,15 +15,18 @@ import { usePersistentState } from "./lib/usePersistentState";
 import { TestShell } from "./player/TestShell";
 import type { Model } from "./player/types";
 
+/** Window of a participant: /?seance=<project>.<session>, the prototype alone, without the app around it. */
+const PARTICIPANT = /^([a-z0-9_-]{1,64})\.([a-z0-9_-]{1,64})$/.exec(new URLSearchParams(window.location.search).get("seance") ?? "");
+
 export default function App() {
   return (
     <ToastProvider>
-      <Workspace />
+      {PARTICIPANT ? <ParticipantPage projectId={PARTICIPANT[1]} sessionId={PARTICIPANT[2]} /> : <Workspace />}
     </ToastProvider>
   );
 }
 
-const PAGES: Page[] = ["projects", "editor", "libraries", "settings"];
+const PAGES: Page[] = ["projects", "editor", "tests", "libraries", "settings"];
 
 function Workspace() {
   const toast = useToast();
@@ -66,7 +71,7 @@ function Workspace() {
   useEffect(() => {
     if (!projectId) {
       setProject(null);
-      if (page === "editor") setPage("projects");
+      if (page === "editor" || page === "tests") setPage("projects");
       return;
     }
     api.project(projectId)
@@ -115,7 +120,12 @@ function Workspace() {
           </button>
           {project && (
             <button type="button" onClick={() => setPage("editor")} aria-current={page === "editor" ? "page" : undefined} className={`nn-appbar-tab ${page === "editor" ? "is-active" : ""}`}>
-              Éditeur
+              Prototype
+            </button>
+          )}
+          {project && (
+            <button type="button" onClick={() => setPage("tests")} aria-current={page === "tests" ? "page" : undefined} className={`nn-appbar-tab ${page === "tests" ? "is-active" : ""}`}>
+              Tests
             </button>
           )}
           <button type="button" onClick={() => setPage("libraries")} aria-current={page === "libraries" ? "page" : undefined} className={`nn-appbar-tab ${page === "libraries" ? "is-active" : ""}`}>
@@ -193,8 +203,9 @@ function Workspace() {
           }}
         />
       )}
+      {page === "tests" && project && projectId && <TestsPage key={projectId} projectId={projectId} onTest={(version) => void openTest(version)} />}
       {page === "editor" && project && projectId && (
-        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} vision={Boolean(health?.vision)} onTest={openTest} onSettings={() => setPage("settings")} onLibraries={() => setPage("libraries")} />
+        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} vision={Boolean(health?.vision)} onTest={openTest} onSettings={() => setPage("settings")} onLibraries={() => setPage("libraries")} onUserTests={() => setPage("tests")} />
       )}
     </div>
   );

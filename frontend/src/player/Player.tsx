@@ -279,6 +279,27 @@ function playerCss(primary: string): string {
 `;
 }
 
+/** One thing seen during a user test. x and y: where in the screen, from 0 to 1. */
+export interface PlayerEvent {
+  type: "screen" | "click" | "miss" | "input" | "error";
+  screen: string;
+  overlay?: string;
+  node?: string;
+  label?: string;
+  x?: number;
+  y?: number;
+}
+
+/** The text of a layer as drawn in the mockup: what a participant typed never gets in. */
+function drawnLabel(node: PNode | null): string {
+  if (!node) return "";
+  const texts: string[] = [];
+  walkNodes(node, (item) => { if (item.type === "text" && item.text) texts.push(item.text); });
+  return (node.input?.label || texts.join(" ").trim() || node.name).slice(0, 80);
+}
+
+const INTERACTIVE = ".pl-click, input, select, textarea, button, [role=button], a";
+
 export const Player = forwardRef<PlayerHandle, {
   model: Model;
   initialScreen?: string | null;
@@ -294,7 +315,9 @@ export const Player = forwardRef<PlayerHandle, {
   profile?: string | null;
   /** Format shown when a screen has two (mobile and desktop). */
   device?: Device;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto" }, ref) {
+  /** What the participant of a user test does: never the values typed, only the names of the fields. */
+  onEvent?: (event: PlayerEvent) => void;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent }, ref) {
   const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
   // Element clicked while it loads (a button that turns), before its action runs.
   const [busy, setBusy] = useState<string | null>(null);
@@ -337,6 +360,52 @@ export const Player = forwardRef<PlayerHandle, {
   useEffect(() => {
     onScreenChange?.(state.screen);
   }, [state.screen, onScreenChange]);
+
+  const inputSeen = useRef("");
+  const eventRef = useRef(onEvent);
+  eventRef.current = onEvent;
+  useEffect(() => {
+    eventRef.current?.({ type: "screen", screen: state.screen, ...(state.overlay ? { overlay: state.overlay } : {}) });
+  }, [state.screen, state.overlay]);
+  useEffect(() => {
+    const id = stateRef.current.overlay ?? state.screen;
+    const refused = Object.keys(state.errors[id] ?? {});
+    if (!refused.length) return;
+    let label = "";
+    walkNodes(screens.get(id)?.root, (node) => { if (node.id === refused[0]) label = drawnLabel(node); });
+    eventRef.current?.({ type: "error", screen: id, node: refused[0], label });
+  }, [state.errors]);
+
+  /** User tests: where the participant clicks, and whether something answers there. */
+  const recordClick = (target: EventTarget | null, point?: { x: number; y: number }) => {
+    if (!eventRef.current || !(target instanceof Element)) return;
+    const holder = target.closest<HTMLElement>("[data-pl-screen]");
+    const screen = holder?.dataset.plScreen ?? stateRef.current.screen;
+    const control = target.closest<HTMLElement>(INTERACTIVE);
+    const inside = control && holder?.contains(control) ? control : null;
+    const id = (inside?.closest<HTMLElement>("[data-pl-id]") ?? target.closest<HTMLElement>("[data-pl-id]"))?.dataset.plId;
+    let node: PNode | null = null as PNode | null;
+    const root = screens.get(screen)?.root;
+    if (id) walkNodes(root, (item) => { if (item.id === id) node = item; });
+    // Beside everything: the name of the zone, not all the texts it holds.
+    const spot = id === root?.id ? "" : node?.type === "text" ? drawnLabel(node) : node?.name ?? "";
+    const box = holder?.getBoundingClientRect();
+    const answers = inside ? inside.getAttribute("aria-disabled") !== "true" : !holder && Boolean(target.closest("[data-overlay]"));
+    eventRef.current({
+      type: answers ? "click" : "miss", screen, ...(id ? { node: id } : {}),
+      label: holder ? (answers ? drawnLabel(node) || (inside?.getAttribute("aria-label") ?? "") : spot) : "Hors de la fenêtre ouverte",
+      ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: (point.y - box.top) / box.height } : {}),
+    });
+  };
+  const recorders = onEvent && !editing ? {
+    onClickCapture: (event: React.MouseEvent) => { if (event.detail > 0) recordClick(event.target, { x: event.clientX, y: event.clientY }); },
+    onKeyDownCapture: (event: React.KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if ((event.key !== "Enter" && event.key !== " ") || !target.matches(INTERACTIVE) || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const box = target.getBoundingClientRect();
+      recordClick(target, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+    },
+  } : {};
 
   /** Where the named layers of the current screen are, for the smart animation. */
   const snapshot = useCallback(() => {
@@ -1035,6 +1104,11 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const setValue = (nodeId: string, value: string) => {
+    if (inputSeen.current !== `${screen.id}:${nodeId}`) {
+      // Once per field, without what is typed.
+      inputSeen.current = `${screen.id}:${nodeId}`;
+      eventRef.current?.({ type: "input", screen: screen.id, node: nodeId, label: drawnLabel(nodesById.get(nodeId)?.node ?? null) });
+    }
     const name = screen.behaviors.fields?.[nodeId]?.field;
     setState((current) => {
       const form = current.forms[screen.id] ?? {};
@@ -1249,6 +1323,7 @@ export const Player = forwardRef<PlayerHandle, {
         <div
           key={ctx.key + node.id}
           className="pl-text pl-click"
+          data-pl-id={node.id}
           style={{ ...(node.style as CSSProperties), ...(active ? { textDecoration: "underline", textUnderlineOffset: 4 } : {}) }}
           role="button"
           tabIndex={0}
@@ -1623,9 +1698,10 @@ export const Player = forwardRef<PlayerHandle, {
       data-screen={mainScreen.id}
       style={{ position: "relative", overflow: "hidden" }}
       onMouseLeave={() => setEditHover(null)}
+      {...recorders}
     >
       <style>{playerCss(model.theme.primary)}</style>
-      <div key={`screen:${mainScreen.id}`} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
+      <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
         {makeRenderer(mainScreen)()}
       </div>
       {alert && (
@@ -1642,7 +1718,7 @@ export const Player = forwardRef<PlayerHandle, {
           onClick={settings.close_outside && !editing ? closeOverlay : undefined}
           data-overlay={overlayScreen.id}
         >
-          <div className="pl-anim" style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
+          <div className="pl-anim" data-pl-screen={overlayScreen.id} style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
             {makeRenderer(overlayScreen)()}
           </div>
         </div>
