@@ -5,8 +5,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import reimport_choice
 from components import catalog
 from figma_reader import iter_nodes
+from wording import plural
 
 
 def _texts(root: dict[str, Any] | None) -> dict[str, str]:
@@ -33,12 +35,29 @@ def _behaviour_nodes(behaviors: dict[str, Any]) -> dict[str, str]:
     return nodes
 
 
-def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict[str, Any], model_after: dict[str, Any]) -> dict[str, Any]:
+def choices(old: dict[str, Any] | None, new: dict[str, Any] | None, own: set[str], refused: dict[str, str]) -> list[dict[str, Any]]:
+    """The changes of a screen to choose from. Ticked in advance, except a layer Figma removes while an
+    interaction set in ProtoLab is on it, and what was already refused."""
+    if not old or not new:
+        return []
+    listed = []
+    for change in reimport_choice.changes(old, new):
+        touched = own & set(change["nodes"]) if change["kind"] in ("removed", "variant") else set()
+        again = refused.get(change["id"]) == change["print"]
+        reason = "déjà refusé la dernière fois" if again else "porte une interaction réglée dans ProtoLab" if touched else None
+        listed.append({key: change[key] for key in ("id", "kind", "node", "label", "detail", "print")} | {"accept": reason is None, "reason": reason})
+    return listed
+
+
+def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict[str, Any], model_after: dict[str, Any],
+            old_frames: dict[str, dict[str, Any]] | None = None, new_frames: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     behaviors = project.get("behaviors") or {}
     frame_screen = {screen["frame"]: screen for screen in before.screens if screen.get("frame")}
     modified, added, removed = [], [], []
     kept = to_check = 0
     for frame_id, frame in after.frames.items():
+        if frame.get("free"):
+            continue
         if frame_id not in before.frames:
             added.append({"frame": frame_id, "name": frame["name"]})
             continue
@@ -51,7 +70,7 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
         changed = [(old_texts[i], new_texts[i]) for i in old_texts if i in new_texts and old_texts[i] != new_texts[i]]
         if changed:
             example = changed[0]
-            lines.append(f"{len(changed)} texte(s) changé(s) (« {example[0][:30]} » → « {example[1][:30]} »)")
+            lines.append(f"{plural(len(changed), 'texte changé', 'textes changés')} (« {example[0][:30]} » → « {example[1][:30]} »)")
         old_blocks, new_blocks = _blocks(old_root), _blocks(new_root)
         own = _behaviour_nodes(behaviors.get(screen["id"]) or {}) if screen else {}
         for node_id, node in new_blocks.items():
@@ -67,10 +86,12 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
         kept += screen_kept
         to_check += len(own) - screen_kept
         if screen_kept:
-            lines.append(f"{screen_kept} interaction(s) gardée(s)")
+            lines.append(plural(screen_kept, "interaction gardée", "interactions gardées"))
         if (old_root or {}).get("style", {}).get("height") != (new_root or {}).get("style", {}).get("height"):
             lines.append("Taille de l’écran changée")
         modified.append({"frame": frame_id, "name": frame["name"], "screen": screen["id"] if screen else None,
+                         "changes": choices(((old_frames or {}).get(frame_id) or {}).get("frame"), ((new_frames or {}).get(frame_id) or {}).get("frame"), set(own),
+                                            (project.get("figma_refused") or {}).get(frame_id) or {}),
                          "lines": lines or ["Mise en forme changée (couleurs, positions)"]})
     for frame_id, frame in before.frames.items():
         if frame_id not in after.frames:
@@ -99,5 +120,5 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
     return {
         "modified": modified, "added": added, "removed": removed, "conflicts": conflicts,
         "kept": kept, "to_check": to_check,
-        "unchanged": sum(1 for frame_id in after.frames if frame_id in before.frames) - len(modified),
+        "unchanged": sum(1 for frame_id, frame in after.frames.items() if frame_id in before.frames and not frame.get("free")) - len(modified),
     }

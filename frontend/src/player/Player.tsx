@@ -7,11 +7,18 @@
  * Styles en ligne uniquement (pas de Tailwind) : le même composant sert dans l'app et dans
  * l'export HTML autonome.
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
 import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
-import { adaptVariant, findVariant, sameProps, type InteractionState } from "./variants";
+import { adaptVariant, findVariant, layerIndex, norm, sameProps, targetProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
+import type { FrameClick, PropValue } from "./ReactFrame";
+
+// Loaded only by the prototypes that use React components (it brings React for the frames).
+const ReactFrame = lazy(() => import("./ReactFrame"));
+
+/** What places an element among the others, as opposed to what draws it. */
+const PLACE = ["position", "left", "top", "right", "bottom", "margin", "marginLeft", "marginRight", "marginTop", "marginBottom", "width", "minWidth", "maxWidth", "flex", "flexGrow", "flexShrink", "flexBasis", "alignSelf", "order", "zIndex", "opacity"] as const;
 
 export interface PlayerHandle {
   goTo: (screenId: string) => void;
@@ -263,6 +270,8 @@ function playerCss(primary: string): string {
 .pl-click:focus-visible{outline:2px solid var(--pl-primary);outline-offset:2px}
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
 .pl-edit,.pl-edit *{cursor:default}
+.pl-edit:focus{outline:none}
+.pl-edit:focus-visible{outline:2px solid #4B5BEF;outline-offset:-2px}
 .pl-edit .pl-input{pointer-events:none}
 .pl-loading .pl-text{color:transparent !important;background:#EAECF0;border-radius:6px;animation:pl-pulse 1s ease-in-out infinite}
 .pl-loading .pl-text *{color:transparent !important;text-decoration:none !important}
@@ -279,6 +288,27 @@ function playerCss(primary: string): string {
 `;
 }
 
+/** One thing seen during a user test. x and y: where in the screen, from 0 to 1. */
+export interface PlayerEvent {
+  type: "screen" | "click" | "miss" | "input" | "error";
+  screen: string;
+  overlay?: string;
+  node?: string;
+  label?: string;
+  x?: number;
+  y?: number;
+}
+
+/** The text of a layer as drawn in the mockup: what a participant typed never gets in. */
+function drawnLabel(node: PNode | null): string {
+  if (!node) return "";
+  const texts: string[] = [];
+  walkNodes(node, (item) => { if (item.type === "text" && item.text) texts.push(item.text); });
+  return (node.input?.label || texts.join(" ").trim() || node.name).slice(0, 80);
+}
+
+const INTERACTIVE = ".pl-click, input, select, textarea, button, [role=button], a";
+
 export const Player = forwardRef<PlayerHandle, {
   model: Model;
   initialScreen?: string | null;
@@ -294,7 +324,9 @@ export const Player = forwardRef<PlayerHandle, {
   profile?: string | null;
   /** Format shown when a screen has two (mobile and desktop). */
   device?: Device;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto" }, ref) {
+  /** What the participant of a user test does: never the values typed, only the names of the fields. */
+  onEvent?: (event: PlayerEvent) => void;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent }, ref) {
   const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
   // Element clicked while it loads (a button that turns), before its action runs.
   const [busy, setBusy] = useState<string | null>(null);
@@ -337,6 +369,91 @@ export const Player = forwardRef<PlayerHandle, {
   useEffect(() => {
     onScreenChange?.(state.screen);
   }, [state.screen, onScreenChange]);
+
+  const inputSeen = useRef("");
+  const eventRef = useRef(onEvent);
+  eventRef.current = onEvent;
+  /** A click that found something to press, until one knows whether the screen moved. */
+  const pending = useRef<{ event: PlayerEvent; before: string; focus: Element | null; timer: number; acted: boolean } | null>(null);
+  /** Everything the participant sees, to tell two moments apart. */
+  const look = () => {
+    const root = rootRef.current;
+    return root ? root.innerHTML + [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((field) => `${field.value}|${field.checked}`).join("\n") : "";
+  };
+  /** The click told as useful, or as without effect when the screen stayed the same. */
+  const settle = (moved = false) => {
+    const click = pending.current;
+    if (!click) return;
+    pending.current = null;
+    window.clearTimeout(click.timer);
+    const focus = document.activeElement;
+    const typing = focus !== click.focus && Boolean(focus?.matches("input, select, textarea"));
+    eventRef.current?.({ ...click.event, type: moved || click.acted || typing || look() !== click.before ? "click" : "miss" });
+  };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  /** What happens next is told after the click that caused it. */
+  const send = (event: PlayerEvent) => {
+    settle(event.type === "screen" || event.type === "error");
+    eventRef.current?.(event);
+  };
+  // Before the paint, so that a click still pending when the prototype closes is compared on the screen it was made on.
+  useLayoutEffect(() => {
+    // A link to a layer further down only scrolls.
+    const scrolled = () => { if (pending.current) pending.current.acted = true; };
+    document.addEventListener("scroll", scrolled, true);
+    return () => {
+      document.removeEventListener("scroll", scrolled, true);
+      settleRef.current();
+    };
+  }, []);
+  useEffect(() => {
+    send({ type: "screen", screen: state.screen, ...(state.overlay ? { overlay: state.overlay } : {}) });
+  }, [state.screen, state.overlay]);
+  useEffect(() => {
+    const id = stateRef.current.overlay ?? state.screen;
+    const refused = Object.keys(state.errors[id] ?? {});
+    if (!refused.length) return;
+    let label = "";
+    walkNodes(screens.get(id)?.root, (node) => { if (node.id === refused[0]) label = drawnLabel(node); });
+    send({ type: "error", screen: id, node: refused[0], label });
+  }, [state.errors]);
+
+  /** User tests: where the participant clicks, and whether something answers there. */
+  const recordClick = (target: EventTarget | null, point?: { x: number; y: number }, within?: PNode) => {
+    if (!eventRef.current || !(target instanceof Element)) return;
+    const holder = target.closest<HTMLElement>("[data-pl-screen]");
+    const screen = holder?.dataset.plScreen ?? stateRef.current.screen;
+    const control = target.closest<HTMLElement>(INTERACTIVE);
+    const inside = control && holder?.contains(control) ? control : null;
+    const id = (inside?.closest<HTMLElement>("[data-pl-id]") ?? target.closest<HTMLElement>("[data-pl-id]"))?.dataset.plId;
+    let node: PNode | null = null as PNode | null;
+    const root = screens.get(screen)?.root;
+    if (id) walkNodes(root, (item) => { if (item.id === id) node = item; });
+    // Beside everything: the name of the zone, not all the texts it holds.
+    const spot = id === root?.id ? "" : node?.type === "text" ? drawnLabel(node) : node?.name ?? "";
+    const box = holder?.getBoundingClientRect();
+    const answers = within ? true : inside ? inside.getAttribute("aria-disabled") !== "true" : !holder && Boolean(target.closest("[data-overlay]"));
+    settle();
+    const event: PlayerEvent = {
+      type: answers ? "click" : "miss", screen, ...(within ? { node: within.id } : id ? { node: id } : {}),
+      label: within ? drawnLabel(within) : holder ? (answers ? drawnLabel(node) || (inside?.getAttribute("aria-label") ?? "") : spot) : "Hors de la fenêtre ouverte",
+      ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: (point.y - box.top) / box.height } : {}),
+    };
+    // A field takes the focus, and what a React component does inside its frame cannot be seen from here.
+    const field = inside?.matches("input, select, textarea") || Boolean((inside ?? target).querySelector("iframe"));
+    if (!answers || within || field) return eventRef.current(event);
+    pending.current = { event, before: look(), focus: document.activeElement, acted: false, timer: window.setTimeout(() => settleRef.current(), 150) };
+  };
+  const recorders = onEvent && !editing ? {
+    onClickCapture: (event: React.MouseEvent) => { if (event.detail > 0) recordClick(event.target, { x: event.clientX, y: event.clientY }); },
+    onKeyDownCapture: (event: React.KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if ((event.key !== "Enter" && event.key !== " ") || !target.matches(INTERACTIVE) || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const box = target.getBoundingClientRect();
+      recordClick(target, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+    },
+  } : {};
 
   /** Where the named layers of the current screen are, for the smart animation. */
   const snapshot = useCallback(() => {
@@ -415,6 +532,7 @@ export const Player = forwardRef<PlayerHandle, {
         const props = action.props;
         setState((current) => ({ ...current, variants: { ...current.variants, [key]: { ...(current.variants[key] ?? node.component?.props ?? {}), ...props } } }));
       } else if (action.kind === "url" && action.url && /^(https?:\/\/|mailto:|tel:)/i.test(action.url)) {
+        if (pending.current) pending.current.acted = true;
         window.open(action.url, "_blank", "noopener,noreferrer");
       } else if (action.kind === "setvar" && action.variable) {
         const variable = action.variable;
@@ -889,9 +1007,15 @@ export const Player = forwardRef<PlayerHandle, {
       const changes: Record<string, Record<string, string>> = { [nodeId]: wanted };
       const parent = nodesById.get(nodeId)?.parent;
       const setKey = nodesById.get(nodeId)?.node.component?.setKey;
+      // Not chosen any more: the value the others of the group have in the mockup (the clicked one may be the one chosen there).
+      const group = (parent?.children ?? []).filter((item) => item.component?.setKey === setKey);
+      const off = Object.fromEntries(Object.entries(action.props).flatMap(([key, value]) => {
+        const other = [original[key], ...group.map((item) => item.component?.props[key])].find((one) => one !== undefined && one !== value);
+        return other === undefined ? [] : [[key, other]];
+      }));
       for (const sibling of parent?.children ?? []) {
         if (sibling.id !== nodeId && sibling.component?.setKey === setKey && sameProps(propsOf(sibling.id), { ...propsOf(sibling.id), ...action.props })) {
-          changes[sibling.id] = { ...propsOf(sibling.id), ...Object.fromEntries(Object.keys(action.props).map((key) => [key, original[key] ?? propsOf(sibling.id)[key]])) };
+          changes[sibling.id] = { ...propsOf(sibling.id), ...off };
         }
       }
       return chooseVariants(changes);
@@ -1035,6 +1159,11 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const setValue = (nodeId: string, value: string) => {
+    if (inputSeen.current !== `${screen.id}:${nodeId}`) {
+      // Once per field, without what is typed.
+      inputSeen.current = `${screen.id}:${nodeId}`;
+      send({ type: "input", screen: screen.id, node: nodeId, label: drawnLabel(nodesById.get(nodeId)?.node ?? null) });
+    }
     const name = screen.behaviors.fields?.[nodeId]?.field;
     setState((current) => {
       const form = current.forms[screen.id] ?? {};
@@ -1129,13 +1258,7 @@ export const Player = forwardRef<PlayerHandle, {
         : {};
 
   const editHandlers = (target: PNode) => ({
-    // The selected element can be dragged onto a screen of the editor's list to lead there.
-    draggable: selected === target.id,
-    onDragStart: (event: { dataTransfer: DataTransfer; stopPropagation: () => void }) => {
-      event.stopPropagation();
-      event.dataTransfer.setData("application/x-protolab-node", target.id);
-      event.dataTransfer.effectAllowed = "link";
-    },
+    "data-pl-target": target.id,
     onClick: (event: { stopPropagation: () => void }) => {
       event.stopPropagation();
       onSelect?.(target);
@@ -1151,6 +1274,46 @@ export const Player = forwardRef<PlayerHandle, {
     onMouseOver: () => setEditHover(null),
   };
 
+  /** What a text shows now: data, variable, or what was typed; else the text of the mockup. */
+  const textOf = (node: PNode, ctx: RenderContext): string => {
+    let text = node.text ?? "";
+    if (node.vars?.text) {
+      const value = variableValue(node.vars.text, varState);
+      if (value !== null && value !== undefined) text = showValue(value);
+    }
+    const listField = ctx.record?.fields[node.id];
+    const binding = behaviors.bindings?.[node.id];
+    if (ctx.record && listField) return formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
+    if (binding?.entity === "saisie") {
+      // {{nom}}: what was typed in the field « nom », else the text of the mockup.
+      const typed = state.typed[binding.field]?.trim() ? state.typed[binding.field] : null;
+      return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
+    }
+    if (binding?.aggregate) return aggregate(binding);
+    const record = binding ? currentRecord(binding.entity) : undefined;
+    return binding && record ? formatValue(record[binding.field], entities.get(binding.entity), binding.field) : text;
+  };
+
+  /** The properties of the React component that draws a layer: from the link with Figma, or its own. */
+  const reactProps = (node: PNode, props: Record<string, string>, ctx: RenderContext): Record<string, PropValue> => {
+    if (!node.react?.link) return node.react?.props ?? {};
+    const values: Record<string, PropValue> = {};
+    let layers: Map<string, PNode> | null = null;
+    for (const [name, rule] of Object.entries(model.react?.links[node.react.link]?.props ?? {})) {
+      if (rule.from === "fixed") values[name] = rule.value;
+      else if (rule.from === "text") {
+        layers ??= layerIndex(node);
+        const layer = layers.get(rule.layer);
+        if (layer) values[name] = textOf(layer, ctx);
+      } else {
+        const own = Object.entries(props).find(([key]) => norm(key) === norm(rule.prop))?.[1];
+        const value = own === undefined ? undefined : Object.entries(rule.values).find(([key]) => norm(key) === norm(own))?.[1];
+        if (value !== undefined) values[name] = value;
+      }
+    }
+    return values;
+  };
+
   const renderText = (original: PNode, ctx: RenderContext): ReactNode => {
     const other = swapped(original, ctx);
     if (other) return renderText(other, { ...ctx, record: ctx.record ? { ...ctx.record, swaps: undefined } : undefined });
@@ -1162,25 +1325,7 @@ export const Player = forwardRef<PlayerHandle, {
     }
     const shown = visible(behaviors.visibility?.[node.id], ctx);
     if (!shown && !editing) return null;
-    let text = node.text ?? "";
-    if (node.vars?.text) {
-      const value = variableValue(node.vars.text, varState);
-      if (value !== null && value !== undefined) text = showValue(value);
-    }
-    const listField = ctx.record?.fields[node.id];
-    const binding = behaviors.bindings?.[node.id];
-    if (ctx.record && listField) {
-      text = formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
-    } else if (binding?.entity === "saisie") {
-      // {{nom}}: what was typed in the field « nom », else the text of the mockup.
-      const typed = state.typed[binding.field]?.trim() ? state.typed[binding.field] : null;
-      if (typed !== null) text = binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
-    } else if (binding?.aggregate) {
-      text = aggregate(binding);
-    } else if (binding) {
-      const record = currentRecord(binding.entity);
-      if (record) text = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
-    }
+    const text = textOf(node, ctx);
     if (ctx.input && ctx.input.input?.valueText === node.id) {
       const inputNode = ctx.input;
       const rule = behaviors.fields?.[inputNode.id];
@@ -1237,7 +1382,7 @@ export const Player = forwardRef<PlayerHandle, {
     if (editing) {
       const target = ctx.selectTarget ?? node;
       return (
-        <div key={ctx.key + node.id} className="pl-text" style={{ ...(node.style as CSSProperties), ...editOutline(node.id), ...(shown ? {} : { opacity: 0.35 }) }} {...editHandlers(target)}>
+        <div key={ctx.key + node.id} className="pl-text" data-pl-id={node.id} style={{ ...(node.style as CSSProperties), ...editOutline(node.id), ...(shown ? {} : { opacity: 0.35 }) }} {...editHandlers(target)}>
           {content}
         </div>
       );
@@ -1249,6 +1394,7 @@ export const Player = forwardRef<PlayerHandle, {
         <div
           key={ctx.key + node.id}
           className="pl-text pl-click"
+          data-pl-id={node.id}
           style={{ ...(node.style as CSSProperties), ...(active ? { textDecoration: "underline", textUnderlineOffset: 4 } : {}) }}
           role="button"
           tabIndex={0}
@@ -1389,7 +1535,7 @@ export const Player = forwardRef<PlayerHandle, {
     }
 
     let childCtx: RenderContext = ctx.record?.isRoot ? { ...ctx, record: { ...ctx.record, isRoot: false } } : ctx;
-    const selectable = node.component || node.role || node.nav || action || behaviors.lists?.[node.id] || behaviors.visibility?.[node.id] ? node : undefined;
+    const selectable = node.component || node.react || original.react || node.role || node.nav || action || behaviors.lists?.[node.id] || behaviors.visibility?.[node.id] ? node : undefined;
     const selectTarget = selectable ?? ctx.selectTarget ?? node;
     if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
     let className: string | undefined = node.image ? "pl-img" : undefined;
@@ -1500,8 +1646,70 @@ export const Player = forwardRef<PlayerHandle, {
       children = (node.children ?? []).map((child) => renderNode(child, childCtx));
     }
 
-    if (disabled && !variantUsed) style = { ...style, opacity: 0.45 };
-    if (loadingHere) {
+    const bundle = model.react;
+    const drawn = original.react && bundle?.components[original.react.component] ? original.react : null;
+    if (drawn && bundle) {
+      // Drawn by a React component: the layers of the mockup are shown until it is there, or if it fails.
+      const place: CSSProperties = {};
+      const inner: CSSProperties = { ...style, width: "100%" };
+      for (const property of PLACE) {
+        if (style[property] === undefined) continue;
+        (place as Record<string, unknown>)[property] = style[property];
+        if (property !== "width") delete inner[property];
+      }
+      if (inner.position === undefined) inner.position = "relative";
+      const tall = !drawn.link && style.height !== undefined;
+      if (tall) place.height = style.height;
+      const error = original.role === "input" && !ctx.record ? errors[original.id] : undefined;
+      const fallback = <div style={inner}>{children}{error ? null : extra}</div>;
+      const checked = original.role === "checkbox" || filterNodes.has(original.id) ? Boolean(values[original.id]) : null;
+      const instance = chosen ?? original.component?.props ?? {};
+      const interaction: InteractionState | null = disabled ? "disabled" : error ? "error" : null;
+      const shownProps = (setVariants && targetProps(setVariants, instance, interaction, checked)) || instance;
+      const props = { ...reactProps(original, shownProps, ctx) };
+      const flags = bundle.components[drawn.component].flags;
+      const flag = (names: string[], on: boolean) => { const name = names.find((item) => flags.includes(item)); if (name && on) props[name] = true; };
+      flag(["disabled", "isDisabled"], disabled);
+      flag(["loading", "isLoading"], busy === original.id);
+      flag(["error", "invalid", "hasError", "isInvalid"], Boolean(error));
+      if (checked !== null) flag(["checked", "isChecked", "selected", "isSelected", "active"], checked);
+      const inside: PNode[] = [];
+      for (const child of original.children ?? []) walkNodes(child, (item) => { if (isClickable(item, childCtx)) inside.push(item); });
+      const stretched = style.width !== undefined || style.flex !== undefined || style.flexGrow !== undefined || style.alignSelf === "stretch" || (style.left !== undefined && style.right !== undefined);
+      style = place;
+      extra.length = 0;
+      if (error) {
+        extra.push(<div key={key + ":error"} role="alert" style={{ color: theme.danger, fontSize: 13, lineHeight: "18px", fontFamily: theme.font, marginTop: 2 }}>{error}</div>);
+      }
+      children = [
+        <Suspense key={key + ":react"} fallback={fallback}>
+          <ReactFrame
+            bundle={bundle} component={drawn.component} props={props} font={theme.font} still={editing} hug={!stretched} tall={tall} fallback={fallback}
+            value={original.role === "input" && !ctx.record ? fieldValue(original.id, values, state.typed) || undefined : undefined}
+            secret={original.role === "input" && isSecret(original)}
+            onInput={original.role === "input" && !ctx.record ? (value) => setValue(original.id, value) : undefined}
+            onBlur={original.role === "input" && !ctx.record ? () => checkOnBlur(original.id) : undefined}
+            onClick={(click: FrameClick, element) => {
+              const wanted = norm(click.label);
+              const target = wanted ? inside.find((item) => norm(drawnLabel(item)) === wanted) : undefined;
+              if (target && busy === null) {
+                // A button inside the component keeps the interaction of its layer.
+                recordClick(element, { x: click.x, y: click.y }, target);
+                onClickNode(target, childCtx);
+                return;
+              }
+              if (click.field && !isClickable(original, ctx)) return recordClick(element, { x: click.x, y: click.y }, original);
+              // As a click on the element itself: its interaction, or that of what is around it.
+              element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: click.x, clientY: click.y }));
+            }}
+          />
+        </Suspense>,
+      ];
+      className = undefined;
+    }
+
+    if (disabled && !variantUsed && !drawn) style = { ...style, opacity: 0.45 };
+    if (loadingHere && !drawn) {
       // A spinner covers the label while it loads.
       if (!style.position) style.position = "relative";
       style = { ...style, cursor: "progress" };
@@ -1543,7 +1751,7 @@ export const Player = forwardRef<PlayerHandle, {
     if (editing) {
       const isRoot = node.id === screen.root?.id;
       return (
-        <div key={key} className={className} style={{ ...style, ...editOutline(node.id) }} {...(isRoot ? editRootHandlers : editHandlers(selectTarget))}>
+        <div key={key} className={className} data-pl-id={original.id} style={{ ...style, ...editOutline(node.id) }} {...(isRoot ? editRootHandlers : editHandlers(selectTarget))}>
           {children}
           {extra}
         </div>
@@ -1559,7 +1767,7 @@ export const Player = forwardRef<PlayerHandle, {
           className={className}
           style={style}
           role="button"
-          tabIndex={0}
+          tabIndex={drawn ? -1 : 0}
           aria-label={node.role === "checkbox" ? node.name : undefined}
           aria-pressed={node.role === "checkbox" ? Boolean(values[node.id]) : undefined}
           aria-disabled={disabled || undefined}
@@ -1616,6 +1824,40 @@ export const Player = forwardRef<PlayerHandle, {
   const settings = overlayScreen?.overlay ?? { position: "CENTER" as const, background: "rgba(16, 24, 40, 0.45)", close_outside: true };
   const closeOverlay = () => setState((current) => ({ ...current, overlay: null }));
 
+  // Edit mode without a mouse: the arrows go from one element to the next, Enter selects it.
+  const targets = () => [...new Set([...(rootRef.current?.querySelectorAll<HTMLElement>("[data-pl-target]") ?? [])].map((element) => element.dataset.plTarget!))];
+  const nodeOf = (id: string | null): PNode | null => {
+    let found: PNode | null = null as PNode | null;
+    if (id) walkNodes(mainScreen.root, (node) => { if (node.id === id) found = node; });
+    return found;
+  };
+  const point = (id: string | undefined) => {
+    if (!id) return;
+    setEditHover(id);
+    [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-pl-target]") ?? [])].find((element) => element.dataset.plTarget === id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  const pointed = editing && onSelect ? nodeOf(editHover) : null;
+  const keyboard = editing && onSelect ? {
+    tabIndex: 0,
+    role: "group",
+    "aria-label": `Aperçu de « ${mainScreen.name} » : flèches pour aller d’un élément à l’autre, Entrée pour le régler`,
+    onFocus: (event: React.FocusEvent<HTMLElement>) => { if (event.target === event.currentTarget && event.target.matches(":focus-visible")) point(editHover ?? selected ?? targets()[0]); },
+    onBlur: () => setEditHover(null),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.altKey) return; // the editor moves the selected element
+      const ids = targets();
+      const at = ids.indexOf(editHover ?? selected ?? "");
+      const next = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: ids.length - 1 }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        point(ids[Math.min(Math.max(next, 0), ids.length - 1)]);
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (pointed) onSelect(pointed);
+      } else if (event.key === "Escape") onSelect(null);
+    },
+  } : {};
+
   return (
     <div
       ref={rootRef}
@@ -1623,9 +1865,16 @@ export const Player = forwardRef<PlayerHandle, {
       data-screen={mainScreen.id}
       style={{ position: "relative", overflow: "hidden" }}
       onMouseLeave={() => setEditHover(null)}
+      {...recorders}
+      {...keyboard}
     >
+      {editing && onSelect && (
+        <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>
+          {pointed ? drawnLabel(pointed) || pointed.name : ""}
+        </span>
+      )}
       <style>{playerCss(model.theme.primary)}</style>
-      <div key={`screen:${mainScreen.id}`} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
+      <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
         {makeRenderer(mainScreen)()}
       </div>
       {alert && (
@@ -1642,7 +1891,7 @@ export const Player = forwardRef<PlayerHandle, {
           onClick={settings.close_outside && !editing ? closeOverlay : undefined}
           data-overlay={overlayScreen.id}
         >
-          <div className="pl-anim" style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
+          <div className="pl-anim" data-pl-screen={overlayScreen.id} style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
             {makeRenderer(overlayScreen)()}
           </div>
         </div>

@@ -4,14 +4,50 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Exporter le projet React** (menu « … ») : un ZIP avec un projet Vite qui se lance, un fichier par écran, vos composants React, les données fictives, la navigation et les formulaires.
+- **Modifier un écran Figma comme un écran libre** : ajouter des blocs et des composants, changer un texte. Tout reste après un réimport ; « Revenir à Figma » le retire.
+- **Décrire un écran** : avec un modèle IA connecté, « une liste de demandes avec un filtre » devient des blocs, à la création d’un écran ou dans la palette.
+- **Tirer une flèche** de l’élément sélectionné vers un écran pour les relier, ou vers « Nouvel écran » pour le créer.
+- **Double-clic** sur un texte de l’aperçu pour le changer ; blocs à glisser depuis la palette ; Alt et les flèches pour déplacer, Suppr pour retirer.
+- **Onglet Tests**, à part de la création du prototype : préparer un test sur une version figée, avec des tâches écrites à la main ou tirées d’un flow Mapline ; ouvrir la fenêtre du participant ; suivre la séance (écrans, clics, clics à côté, erreurs), prendre des notes et noter la réussite de chaque tâche ; lire la synthèse (réussite, durée, clics à côté, écrans les plus longs) et l’exporter en CSV.
+- **Écrans libres** : « Nouvel écran libre » crée un écran à la taille voulue (iPhone, Android, tablette, bureau ou personnalisée). On y pose des blocs simples, les composants du design system et les composants React, on les déplace à la souris, dans des groupes en ligne ou en colonne ou librement. Un écran libre se relie, se teste et s’exporte comme une maquette, et un projet peut commencer sans Figma.
+- **Composants React** (vue Composants) : importer des fichiers `.tsx`, `.jsx`, `.ts`, `.js` et `.css`, ou écrire un composant dans l’app. Leurs propriétés sont lues dans leur code. Chaque composant Figma peut être relié à un composant React, propriété par propriété : ProtoLab propose, rien n’est relié sans validation. Le composant React remplace alors les calques dans tout le prototype, y compris dans les tests et l’export HTML ; les calques restent en secours s’il échoue.
+- **Réimport au choix** : chaque changement venu de Figma (texte, style, calque ajouté ou retiré, écran) se prend ou se laisse. Un refus est retenu au réimport suivant, et « Revenir aux maquettes d’avant le dernier import » échange les deux versions.
+- **Police Roboto livrée avec l’app** et dans les exports HTML : plus aucun appel à Google Fonts.
+
 ### Modifié
+- **Un seul mode d’édition** : « Composer » et « Relier » disparaissent, il reste Éditer et Essayer.
+- **Propriétés** : le texte, l’aspect et l’action au clic d’abord ; le reste est replié sous « Plus de réglages ».
+- **Éditeur plus simple** :
+  - trois vues, Écrans, Arbre et Composants, à la place du parcours numéroté ; les composants Figma et React sont au même endroit ;
+  - un seul bouton « Ajouter » pour créer ou importer, à la place des zones de dépôt ; les sources importées sont repliées en bas de la colonne ;
+  - le panneau de droite n’apparaît que pour un élément sélectionné, le chat ou la liste des interactions ;
+  - les réglages du prototype, les liens automatiques et l’export HTML sont dans le menu « … » ;
+  - l’absence de modèle IA est signalée une fois, en haut à droite, sans bandeau.
+- L’étape « Tester » et l’onglet « Versions » de l’éditeur sont remplacés par l’onglet Tests ; dans l’éditeur, le bouton « Tester » s’appelle « Essayer ».
 - **Plugin Figma publiable** : le plugin « Proto Export » n’accède plus à aucun réseau et ne connaît plus ProtoLab. Il enregistre des fichiers génériques : le JSON de l’API Figma (écrans, avec géométrie des icônes, variables, images et rendus), un ZIP de bibliothèque (composants et variables), ou un format structuré simplifié. Son interface est en français ou en anglais, selon la langue de Figma. Il peut être publié sur la communauté Figma.
 - **Import dans ProtoLab** : le fichier du plugin s’importe comme un export Figma ; chaque écran y devient un export à part, et le premier export du plugin met le projet en mode direct.
 
+- **Une seule vue Arbre** : elle réunit l’arborescence et l’ancienne vue d’ensemble (liens de chaque écran, « Prêt pour un test ? », rapprochements, « Tout rendre interactif »).
+- **Mêmes mots partout** : on parle de « lien » et de « relier », dans l’éditeur, le chat et les messages.
+- **Aperçu** : « Ajuster » ou « 100 % » quand l’écran dépasse la place disponible ; la colonne de gauche se replie ; recherche d’un écran à partir de 10 écrans.
+- **Adresses** : chaque écran, vue, test et séance a la sienne ; Retour et le rechargement de la page gardent l’endroit où l’on était. Les paramètres ne s’ouvrent seuls qu’une fois.
+- **Tests** : terminer une séance au milieu d’une tâche demande son résultat ; un test dont le prototype a changé depuis, ou une tâche sans consigne, est signalé ; les clics à côté se distinguent par leur forme, pas seulement par leur couleur.
+
 ### Supprimé
+- **Liste « Démarrage »** dans l’éditeur ; « Prêt pour un test ? » garde les points à corriger.
 - **Paramètres › Liaison avec Figma** et les routes `/api/import/figma…` : le plugin n’envoie plus rien à ProtoLab.
 
+### Corrigé
+- **Onglets** : revenir sur l’onglet choisi dans la maquette éteint bien l’autre.
+- **Une suppression s’annule** : écran, import, images, bibliothèque, contexte, specs ou composant React reviennent avec leurs fichiers par « Annuler ».
+- Un clic qui ne change rien à l’écran est compté dans la synthèse au lieu de passer pour un clic réussi.
+- **Clavier et lecteurs d’écran** : dans l’aperçu, les flèches parcourent les éléments, Entrée sélectionne et Échap désélectionne ; titres, onglets et petits boutons sont corrigés.
+
 ### Sécurité
+- Le code des composants React importés ne tourne ni sur le serveur ni dans la page de ProtoLab, mais dans un cadre isolé : il ne peut lire ni les projets, ni la clé API, ni appeler Internet.
+- Les séances de test n’enregistrent jamais ce que le participant tape, seulement le nom des champs remplis.
 - Plus aucune route n’accepte de requête sans origine (« null ») : l’exception faite pour le plugin est retirée, et `backend/securite.py` redevient identique à celui des autres apps de la suite.
 
 ## [0.4.0] — 2026-12-18

@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, MousePointerClick, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
+import type { FreeBlock, FreeScreensView } from "../../lib/types";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
-import { LeadsTo } from "./LeadsTo";
+import { BlockLook, BlockSize, blockName } from "./BlockSettings";
+import { KIND_LABEL } from "./blocks";
+import { Fold } from "./Palette";
 import { QuickActions } from "./QuickActions";
 
 /** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
@@ -36,7 +39,7 @@ const OPERATORS: [string, string][] = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h3>
+      <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h2>
       {children}
     </section>
   );
@@ -70,42 +73,55 @@ function LazyInput({ value, onCommit, placeholder, type = "text" }: { value: str
   );
 }
 
-/**
- * Propriétés de l'élément sélectionné : ce qu'il fait, réglé avec des menus plutôt qu'en écrivant
- * au chat. Chaque réglage est vérifié, s'inscrit dans l'historique et peut être annulé.
- */
-export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, onLayout, onResetLayout }: {
-  model: Model;
-  screen: Screen;
-  node: PNode | null;
-  onSelect: (node: PNode) => void;
-  onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
-  onLink: (target: string | null) => Promise<void>;
-  onLayout: (node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") => Promise<void>;
-  onResetLayout: () => Promise<void>;
-}) {
-  if (!screen.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
-  const layoutChanges = screen.layout_changes ?? [];
-  const layoutBox = layoutChanges.length > 0 && (
+/** What changed in a mockup of Figma, and the way back. */
+export function LayoutChanges({ screen, onReset }: { screen: Screen; onReset: () => Promise<void> }) {
+  const lines = screen.layout_changes ?? [];
+  if (!lines.length) return null;
+  return (
     <div className="rounded-lg bg-surface-2 p-3 text-[12px] text-ink-muted">
-      <p className="font-semibold text-ink">Mise en page changée dans ProtoLab</p>
-      <ul className="mt-1 list-disc pl-4">{layoutChanges.map((line) => <li key={line}>{line}</li>)}</ul>
-      <button type="button" className="btn-ghost btn-sm mt-1 min-h-[30px] px-2" onClick={() => void onResetLayout()}>
+      <p className="font-semibold text-ink">Changé dans ProtoLab</p>
+      <ul className="mt-1 list-disc pl-4">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+      <button type="button" className="btn-ghost btn-sm mt-1 min-h-[30px] px-2" onClick={() => void onReset()}>
         <RotateCcw className="h-3.5 w-3.5" aria-hidden />
         Revenir à Figma
       </button>
     </div>
   );
-  if (!node) {
-    return (
-      <div className="flex flex-col items-start gap-3 p-4 text-sm leading-normal text-ink-muted">
-        <MousePointerClick className="h-5 w-5 text-ink-subtle" aria-hidden />
-        <p>Cliquez un élément de l’aperçu (en mode Éditer) pour régler ce qu’il fait : où il mène, ses règles, ce qu’il affiche, quand il apparaît.</p>
-        {layoutBox}
-      </div>
-    );
-  }
-  const isRoot = node.id === screen.root.id;
+}
+
+/** The block selected, when the element is one: placed in ProtoLab, its look is set here. */
+export interface BlockEditing {
+  block: FreeBlock;
+  list: FreeBlock[];
+  view: FreeScreensView;
+  /** Directly on the screen (or in a layer of Figma), not in a group. */
+  top: boolean;
+  onChange: (update: Partial<FreeBlock>, now?: boolean) => void;
+  onParent?: (parent: string | null) => void;
+  onPlace: (free: boolean) => void;
+}
+
+/**
+ * Propriétés de l'élément sélectionné : ce qu'il montre, puis ce qu'il fait. Le reste (textes venus
+ * des données, visibilité, taille) est replié. Chaque réglage est vérifié, s'inscrit dans
+ * l'historique et peut être annulé.
+ */
+export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onStep, onDuplicate, onRemove, onResetLayout }: {
+  model: Model;
+  screen: Screen;
+  node: PNode;
+  editing: BlockEditing | null;
+  onSelect: (node: PNode) => void;
+  onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
+  /** The text of a layer of Figma, or of a component. */
+  onText: (id: string, text: string) => Promise<void>;
+  onStep: (by: -1 | 1) => void;
+  onDuplicate: () => void;
+  /** Removes a block; hides a layer of Figma, or shows it again. */
+  onRemove: () => void;
+  onResetLayout: () => Promise<void>;
+}) {
+  const isRoot = node.id === screen.root?.id;
   const behaviors = screen.behaviors;
   const entities = model.entities;
   const entity = (name: string | null | undefined) => entities.find((item) => item.name === name);
@@ -114,12 +130,41 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, 
   const parentGroup = parent ? screen.groups?.find((item) => item.container === parent.id) : undefined;
   const inputs: PNode[] = [];
   walk(screen.root, (child) => child.role === "input" && inputs.push(child));
+  const action = behaviors.actions?.[node.id];
+  const block = editing?.block;
+  // A layer inside a component placed in ProtoLab moves with it.
+  const inner = Boolean(block && block.id !== node.id);
+  const hidden = isHidden(screen.root, node.id);
+  const copied = node.id.includes("~c") && !block;
+  const texts: PNode[] = [];
+  if (!block || inner) walk(node, (item) => { if (item.type === "text" && !behaviors.bindings?.[item.id]) texts.push(item); });
+  const tool = "nn-icon-btn h-9 w-9 disabled:opacity-40";
+  const click = (
+    <Section title="Au clic">
+      <QuickActions key={node.id} model={model} screen={screen} node={node} action={action} onSet={(value) => onSet("actions", node.id, value)} />
+    </Section>
+  );
+  // Fields and lists have something of their own to set first; a click on a text is rare.
+  const clickFirst = Boolean(action || node.nav) || (node.type !== "text" && !group && node.role !== "input" && (node.role !== undefined || Boolean(node.component || node.react) || !(node.children?.length)));
+  const more = [behaviors.visibility?.[node.id], behaviors.bindings?.[node.id]].filter(Boolean).length;
 
   return (
-    <div className="flex flex-col gap-4 overflow-y-auto p-4">
-      <div>
-        <p className="text-xs text-ink-subtle">{nodeKind(node)}</p>
-        <p className="text-[15px] font-bold text-ink">{nodeLabel(node)}</p>
+    <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-ink-subtle">{block && !inner ? KIND_LABEL[block.kind] : nodeKind(node)}</p>
+          <p className="truncate text-[15px] font-bold text-ink">{block && !inner && editing ? blockName(block, editing.view) : nodeLabel(node)}</p>
+        </div>
+        {!isRoot && !inner && (
+          <div className="flex shrink-0" role="group" aria-label="Déplacer, dupliquer, retirer">
+            <button type="button" className={tool} aria-label="Monter" title="Monter (Alt + ↑)" onClick={() => onStep(-1)}><ArrowUp className="h-4 w-4" aria-hidden /></button>
+            <button type="button" className={tool} aria-label="Descendre" title="Descendre (Alt + ↓)" onClick={() => onStep(1)}><ArrowDown className="h-4 w-4" aria-hidden /></button>
+            {!copied && <button type="button" className={tool} aria-label="Dupliquer" title="Dupliquer" onClick={onDuplicate}><Copy className="h-4 w-4" aria-hidden /></button>}
+            {block || copied
+              ? <button type="button" className={`${tool} hover:text-danger-text`} aria-label="Supprimer" title="Supprimer (Suppr)" onClick={onRemove}><Trash2 className="h-4 w-4" aria-hidden /></button>
+              : <button type="button" className={tool} aria-label={hidden ? "Afficher" : "Masquer"} title={hidden ? "Afficher" : "Masquer (Suppr)"} onClick={onRemove}>{hidden ? <Eye className="h-4 w-4" aria-hidden /> : <EyeOff className="h-4 w-4" aria-hidden />}</button>}
+          </div>
+        )}
       </div>
 
       {parentGroup && !group && (
@@ -128,22 +173,17 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, 
         </button>
       )}
 
-      {node.type !== "text" && !group && (
-        <Section title="Au clic">
-          <QuickActions model={model} screen={screen} node={node} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
-          <LeadsTo model={model} screen={screen} node={node} onSet={onLink} />
-          <VariantClick node={node} model={model} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
-        </Section>
+      {block && !inner && editing && <BlockLook block={block} view={editing.view} onChange={editing.onChange} />}
+      {texts.length > 0 && texts.length <= 4 && !isRoot && !group && (
+        <div className="flex flex-col gap-2">
+          {texts.map((text) => <Row key={text.id} label={texts.length > 1 ? text.name : "Texte"}><LazyInput value={text.text ?? ""} onCommit={(value) => void onText(text.id, value)} /></Row>)}
+        </div>
       )}
 
+      {clickFirst && click}
       {node.role === "input" && (
         <FieldSection rule={behaviors.fields?.[node.id]} entities={entities} onSet={(value) => onSet("fields", node.id, value)} />
       )}
-
-      {node.type === "text" && (
-        <TextSection text={node.text ?? ""} binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} onSet={(value) => onSet("bindings", node.id, value)} />
-      )}
-
       {group && (
         <ListSection
           list={behaviors.lists?.[node.id]}
@@ -155,24 +195,20 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, 
         />
       )}
 
-      <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
-
-      {!isRoot && (
-        <Section title="Mise en page">
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "up")}><ArrowUp className="h-3.5 w-3.5" aria-hidden />Monter</button>
-            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, "down")}><ArrowDown className="h-3.5 w-3.5" aria-hidden />Descendre</button>
-            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, isHidden(screen.root, node.id) ? "show" : "hide")}>
-              {isHidden(screen.root, node.id) ? <><Eye className="h-3.5 w-3.5" aria-hidden />Afficher</> : <><EyeOff className="h-3.5 w-3.5" aria-hidden />Masquer</>}
-            </button>
-            <button type="button" className="btn-secondary btn-sm min-h-[32px] px-2.5" onClick={() => void onLayout(node.id, node.id.includes("~c") ? "unduplicate" : "duplicate")}>
-              <Copy className="h-3.5 w-3.5" aria-hidden />{node.id.includes("~c") ? "Retirer la copie" : "Dupliquer"}
-            </button>
-          </div>
-          <p className="hint">Pour essayer une variante sans repasser par Figma. Les changements s’ajoutent aux écarts avec Figma.</p>
-          {layoutBox}
-        </Section>
-      )}
+      <Fold title="Plus de réglages" note={more ? `· ${more} en place` : undefined}>
+        {!clickFirst && !isRoot && click}
+        <VariantClick node={node} model={model} action={action} onSet={(value) => onSet("actions", node.id, value)} />
+        {node.type === "text" && (
+          <TextSection text={node.text ?? ""} binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} onSet={(value) => onSet("bindings", node.id, value)} />
+        )}
+        <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
+        {block && !inner && editing && (
+          <Section title="Taille et place">
+            <BlockSize block={block} blocks={editing.list} top={editing.top} onChange={editing.onChange} onParent={editing.onParent} onPlace={editing.onPlace} />
+          </Section>
+        )}
+        <LayoutChanges screen={screen} onReset={onResetLayout} />
+      </Fold>
     </div>
   );
 }
@@ -373,7 +409,7 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
   if (!entities.length) {
     return (
       <Section title="Liste">
-        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (colonne de gauche), ou demandez au chat d’en générer.</p>
+        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (« Ajouter », à gauche), ou demandez au chat d’en générer.</p>
       </Section>
     );
   }

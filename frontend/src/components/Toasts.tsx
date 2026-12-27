@@ -2,13 +2,19 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 type ToastTone = "success" | "error" | "info";
+/** What the message lets one do at once: « Annuler » after a deletion. */
+interface ToastAction {
+  label: string;
+  run: () => void;
+}
 interface Toast {
   id: number;
   tone: ToastTone;
   message: string;
+  action?: ToastAction;
 }
 
-const ToastContext = createContext<(tone: ToastTone, message: string) => void>(() => {});
+const ToastContext = createContext<(tone: ToastTone, message: string, action?: ToastAction) => void>(() => {});
 
 export function useToast() {
   return useContext(ToastContext);
@@ -26,10 +32,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
 
   const push = useCallback(
-    (tone: ToastTone, message: string) => {
+    (tone: ToastTone, message: string, action?: ToastAction) => {
       const id = Date.now() + Math.random();
-      setToasts((current) => [...current, { id, tone, message }]);
-      window.setTimeout(() => dismiss(id), tone === "error" ? 10000 : 4000);
+      setToasts((current) => [...current, { id, tone, message, action }]);
+      window.setTimeout(() => dismiss(id), tone === "error" || action ? 10000 : 4000);
     },
     [dismiss],
   );
@@ -44,7 +50,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div key={toast.id} className="pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface p-3 shadow-lg">
               <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${className}`} aria-hidden />
               <p className="flex-1 text-sm text-ink-body">{toast.message}</p>
-              <button type="button" onClick={() => dismiss(toast.id)} className="text-ink-subtle hover:text-ink-body" aria-label="Fermer">
+              {toast.action && (
+                <button type="button" className="min-h-[24px] shrink-0 text-sm font-bold text-accent hover:underline" onClick={() => { dismiss(toast.id); toast.action!.run(); }}>
+                  {toast.action.label}
+                </button>
+              )}
+              <button type="button" onClick={() => dismiss(toast.id)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-subtle hover:text-ink-body" aria-label="Fermer">
                 <X className="h-4 w-4" />
               </button>
             </div>

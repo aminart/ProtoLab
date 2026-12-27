@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Database, Info, RotateCcw, Sparkles } from "lucide-react";
 import { api } from "../../lib/api";
+import { plural } from "../../lib/files";
 import type { ProjectOverview } from "../../lib/types";
 import type { DataRecord, Entity, Model, PNode } from "../../player/types";
 import { useToast } from "../Toasts";
@@ -103,7 +104,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
           <h1 className="text-[26px] font-bold text-ink">Données et saisie</h1>
           <p className="mt-1 max-w-[640px] text-sm leading-normal text-ink-muted">
             Rien à préparer dans Figma : ProtoLab repère seul les champs, les boutons qui valident et les listes. Renommez ici les données,
-            et réglez le reste en cliquant sur un élément (étape Ajuster › Propriétés).
+            et réglez le reste en cliquant sur un élément (vue Écrans › Propriétés).
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-ink-body">
@@ -195,7 +196,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                     </tbody>
                   </table>
                 </div>
-                {records.length > 8 && <p className="text-xs text-ink-subtle">… et {records.length - 8} autre(s).</p>}
+                {records.length > 8 && <p className="text-xs text-ink-subtle">… et {plural(records.length - 8, "autre", "autres")}.</p>}
               </div>
             );
           })
@@ -226,7 +227,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
               {lists.map(({ id, list }) => (
                 <li key={id}>
                   Liste de <b className="font-medium">{list.entity}</b> ({Object.values(list.fields).join(", ")})
-                  {list.target ? ` → un élément mène à « ${names.get(list.target) ?? list.target} »` : ""}
+                  {list.target ? ` → un élément relié à « ${names.get(list.target) ?? list.target} »` : ""}
                 </li>
               ))}
               {shown.map(([id, binding]) => (
@@ -238,7 +239,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                 <li key={id}>
                   Bouton <b className="font-medium">{label}</b> : vérifie les champs
                   {action.entity ? `, ajoute un élément à « ${action.entity} »` : ""}
-                  {action.target ? `, puis mène à « ${names.get(action.target) ?? action.target} »` : ""}
+                  {action.target ? `, puis va à « ${names.get(action.target) ?? action.target} »` : ""}
                 </li>
               ))}
             </ul>
@@ -250,7 +251,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
         <Info className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
         <div className="flex flex-col gap-1">
           <p><b className="font-medium text-ink-body">Régler dans ProtoLab, sans toucher à Figma</b></p>
-          <p>Réafficher une saisie (« Bonjour Marie ») : étape Ajuster, cliquez sur le texte, Propriétés › Affiche › Ce qui a été saisi dans le champ…</p>
+          <p>Réafficher une saisie (« Bonjour Marie ») : vue Écrans, cliquez sur le texte, Propriétés › Affiche › Ce qui a été saisi dans le champ…</p>
           <p>Un champ : cliquez dessus pour le rendre obligatoire, changer son format ou son message d’erreur.</p>
           <p>Une liste : cliquez dessus pour choisir l’élément qui s’ouvre au clic, le tri ou un champ de recherche.</p>
           <p>Renommez ci-dessus un objet ou une colonne (« Texte 1 » → « Article ») : cliquez sur son nom.</p>

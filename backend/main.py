@@ -9,7 +9,7 @@ import zipfile
 import unicodedata
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -21,35 +21,50 @@ from ai_enrichment import analyze_context, enrich_screen
 from app_info import APP_ID, APP_NAME, VERSION
 from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
+import export_react
 from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
+import removals
+import compose_api
+import reimport_choice
 import screen_match
+import screen_writer
 import securite
 import tree as tree_ops
 import components as component_ops
 import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
+from figma_reader import iter_nodes
+from user_tests_api import router as user_tests_router
 
 FRONTEND_DIST = frontend_dist_dir()
 
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
+app.include_router(user_tests_router)
+app.include_router(compose_api.router)
 
 # The changes « Annuler » can take back, named for the user.
 UNDOABLE = [
     ("PUT", r"/tree/place$", "Maquette rangée"), ("POST", r"/tree/suggestions$", "Maquettes rangées selon les suggestions"),
     ("POST", r"/tree/cards$", "Carte ajoutée"), ("PATCH", r"/tree/cards/[^/]+$", "Carte modifiée"), ("DELETE", r"/tree/cards/[^/]+$", "Carte supprimée"),
     ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Arbre créé"), ("DELETE", r"/tree$", "Arbre supprimé"),
-    ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Câblage automatique modifié"),
+    ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Liens automatiques modifiés"),
     ("PUT", r"/screens/[^/]+$", "Écran modifié"), ("PUT", r"/start$", "Écran de départ changé"),
     ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
     ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
     ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
+    ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("PUT", r"/added/[^/]+$", "Blocs de l’écran modifiés"), ("PUT", r"/texts/[^/]+$", "Texte modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
+    ("PUT", r"/react/links/[^/]+$", "Composant relié à React"), ("DELETE", r"/react/links/[^/]+$", "Lien avec React retiré"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
+    ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
+    ("DELETE", r"/context$", "Document de contexte retiré"), ("DELETE", r"/specs/[^/]+$", "Spec retirée"),
+    ("DELETE", r"/library/files/[^/]+$", "Fichier de bibliothèque retiré"), ("DELETE", r"/library$", "Bibliothèque retirée"),
+    ("DELETE", r"/react/files$", "Fichier React retiré"),
 ]
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
 
@@ -138,7 +153,7 @@ def _read_json_upload(file: UploadFile) -> Any:
 def _assembly(project: dict[str, Any]) -> Assembly:
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     return assemble(project, context, store.read_specs(project), store.read_figma_files(project), store.load_global_library(),
-                    store.read_mapline(project))
+                    store.read_mapline(project), store.read_react(project))
 
 
 def _require_llm() -> None:
@@ -191,6 +206,7 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "analysis": _analysis_summary(project),
         "direct": bool(project.get("direct")),
         "versions": project.get("versions") or [],
+        "figma_previous": (project.get("figma_previous") or {}).get("at"),
         "mapline": _mapline_summary(project, result),
         "images": _images_summary(project, result),
         "profiles": project.get("profiles") or [],
@@ -200,8 +216,6 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
 
 
 def _images_summary(project: dict[str, Any], result: Assembly) -> dict[str, Any]:
-    from figma_reader import iter_nodes
-
     images = project.get("images") or {}
     fills = images.get("fills") or {}
     used = {(node.get("image") or {}).get("ref") for root in result.roots.values() for node in iter_nodes(root) if isinstance(node.get("image"), dict)}
@@ -328,8 +342,7 @@ def upload_context(project_id: str, file: UploadFile = File(...)) -> dict[str, A
 @app.delete("/api/projects/{project_id}/context")
 def delete_context(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    store.delete_file(project_id, "context.md")
-    project["context"] = None
+    removals.take_away(project, "context")
     store.save_project(project)
     return _overview(project)
 
@@ -352,9 +365,7 @@ def upload_spec(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]
 @app.delete("/api/projects/{project_id}/specs/{spec_id}")
 def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["specs"] = [spec for spec in project["specs"] if spec["id"] != spec_id]
-    if store.SAFE_ID.match(spec_id):
-        store.delete_file(project_id, f"specs/{spec_id}.md")
+    removals.take_away(project, "spec", spec_id)
     store.save_project(project)
     return _overview(project)
 
@@ -372,26 +383,30 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     for index, upload in enumerate(files):
         name = (upload.filename or "maquette.json").replace("\\", "/")
         try:
-            payload = json.loads(_read_upload(upload))
-            pages = list_pages(load_figma(payload))
+            exports = _split_export(name, json.loads(_read_upload(upload)))
+            for part, (export_name, payload) in enumerate(exports):
+                pages = list_pages(load_figma(payload))
+                if isinstance(payload, dict):
+                    payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
+                frames = set(reimport_choice.frames_of(payload))
+                # Screens kept from an earlier export: the new one takes over.
+                after = [(meta, kept) for meta, kept in after if not _kept_frame(meta) in frames]
+                position = next((i for i, (meta, _) in enumerate(after) if meta["name"] == export_name), None)
+                meta = {**(after[position][0] if position is not None else {"id": f"preview{index}-{part}", "name": export_name}), "page_id": default_page_id(pages)}
+                if position is None:
+                    after.append((meta, payload))
+                else:
+                    after[position] = (meta, payload)
         except ValueError as exc:
             errors.append({"file": name, "message": str(exc) if isinstance(exc, FigmaError) else "JSON invalide"})
-            continue
-        if isinstance(payload, dict):
-            payload = {key: value for key, value in payload.items() if key not in ("images", "renders")}
-        position = next((i for i, (meta, _) in enumerate(after) if meta["name"] == name), None)
-        meta = {**(after[position][0] if position is not None else {"id": f"preview{index}", "name": name}), "page_id": default_page_id(pages)}
-        if position is None:
-            after.append((meta, payload))
-        else:
-            after[position] = (meta, payload)
     if errors and len(errors) == len(files):
         raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]))
     global_library = store.load_global_library()
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     before_result = _assembly(project)
-    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project))
-    diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library))
+    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project), store.read_react(project))
+    diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library),
+                   reimport_choice.current_frames(current), reimport_choice.current_frames(after))
     if project.get("tree"):
         suggestions = tree_ops.suggestions(project["tree"], after_result.frames)
         names = {card["id"]: card["name"] for card in project["tree"].get("cards") or []}
@@ -431,11 +446,50 @@ def _add_figma_export(project: dict[str, Any], name: str, payload: Any) -> str |
 PLUGIN_FORMATS = ("figma-rest-export", "protolab-figma-plugin")
 
 
+def _split_export(name: str, payload: Any) -> list[tuple[str, Any]]:
+    """The exports a file brings: one per screen for the plugin's (sending a screen again replaces
+    only that one), else the file itself."""
+    if not (isinstance(payload, dict) and payload.get("format") in PLUGIN_FORMATS and isinstance(payload.get("nodes"), dict)):
+        return [(name, payload)]
+    parts = []
+    for node_id, entry in payload["nodes"].items():
+        document = entry.get("document") if isinstance(entry, dict) else None
+        screen = str((document or {}).get("name") or node_id).replace("/", "-")[:80]
+        parts.append((f"Figma › {screen} · {node_id}.json", {"name": payload.get("name"), "nodes": {str(node_id): entry}}))
+    return parts
+
+
+def _kept_frame(meta: dict[str, Any]) -> str | None:
+    """The screen a « Gardé › … » export holds."""
+    if not meta["name"].startswith(reimport_choice.KEPT_PREFIX):
+        return None
+    return meta["name"].rsplit(" · ", 1)[-1].removesuffix(".json")
+
+
+def _refusals(raw: str) -> dict[str, dict[str, str] | str]:
+    """What the user left out: screen id → "all", or the refused changes with their print."""
+    try:
+        data = json.loads(raw) if raw else {}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Choix du réimport illisibles.") from exc
+    valid = isinstance(data, dict) and all(
+        value == "all" or (isinstance(value, dict) and all(isinstance(item, str) for item in value.values())) for value in data.values())
+    if not valid:
+        raise HTTPException(status_code=422, detail="Choix du réimport illisibles.")
+    return data
+
+
 @app.post("/api/projects/{project_id}/figma")
-def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: str = Form("")) -> dict[str, Any]:
     """Adds Figma exports: one screen, several, or a page per file. A file imported again under the
-    same name replaces the previous one; a frame found again replaces its earlier version."""
+    same name replaces the previous one; a frame found again replaces its earlier version. « refused »
+    holds the changes left out in the dialog of the reimport (see reimport_choice.py)."""
     project = _project(project_id)
+    refusals = _refusals(refused)
+    current = reimport_choice.current_frames(store.read_figma_files(project))
+    store.backup_figma(project)
+    choices = {frame: value if value == "all" else list(value) for frame, value in refusals.items()}
+    skipped = 0
     errors: list[dict[str, str]] = []
     added = 0
     for upload in files:
@@ -452,18 +506,28 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[s
 
             _embedded_images(project, {key: payload.get(key) for key in ("images", "renders")})
             figma_data.store_variables(project, payload)
-            sent = 0
-            for node_id, entry in payload["nodes"].items():
-                document = entry.get("document") if isinstance(entry, dict) else None
-                screen = str((document or {}).get("name") or node_id).replace("/", "-")[:80]
-                message = _add_figma_export(project, f"Figma › {screen} · {node_id}.json", {"name": payload.get("name"), "nodes": {str(node_id): entry}})
+            sent = left_out = 0
+            for export_name, part in _split_export(name, payload):
+                chosen = reimport_choice.choose(part, current, choices) if choices else part
+                message = _add_figma_export(project, export_name, chosen) if chosen else None
+                left_out += chosen is None
                 if message:
-                    errors.append({"file": f"{name} › {screen}", "message": message})
-                else:
+                    errors.append({"file": f"{name} › {export_name}", "message": message})
+                elif chosen:
                     sent += 1
-            if not sent:
+            skipped += left_out
+            if not sent and not left_out:
                 continue
         else:
+            if choices:
+                try:
+                    chosen = reimport_choice.choose(payload, current, choices)
+                except ValueError:
+                    chosen = payload  # refused below, with its reason
+                if chosen is None:
+                    skipped += 1
+                    continue
+                payload = chosen
             message = _add_figma_export(project, name, payload)
             if message:
                 errors.append({"file": name, "message": message})
@@ -477,8 +541,29 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[s
             project["direct"] = True
     if not added and errors:
         raise HTTPException(status_code=422, detail="; ".join(f"{error['file']} : {error['message']}" for error in errors[:5]))
+    # Gone from Figma but kept: each in an export of its own, until Figma brings it back.
+    present = reimport_choice.current_frames([(meta, payload) for meta, payload in store.read_figma_files(project) if not _kept_frame(meta)])
+    for meta in [meta for meta in store.figma_files(project) if _kept_frame(meta) in present]:
+        store.delete_figma_file(project_id, meta["id"])
+        project["figma_files"].remove(meta)
+    held = {_kept_frame(meta) for meta in store.figma_files(project)}
+    for frame_id, value in refusals.items():
+        if value == "all" and frame_id in current and frame_id not in present and frame_id not in held:
+            _add_figma_export(project, *reimport_choice.kept_export(frame_id, current[frame_id]))
+    # Remembered: offered again unticked as long as Figma brings the same thing.
+    project["figma_refused"] = {**(project.get("figma_refused") or {}), **{frame: value for frame, value in refusals.items() if isinstance(value, dict)}}
     store.save_project(project)
     return {**_overview(project), "imported": added, "import_errors": errors}
+
+
+@app.post("/api/projects/{project_id}/figma/revert")
+def revert_figma(project_id: str) -> dict[str, Any]:
+    """The mockups as they were before the last import (and back again)."""
+    project = _project(project_id)
+    if not store.swap_figma(project):
+        raise HTTPException(status_code=409, detail="Aucun réimport à annuler.")
+    store.save_project(project)
+    return _overview(project)
 
 
 class PagePayload(BaseModel):
@@ -499,9 +584,9 @@ def choose_page(project_id: str, file_id: str, payload: PagePayload) -> dict[str
 @app.delete("/api/projects/{project_id}/figma/{file_id}")
 def delete_figma(project_id: str, file_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["figma_files"] = [meta for meta in store.figma_files(project) if meta["id"] != file_id]
-    store.delete_figma_file(project_id, file_id)
-    store.save_project(project)
+    if any(meta["id"] == file_id for meta in store.figma_files(project)):
+        removals.take_away(project, "figma", file_id)
+        store.save_project(project)
     return _overview(project)
 
 
@@ -589,8 +674,7 @@ def get_image(project_id: str, name: str) -> FileResponse:
 @app.delete("/api/projects/{project_id}/images")
 def delete_images(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    store.delete_images(project_id)
-    project["images"] = {"fills": {}, "renders": {}}
+    removals.take_away(project, "images")
     store.save_project(project)
     return _overview(project)
 
@@ -670,8 +754,7 @@ def choose_mapline(project_id: str, payload: MaplineChoice) -> dict[str, Any]:
 @app.delete("/api/projects/{project_id}/mapline")
 def delete_mapline(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["mapline"] = None
-    store.delete_file(project_id, "mapline.json")
+    removals.take_away(project, "mapline")
     store.save_project(project)
     return _overview(project)
 
@@ -737,7 +820,7 @@ def upload_project_library(project_id: str, files: list[UploadFile] = File(...))
 @app.delete("/api/projects/{project_id}/library/files/{file_id}")
 def delete_project_library_file(project_id: str, file_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["library"] = remove_file(project.get("library"), file_id)
+    removals.take_away(project, "library_file", file_id)
     store.save_project(project)
     return _overview(project)
 
@@ -745,7 +828,7 @@ def delete_project_library_file(project_id: str, file_id: str) -> dict[str, Any]
 @app.delete("/api/projects/{project_id}/library")
 def delete_project_library(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["library"] = None
+    removals.take_away(project, "library")
     store.save_project(project)
     return _overview(project)
 
@@ -787,9 +870,16 @@ def get_history(project_id: str) -> dict[str, Any]:
     return store.history(project_id)
 
 
+class UndoPayload(BaseModel):
+    # The change to undo, as « last » of the history named it: refused when another came after.
+    expected: str | None = None
+
+
 @app.post("/api/projects/{project_id}/undo")
-def undo_change(project_id: str) -> dict[str, Any]:
+def undo_change(project_id: str, payload: UndoPayload | None = None) -> dict[str, Any]:
     _project(project_id)
+    if payload and payload.expected and store.history(project_id)["last"] != payload.expected:
+        raise HTTPException(status_code=409, detail="D’autres changements ont été faits depuis : passez par « Annuler », en haut de l’éditeur.")
     label = store.step_history(project_id, backwards=True)
     if label is None:
         raise HTTPException(status_code=409, detail="Rien à annuler.")
@@ -806,7 +896,6 @@ def redo_change(project_id: str) -> dict[str, Any]:
 
 
 def _autowire_view(project: dict[str, Any]) -> dict[str, Any]:
-    from figma_reader import iter_nodes
     from prototype_builder import autowire_rules
 
     model = build_model(project, _assembly(project), store.load_global_library())
@@ -1127,8 +1216,9 @@ def structure(project_id: str) -> dict[str, Any]:
 
 class LayoutPayload(BaseModel):
     node: str
-    # up, down, hide, show, duplicate, unduplicate
+    # up, down, hide, show, duplicate, unduplicate, after (right after a sibling; none: first)
     op: str
+    after: str | None = None
 
 
 def _figma_root(project: dict[str, Any], screen_id: str) -> dict[str, Any]:
@@ -1148,7 +1238,7 @@ def change_layout(project_id: str, screen_id: str, payload: LayoutPayload) -> di
     layouts = project.setdefault("layout", {}) or {}
     project["layout"] = layouts
     try:
-        updated = layout_ops.change(layouts.get(screen_id) or {}, root, payload.node, payload.op)
+        updated = layout_ops.change(layouts.get(screen_id) or {}, root, payload.node, payload.op, payload.after)
     except layout_ops.LayoutError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if updated:
@@ -1165,6 +1255,34 @@ def reset_layout(project_id: str, screen_id: str) -> dict[str, Any]:
     (project.get("layout") or {}).pop(screen_id, None)
     store.save_project(project)
     return {"changes": []}
+
+
+class Description(BaseModel):
+    text: str
+
+
+@app.post("/api/projects/{project_id}/screens/{screen_id}/describe")
+def describe_blocks(project_id: str, screen_id: str, payload: Description) -> dict[str, Any]:
+    """Blocks for a screen, written by the model from a description. Nothing is saved: the editor adds
+    them like the blocks of the palette, as one change."""
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="Décrivez ce qu’il faut ajouter.")
+    _require_llm()
+    project = _project(project_id)
+    result = _assembly(project)
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    if screen is None or screen["frame"] not in result.roots:
+        raise HTTPException(status_code=404, detail="Écran introuvable.")
+    frame = result.frames[screen["frame"]]
+    present = [node["text"].strip()[:80] for node in iter_nodes(result.roots[screen["frame"]]) if node.get("type") == "text" and (node.get("text") or "").strip()]
+    palette = compose_api.palette_of(project, store.load_global_library(), result)
+    try:
+        blocks, left = screen_writer.write(payload.text, {"name": screen["name"], "width": frame["width"], "height": frame["height"]}, present, palette, compose_api.react_palette(project))
+    except Exception as exc:  # noqa: BLE001 - said to the user, whatever the service answered
+        raise _model_error(exc) from exc
+    if not blocks:
+        raise HTTPException(status_code=502, detail="Le modèle n’a proposé aucun bloc utilisable. Précisez votre demande et réessayez.")
+    return {"blocks": blocks, "left_out": left}
 
 
 class ScreenPayload(BaseModel):
@@ -1362,7 +1480,7 @@ class LinkPayload(BaseModel):
 
 @app.post("/api/projects/{project_id}/screens/{screen_id}/links")
 def set_link(project_id: str, screen_id: str, payload: LinkPayload) -> dict[str, Any]:
-    """« Mène à… » without the model: kept in the history like a request of the chat, so undoable."""
+    """A link set without the model: kept in the history like a request of the chat, so undoable."""
     project = _project(project_id)
     screen, root, screens, _ = _screen_context(project, screen_id)
     try:
@@ -1427,7 +1545,7 @@ def describe_fidelity(project_id: str, screen_id: str, payload: FidelityPayload)
     screen = next((item for item in result.screens if item["id"] == screen_id), None)
     render_name = ((project.get("images") or {}).get("renders") or {}).get((screen or {}).get("frame") or "")
     if screen is None or not render_name:
-        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez le rendu de l’écran (colonne de gauche, Images).")
+        raise HTTPException(status_code=404, detail="Pas de rendu Figma pour cet écran : importez le rendu de l’écran (« Ajouter › Images et rendus Figma »).")
     try:
         path = store.image_path(project_id, render_name)
     except store.NotFound as exc:
@@ -1727,6 +1845,29 @@ def export(project_id: str, version: str | None = None) -> Response:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     filename = f"{_safe_filename(project['name'], 'prototype')}-{_safe_filename(label, 'version')}.html"
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/projects/{project_id}/export-react")
+def export_react_project(project_id: str) -> Response:
+    """The prototype as a React project (a zip): one file per screen, the components of the user, the data."""
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    if not model["screens"]:
+        raise HTTPException(status_code=400, detail="Aucun écran à exporter : ajoutez-en un d’abord.")
+    prefix = f"/api/projects/{project_id}/images/"
+    names: dict[str, str] = {}
+    images: dict[str, bytes] = {}
+    for ref, url in (model.get("images") or {}).items():
+        if isinstance(url, str) and url.startswith(prefix):
+            name = url[len(prefix):]
+            try:
+                images[name] = store.image_path(project_id, name).read_bytes()
+            except (store.NotFound, OSError):
+                continue
+            names[ref] = name
+    files = export_react.build_files(model, project["name"], store.read_react(project), names)
+    folder = f"{_safe_filename(project['name'], 'prototype')}-react"
+    return Response(content=export_react.build_zip(files, images, folder), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
 
 
 def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:

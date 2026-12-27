@@ -41,7 +41,7 @@ export function nodeKind(node: PNode): string {
 export function describeAction(action: Action, names: Map<string, string>): string {
   const target = action.target ? names.get(action.target) ?? action.target : "";
   const what = {
-    navigate: `mène à ${target}`,
+    navigate: `relié à ${target}`,
     back: "revient à l’écran précédent",
     submit: `vérifie le formulaire${action.entity ? ` et enregistre ${action.entity}` : ""}${target ? `, puis ${target}` : ""}`,
     delete: `supprime l’élément choisi${target ? `, puis ${target}` : ""}`,
@@ -111,7 +111,7 @@ export function interactions(screen: Screen, names: Map<string, string>, profile
   walk(screen.root, (node) => {
     if (replaced.has(node.id)) return;
     if (node.nav?.screen && !screen.behaviors.actions?.[node.id]) {
-      rows.push({ kind: "figma", key: node.id, label: nodeLabel(node), type: nodeKind(node), description: `mène à ${names.get(node.nav.screen) ?? node.nav.screen}${node.nav.from_flow ? (node.nav.source === "flow" ? " (flow)" : " (arborescence)") : " (lien Figma)"}` });
+      rows.push({ kind: "figma", key: node.id, label: nodeLabel(node), type: nodeKind(node), description: `relié à ${names.get(node.nav.screen) ?? node.nav.screen}${node.nav.from_flow ? (node.nav.source === "flow" ? " (flow)" : " (arborescence)") : " (lien Figma)"}` });
     } else if (node.nav?.kind === "back" && !screen.behaviors.actions?.[node.id]) {
       rows.push({ kind: "figma", key: node.id, label: nodeLabel(node), type: nodeKind(node), description: "revient à l’écran précédent (lien Figma)" });
     }

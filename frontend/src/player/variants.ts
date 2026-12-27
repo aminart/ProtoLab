@@ -80,7 +80,7 @@ export function findVariant(variants: Variant[] | undefined, props: Record<strin
 }
 
 /** Path of each layer from the root, by layer names ("Field/Placeholder"; "Item#2" for repeats). */
-function index(root: PNode): Map<string, PNode> {
+export function layerIndex(root: PNode): Map<string, PNode> {
   const paths = new Map<string, PNode>();
   const visit = (node: PNode, path: string) => {
     const seen = new Map<string, number>();
@@ -102,7 +102,7 @@ function index(root: PNode): Map<string, PNode> {
  * the variant made for a message (« Helper text », « Erreur »…) shows `message` when there is one.
  */
 export function adaptVariant(variant: Variant, instance: PNode, message: string | null, options: { variantHeight?: boolean } = {}): { node: PNode; usedMessage: boolean } {
-  const instancePaths = index(instance);
+  const instancePaths = layerIndex(instance);
   let usedMessage = false;
   const visit = (node: PNode, path: string, isRoot: boolean): PNode => {
     const match = isRoot ? instance : instancePaths.get(path);

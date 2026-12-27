@@ -10,27 +10,70 @@ Les **états des composants** (erreur, survol, focus, désactivé, coché) vienn
 
 ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, DocAnalyser).
 
-## Le parcours de construction
+## Les vues de l’éditeur
 
-En haut de l’éditeur, cinq étapes : **Importer**, **Arbre**, **Composants**, **Interactions**, **Tester**. Le chiffre orange à côté d’une étape dit ce qui reste à faire ; un clic dessus montre quoi.
+En haut de l’éditeur, trois vues, dans l’ordre que vous voulez : **Écrans**, **Arbre**, **Composants**. Un projet venu du plugin Figma a **Écrans** et **Données**. Les tests avec des participants ont leur propre onglet, **Tests**, en haut de la page. Le chiffre orange à côté d’une vue dit ce qui reste à faire ; un clic dessus montre quoi.
 
-- **Câblage auto** (à droite) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
+À droite : Annuler, Rétablir, et le menu **…** avec les réglages du prototype, les liens automatiques et les exports : en HTML, ou en projet React.
+
+- **Liens automatiques** (menu **…**) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
 - **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
-- **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Les fichiers importés (Figma, Mapline, images) ne sont pas annulés.
+- **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Supprimer un écran, un import, des images, une bibliothèque ou un composant React s’annule aussi, par ces flèches ou par « Annuler » dans le message qui suit. L’import d’un fichier, lui, ne s’annule pas.
+- **Retrouver sa place** : chaque écran, vue, test et séance a son adresse. Le bouton Retour du navigateur revient à l’endroit précédent, et recharger la page n’en fait pas sortir.
+- **Taille de l’aperçu** : quand l’écran dépasse la place disponible, « Ajuster » le montre en entier et « 100 % » à sa taille réelle. La colonne de gauche se replie.
 
 ## Un prototype vivant
 
-Le bouton **Réglages** (en haut à droite de l’éditeur) règle le prototype entier :
+**Réglages du prototype** (menu **…**, en haut à droite de l’éditeur) règle le prototype entier :
 
 - **Transition entre écrans** : instantané, fondu, glissement (« Retour » repart vers la droite) ou intelligente. L’animation intelligente fait glisser et redimensionner les calques qui portent le même nom sur les deux écrans, et l’élément cliqué (une carte de la liste) devient celui de l’écran suivant. Les noms génériques (« Frame 12 », « Rectangle ») sont ignorés : nommez vos calques dans Figma. Une transition Figma, ou choisie sur un lien (Propriétés › Animation), reste prioritaire.
-- **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans le scénario « Chargement lent »). S’il a une variante « Chargement » dans l’onglet Composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans l’arbre.
+- **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans le scénario « Chargement lent »). S’il a une variante « Chargement » dans la vue Composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans l’arbre.
 - **Variables** : oui/non, choix parmi des valeurs, ou nombre, avec leur valeur de départ (connecté, rôle, panier). Propriétés › « Changer une variable » les modifie au clic (basculer, choisir une valeur, ajouter ou retirer 1), Propriétés › Visible affiche un élément selon elles. Pendant le test, la barre de l’aperçu (et le menu Session d’un export) permet de les changer à la main.
 
 **Mobile et desktop** : sur une carte de l’arbre, glissez la maquette de l’autre format dans « Autre format ». Les liens et comportements réglés sur l’écran valent pour les deux, d’après les noms de calques. En test, « Format selon la largeur » choisit selon la fenêtre (desktop à partir de 768 px), ou on force mobile ou desktop.
 
 ## Réimporter depuis Figma
 
-Déposer un nouvel export d’écrans déjà importés ouvre « Ce que change ce réimport » : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans l’onglet Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer les changements ».
+Déposer un nouvel export d’écrans déjà importés ouvre « Que reprendre de Figma ? », où chaque changement se coche ou se laisse : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir de l’arbre, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans la vue Composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer mes choix ». Un changement refusé est proposé décoché la fois suivante, et « Revenir aux maquettes d’avant le dernier import » (colonne de gauche, Maquettes Figma) échange les deux versions.
+
+## Écrans libres
+
+« Ajouter › Écran libre » (colonne des écrans), ou « Nouvel écran libre » dans un projet vide, crée un écran à la taille choisie : iPhone, Android, tablette, bureau, ou en pixels. Avec un modèle IA connecté, une description facultative (« une liste de demandes avec un filtre ») le remplit de blocs, avec les composants du projet quand ils conviennent. Le modèle pose la mise en page ; les liens et les données se règlent ensuite.
+
+Il se compose avec **+ Blocs**, se range dans l’arbre, se relie, se teste et s’exporte comme une maquette. Un réimport Figma n’y touche pas.
+
+## Composer sur l’écran
+
+Les mêmes gestes valent pour un écran libre et pour un écran venu de Figma, en mode **Éditer** :
+
+- **ajouter** : « + Blocs » ouvre la palette (texte, bouton, champ, case, image, groupe, séparateur, espace, composants du design system, composants React). Un clic ajoute le bloc, ou on le glisse à sa place. Avec un modèle IA, on peut aussi décrire ce qu’il faut ajouter ;
+- **écrire** : un double-clic sur un texte le change ;
+- **déplacer** : un élément se glisse à sa nouvelle place ; au clavier, Alt et les flèches. Suppr retire un bloc et masque un calque Figma ;
+- **relier** : la flèche au bord de l’élément sélectionné se tire vers un écran, dans la bande du bas ou dans la liste de gauche. « Nouvel écran » en crée un et le relie.
+
+Ce qui est ajouté ou changé dans un écran Figma reste après un réimport : un bloc tient à ses voisins, et va en bas de l’écran s’ils ont disparu. « Revenir à Figma » retire tout.
+
+## Composants React
+
+Dans la vue **Composants**, « Ajouter » importe vos fichiers (`.tsx`, `.jsx`, `.ts`, `.js`, `.css`, ou un dossier) ou ouvre l’éditeur pour écrire un composant. Les propriétés sont lues dans les types du code ; on peut en ajouter à la main.
+
+Chaque composant Figma peut ensuite être relié à un composant React : choisissez-le dans la liste, puis **React** en haut à droite (**Apparence** règle ses calques Figma). ProtoLab propose une correspondance d’après les noms et les valeurs (« Type = Primary » → `variant="primary"`, texte du calque → `children`) ; rien n’est relié avant « Relier ». Le composant React prend alors la place des calques, à sa propre hauteur, dans l’éditeur, les tests et l’export.
+
+Limites :
+
+- React 18 est fourni, avec `clsx` et `classnames`. Pour un composant qui utilise un autre paquet npm, importez une version construite (bundle) qui le contient ; Tailwind et Sass doivent être compilés en `.css` ;
+- chaque composant tourne dans un cadre isolé, sans réseau : un menu qui s’ouvre hors du composant est coupé au bord du cadre ;
+- le chat avec vision et la comparaison à la maquette ne voient pas le contenu de ces cadres.
+
+## Tests utilisateurs
+
+L’onglet **Tests** travaille sur une version figée : tous les participants voient le même prototype.
+
+1. **Préparer** : le scénario et les tâches, à la main ou « Depuis le flow » Mapline (l’écran d’arrivée de chaque tâche est repris).
+2. **Séances** : « Nouvelle séance », puis « Ouvrir la fenêtre » pour le participant. Écrans, clics, clics à côté, clics sans effet et erreurs s’enregistrent ; l’observateur note, passe à la tâche suivante et indique la réussite. Terminer la séance au milieu d’une tâche demande son résultat. Si le prototype a changé depuis la version testée, ProtoLab le signale avant la séance.
+3. **Synthèse** : réussite et durée par tâche, clics à côté, notes, export CSV.
+
+L’enregistrement se fait dans ProtoLab, sur ce poste. Un export HTML se teste à distance, mais n’enregistre rien.
 
 ## Mise en page dans ProtoLab
 
@@ -38,7 +81,7 @@ Dans Propriétés › Mise en page, un bloc sélectionné peut être monté, des
 
 ## L’arbre du prototype
 
-L’onglet **Arbre** est le point de départ : chaque carte est un écran du parcours, et l’on y range les maquettes Figma.
+Dans la vue **Arbre**, chaque carte est un écran du parcours, et l’on y range les maquettes Figma.
 
 - **Créer l’arbre** : depuis l’arborescence Mapline (une carte par écran prévu, avec ses modales et messages), avec une carte par maquette (« Panier – vide » devient un état de « Panier »), ou vide pour créer les cartes à la main.
 - **Ranger les maquettes** : glisser une maquette du tiroir de droite sur une carte. Sur une carte vide, elle devient l’écran ; sur une carte qui a déjà son écran, un **état** (liste vide, erreur, filtre ouvert…). On peut aussi cliquer la maquette puis « Déposer ici ». Les maquettes du même nom que la carte sont rangées d’office ; les autres sont proposées (« Ranger selon les suggestions »).
@@ -50,7 +93,7 @@ Un nouvel import Mapline ajoute les nouvelles cartes sans déranger les maquette
 
 ## Les composants
 
-L’onglet **Composants** liste les composants Figma utilisés dans les écrans, rangés en **atomes**, **molécules** (qui contiennent d’autres composants) et **organismes**. Chaque réglage vaut pour toutes les instances.
+La vue **Composants** liste les composants Figma utilisés dans les écrans, rangés en **atomes**, **molécules** (qui contiennent d’autres composants) et **organismes**. Les composants React du projet sont en dessous. Chaque réglage vaut pour toutes les instances.
 
 - **Type** : détecté (bouton, champ, case à cocher, interrupteur, onglet, filtre, carte, personnalisé, statique), modifiable. Il donne la liste des états.
 - **États** : pour chacun, la variante du jeu de composants est trouvée par son nom (« State=Hover ») ou choisie dans la liste. « + État » ajoute un état personnalisé qui s’active au clic (et se désactive au clic suivant) ou au survol.
@@ -69,27 +112,21 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 
 | Zone | Contenu |
 |---|---|
-| Gauche | **Vue d’ensemble**, les écrans (ajouter des exports Figma, masquer un écran), l’arborescence Mapline, les données, les sources facultatives (contexte, specs, bibliothèque du projet) |
-| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Tester** : le prototype fonctionne comme pour un participant |
-| Droite | **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire), **Versions** (figer, mode test, export HTML) |
+| Gauche | Les écrans (en masquer un, et en chercher un à partir de 10 écrans), et **Ajouter** : écran libre, maquettes Figma, projet Mapline, données, images, bibliothèque, document de contexte, specs. On peut aussi déposer les fichiers sur la colonne. En bas, repliées, les sources déjà importées et les profils de test |
+| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne ; au clavier : flèches, Entrée, Échap). **Essayer** : le prototype fonctionne comme pour un participant. |
+| Droite | Affiché seulement quand il sert : **Propriétés** de l’élément sélectionné, **Blocs**, **Chat** et **Interactions**, ouverts par leurs boutons au-dessus de l’aperçu. **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Relier à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, reliés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire) |
 
-**Propriétés** (onglet de droite, ouvert dès qu’on sélectionne un élément) : régler sans écrire au chat. On y trouve :
+**Propriétés** (à droite, dès qu’on sélectionne un élément) : régler sans écrire au chat. D’abord l’essentiel : le texte, l’aspect, ce qui se passe au clic, les règles d’un champ, les données d’une liste. Sous **Plus de réglages** :
 
-- où mène l’élément, et son changement d’état au clic ;
-- les règles d’un champ (obligatoire, format, minimum, maximum, message, où l’enregistrer) ;
 - ce qu’affiche un texte (champ de l’élément choisi, nombre, total) ;
-- une liste : ses données, le champ de chaque texte, l’écran ouvert au clic, le tri, la recherche ;
-- quand l’élément est visible (profils, condition sur une donnée).
+- quand l’élément est visible (profils, condition sur une donnée ou une variable) ;
+- les variables et les conditions d’une action.
 
 Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’annule comme une demande.
 
-**Relier en glissant** : en mode Éditer, glissez l’élément sélectionné sur un écran de la liste de gauche.
-
 **Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
 
-**Démarrage** (en haut à gauche) : les étapes d’un prototype prêt à tester, cochées au fur et à mesure, avec un bouton pour l’étape suivante. On peut le masquer.
-
-**Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
+**Vue Arbre** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens faits en plein, liens prévus à relier en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
 
 - **Prêt pour un test ?** liste ce qui risque de gêner un participant, chaque point avec « Corriger » :
   - les écrans qu’aucun parcours n’atteint ;
@@ -101,6 +138,17 @@ Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’an
   - les images manquantes.
 - **Tout rendre interactif** fait passer le modèle sur chaque écran, ou seulement sur ceux qui n’ont encore rien. Chaque écran garde sa demande dans son historique, annulable.
 
+## Exporter un projet React
+
+Menu **… › Exporter le projet React** : un ZIP avec un projet Vite qui se lance seul (`npm install`, puis `npm run dev`, avec Node.js).
+
+- `src/screens` : un fichier par écran, en JSX lisible, ses styles à côté ;
+- `src/components` : vos composants React, tels que vous les avez importés ;
+- `src/data.ts` : les données fictives ; `src/theme.css` : les couleurs et la police ;
+- `src/proto` : un petit moteur (navigation, fenêtres, formulaires, listes, variables), à remplacer par un routeur et des services pour en faire une vraie application.
+
+Ne sont pas repris : les animations, les états dessinés dans Figma (survol, focus, erreur, chargement), les interactions Figma au survol, au glissement et au clavier, les variables Figma, le glisser-déposer des listes, le second format d’un écran et les scénarios de test. Le README du projet le rappelle.
+
 ## Ce qui passe par le modèle IA
 
 Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reçoit le plan de l’écran (calques, textes, composants), jamais une image : un modèle sans vision convient.
@@ -111,16 +159,17 @@ Seulement des demandes courtes, qui renvoient du JSON vérifié. Le modèle reç
 | États des composants | Variantes de la bibliothèque | — |
 | Données fictives | Tableau CSV ou JSON | « génère 15 demandes réalistes » |
 | Liens, règles des champs, listes, textes liés | Liens Figma s’il y en a | Le chat, élément par élément ou pour tout l’écran |
+| Blocs d’un écran | La palette | « une liste de demandes avec un filtre » |
 | Structure du parcours (facultatif) | Diagramme Mermaid du contexte | — |
 
-Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat.
+Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inconnus) est écartée et signalée. Une demande ambiguë ne change rien : le modèle pose une question. Sans connexion au modèle, tout fonctionne sauf le chat et la création d’écrans à partir d’une description.
 
 ## Modèle qui lit les images (facultatif)
 
 Avec un modèle multimodal (vision), cochez **Le modèle lit les images** dans Paramètres → Options avancées (ou `CUSTOM_VISION=1` dans le `.env`). « Tester la connexion » vérifie alors qu’il lit bien une image. Ensuite :
 
 - chaque demande du chat part avec une capture de l’écran tel qu’il s’affiche, l’élément sélectionné entouré : le modèle comprend « le bouton vert en bas » ou « la troisième carte » ;
-- dans la vue d’ensemble, **Proposer des rapprochements** montre au modèle les maquettes hors structure (12 au plus) et lui demande à quel écran prévu chacune correspond. Les propositions sont à accepter une par une. Sans vision, le bouton marche aussi, sur les textes des maquettes.
+- dans la vue Arbre, **Proposer des rapprochements** montre au modèle les maquettes hors structure (12 au plus) et lui demande à quel écran prévu chacune correspond. Les propositions sont à accepter une par une. Sans vision, le bouton marche aussi, sur les textes des maquettes.
 
 Les captures sont faites dans le navigateur et envoyées seulement au service du modèle configuré. Sans l’option, rien ne change : le modèle ne reçoit que du texte.
 
@@ -147,8 +196,8 @@ Un texte de la variante nommé « Helper text », « Message », « Erreur »…
 - **listes** : « le champ Rechercher filtre la liste », « la puce En attente filtre les demandes en attente » (un clic active ou désactive le filtre), « trie par montant décroissant » ;
 - **compteurs et totaux** : « ce texte affiche le nombre de demandes validées », « le total des montants » ;
 - **affichage conditionnel** : « le badge Urgent n’apparaît que si la priorité est Haute », « ce bouton n’est visible que pour le manager ». En mode Éditer, un élément masqué reste visible en transparence ;
-- **profils de test** (colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Tester, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
-- **scénarios** (mode Tester, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
+- **profils de test** (en bas de la colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Essayer, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
+- **scénarios** (mode Essayer, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
   - « Comme prévu » ;
   - « Listes vides » (`empty`) ;
   - « Chargement lent » (`loading`) : chaque écran affiche d’abord un squelette ;
@@ -164,7 +213,7 @@ Un fichier par objet : `demandes.csv` (séparateur `;` ou `,`, une ligne par él
 
 Déposez le fichier `.mapline` du projet. Seules ses arborescences (sitemaps) et ses flows sont lus ; s’il a plusieurs arborescences, on choisit laquelle. Elle remplace le diagramme du document de contexte pour la structure :
 
-- chaque boîte est un écran prévu, rapproché d’une frame Figma par son nom ; sans frame, il devient un écran simple (son nom, son contenu attendu, ses liens) et la vue d’ensemble le signale ;
+- chaque boîte est un écran prévu, rapproché d’une frame Figma par son nom ; sans frame, il devient un écran simple (son nom, son contenu attendu, ses liens) et la vue Arbre le signale ;
 - un écran mène à ses enfants, et un « autre chemin » (le trait pointillé de Mapline) à l’écran visé ; un élément de la maquette (bouton, composant) dont le texte est le nom de l’écran visé y mène d’office ;
 - les écrans globaux sont accessibles depuis tous les écrans ;
 - les modales et messages d’un écran sont attendus comme frames : présents dans la maquette, ils deviennent des écrans ; sinon, ils sont listés comme manquants ;
@@ -315,7 +364,7 @@ Sur Mac : télécharger `ProtoLab.app` (Intel ou Apple, macOS 12 ou plus récent
 
 Développement de l’interface : `python backend/launcher.py --no-browser` et `npm run dev` dans `frontend` (5173, relaie `/api` et `/health` vers 8030).
 
-`npm run build` produit aussi le **lecteur autonome** (`frontend/dist-player/protolab-player.js`) inséré dans les exports HTML.
+`npm run build` produit aussi le **lecteur autonome** (`frontend/dist-player/protolab-player.js`) inséré dans les exports HTML. L’export React part des fichiers de `backend/react_template` ; `proto/engine.ts` y est la copie de `frontend/src/player/engine.ts` (un test le vérifie).
 
 ### Connexion au modèle
 

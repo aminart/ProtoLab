@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowUpRight, Check, Globe, GripVertical, Layers, Loader2, MonitorSmartphone, MoreHorizontal, Network, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Check, Flag, Globe, GripVertical, Layers, Loader2, Minus, MonitorSmartphone, MoreHorizontal, Network, Plus, Sparkles, Trash2, TriangleAlert, Undo2, Wand2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
+import { usePersistentState } from "../../lib/usePersistentState";
 import type { Structure, TreeCard, TreeCardKind, TreeTrayItem, TreeView } from "../../lib/types";
 import type { Model, Screen } from "../../player/types";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useToast } from "../Toasts";
-import { Thumbnail } from "./OverviewPanel";
+import { readiness } from "./readiness";
+import { Proposals, ScreenBoard, ScreenLinks, Thumbnail, buildGraph, useMatching } from "./ScreenBoard";
+import { BatchPanel, ReadinessPanel } from "./ToolsPanels";
 
 /** What is being dragged: a mockup of the tray (or of a card), or a card to move in the tree. */
 type Dragged = { kind: "frame"; frame: string } | { kind: "card"; id: string };
@@ -16,18 +19,37 @@ const KIND_LABELS: Record<TreeCardKind, string> = { screen: "Écran", modal: "Mo
 const SCENARIO_LABELS = { empty: "Vide", error: "Erreur", loading: "Chargement" } as const;
 const STATUS = { existing: ["existant", "chip"], new: ["à faire", "chip-accent chip"], redo: ["à refaire", "chip-warning chip"] } as const;
 
+/** The panel open above the cards: what blocks a test, or the chat run on every screen. */
+export type TreeTool = "readiness" | "batch" | null;
+
 /**
- * L'arbre du prototype : les cartes (venues de Mapline ou créées à la main), sur lesquelles on
+ * Tous les écrans et leurs liens. L'arbre du prototype : les cartes (venues de Mapline ou créées à la main), sur lesquelles on
  * dépose les maquettes Figma — l'écran de la carte, puis ses états (vide, erreur, filtre ouvert…).
+ * Sans arbre, les écrans comme Mapline ou Figma les donnent, et de quoi construire l'arbre.
  */
-export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
+export function TreePanel({ projectId, model, structure, direct, llmReady, vision, missingImages, tool, onTool, onOpen, onOpenNode, onRemoved, onChanged }: {
   projectId: string;
   model: Model;
   structure: Structure;
+  /** A project fed by the Figma plugin: its screens as they come, without a tree to build. */
+  direct: boolean;
+  llmReady: boolean;
+  vision: boolean;
+  missingImages: number;
+  tool: TreeTool;
+  onTool: (tool: TreeTool) => void;
   onOpen: (screenId: string) => void;
+  onOpenNode: (screenId: string, nodeId?: string) => void;
+  onRemoved: (message: string) => Promise<void> | void;
   onChanged: () => Promise<void> | void;
 }) {
   const toast = useToast();
+  const [zoom, setZoom] = usePersistentState("tree-zoom", 1);
+  const issues = useMemo(() => readiness(model, missingImages), [model, missingImages]);
+  const warnings = issues.filter((issue) => issue.level === "warning").length;
+  const graph = useMemo(() => buildGraph(model), [model]);
+  const names = useMemo(() => new Map(structure.screens.map((screen) => [screen.id, screen.name])), [structure]);
+  const matching = useMatching({ projectId, model, structure, vision });
   const [view, setView] = useState<TreeView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragged, setDragged] = useState<Dragged | null>(null);
@@ -77,12 +99,95 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
     );
   }
 
+  const toLink = model.screens.reduce(
+    (count, screen) => count + (screen.root ? new Set(screen.links.filter((link) => link.source !== "global" && !graph.wired.get(screen.id)?.has(link.target)).map((link) => link.target)).size : 0),
+    0,
+  );
+  const linkChip = toLink > 0 && <span className="chip">{plural(toLink, "lien prévu à relier", "liens prévus à relier")}</span>;
+  const tools = (
+    <>
+      <button type="button" aria-pressed={tool === "readiness"} className={`btn-sm ${tool === "readiness" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "readiness" ? null : "readiness")}>
+        {warnings ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <Check className="h-4 w-4 text-success-text" aria-hidden />}
+        Prêt pour un test ?{warnings ? ` (${warnings})` : ""}
+      </button>
+      <button type="button" aria-pressed={tool === "batch"} className={`btn-sm ${tool === "batch" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "batch" ? null : "batch")}>
+        <Wand2 className="h-4 w-4" aria-hidden />
+        Tout rendre interactif
+      </button>
+    </>
+  );
+  const zoomer = (
+    <div className="flex items-center gap-1" role="group" aria-label="Zoom">
+      <button type="button" className="nn-icon-btn h-8 w-8" aria-label="Dézoomer" onClick={() => setZoom((value) => Math.max(0.4, +(value - 0.15).toFixed(2)))}>
+        <Minus className="h-4 w-4" aria-hidden />
+      </button>
+      <button type="button" className="min-h-[32px] min-w-[52px] rounded-md px-1 text-xs font-medium text-ink-muted hover:bg-surface-3" onClick={() => setZoom(1)} title="Revenir à 100 %">
+        {Math.round(zoom * 100)} %
+      </button>
+      <button type="button" className="nn-icon-btn h-8 w-8" aria-label="Zoomer" onClick={() => setZoom((value) => Math.min(1.3, +(value + 0.15).toFixed(2)))}>
+        <Plus className="h-4 w-4" aria-hidden />
+      </button>
+    </div>
+  );
+  const openTool = tool && (
+    <div className="mb-6 flex flex-col">
+      {tool === "readiness" && <ReadinessPanel issues={issues} onOpen={onOpenNode} />}
+      {tool === "batch" && <BatchPanel projectId={projectId} model={model} vision={vision} llmReady={llmReady} onDone={async () => void (await onChanged())} onOpen={onOpen} />}
+    </div>
+  );
+
   if (!view.exists) {
-    return <StartTree view={view} busy={busy} onCreate={(origin) => void act("create", async () => {
-      const created = await api.createTree(projectId, origin);
-      if (created.auto_placed) toast("success", `${plural(created.auto_placed, "maquette rangée", "maquettes rangées")} d’office : même nom que la carte.`);
-      return created;
-    })} />;
+    const missing = structure.screens.filter((screen) => screen.kind === "deduced" && !screen.excluded).length;
+    return (
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
+          <h1 className="text-base font-bold text-ink">Arbre</h1>
+          <p className="flex flex-wrap gap-1.5 text-xs">
+            <span className="chip">{plural(model.screens.length, "écran", "écrans")}</span>
+            {missing > 0 && <span className="chip chip-warning">{missing} sans maquette</span>}
+            {structure.missing_extras.length > 0 && <span className="chip chip-warning">{plural(structure.missing_extras.length, "modale ou message manquant", "modales ou messages manquants")}</span>}
+            {linkChip}
+          </p>
+          {tools}
+          {matching.possible && (
+            <button
+              type="button"
+              className="btn-soft btn-sm"
+              disabled={!llmReady || matching.matching !== null}
+              title={llmReady ? (vision ? "Le modèle regarde les maquettes et lit leurs textes" : "Le modèle lit les textes des maquettes") : "Configurez d’abord la connexion au modèle IA"}
+              onClick={() => void matching.propose()}
+            >
+              {matching.matching ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}
+              {matching.matching ?? "Proposer des rapprochements"}
+            </button>
+          )}
+          <span className="ml-auto">{zoomer}</span>
+        </div>
+        <div className="min-h-[480px] flex-1 overflow-auto bg-surface-2 p-6">
+          {openTool}
+          {!direct && (
+            <StartTree view={view} busy={busy} onCreate={(origin) => void act("create", async () => {
+              const created = await api.createTree(projectId, origin);
+              if (created.auto_placed) toast("success", `${plural(created.auto_placed, "maquette rangée", "maquettes rangées")} d’office : même nom que la carte.`);
+              return created;
+            })} />
+          )}
+          <div className="flex w-max min-w-full flex-col gap-8" style={{ zoom }}>
+            {matching.proposals && (
+              <Proposals items={matching.proposals} onChange={matching.setProposals} onAccept={async (item) => {
+                try {
+                  await api.updateScreen(projectId, item.screen, { frame: item.frame_id });
+                  await onChanged();
+                } catch (error) {
+                  toast("error", (error as Error).message);
+                }
+              }} />
+            )}
+            <ScreenBoard projectId={projectId} model={model} structure={structure} onOpen={onOpen} onChanged={onChanged} />
+          </div>
+        </div>
+      </main>
+    );
   }
 
   const place = (frame: string, card: string | null, role?: "screen" | "state" | "alt") => {
@@ -132,11 +237,19 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
   const suggested = view.tray.filter((item) => item.suggestion).length;
   const withoutScreen = view.cards.filter((card) => card.kind === "screen" && !card.screen).length;
 
+  const byScreen = new Map(structure.screens.map((screen) => [screen.id, screen]));
+  const linksOf = (card: TreeCard) => {
+    const screen = byScreen.get(card.id);
+    if (!screen) return null;
+    return <ScreenLinks screen={screen} modelScreen={model.screens.find((item) => item.id === card.id)} names={names} wired={graph.wired.get(card.id) ?? new Set()}
+      reachable={view.start === card.id || card.global || (graph.incoming.get(card.id) ?? 0) > 0 || screen.excluded} />;
+  };
   const cardNode = (card: TreeCard) => (
     <CardBox
       key={card.id}
       card={card}
       start={view.start === card.id}
+      links={linksOf(card)}
       screenOfFrame={screenOfFrame}
       model={model}
       dragging={dragged}
@@ -151,7 +264,11 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
       onAddChild={(name, kind) => void act("add", () => api.addCard(projectId, { name, parent: card.id, kind }))}
       onKind={(kind) => void act("kind", () => api.updateCard(projectId, card.id, { kind }))}
       onGlobal={(value) => void act("global", () => api.updateCard(projectId, card.id, value ? { is_global: true } : { is_global: false, parent: "" }))}
-      onDelete={() => void act("delete", () => api.deleteCard(projectId, card.id))}
+      onStart={() => void act("start", async () => {
+        await api.setStart(projectId, card.id);
+        return api.tree(projectId);
+      })}
+      onDelete={() => void act("delete", () => api.deleteCard(projectId, card.id)).then((done) => done && onRemoved(`Carte « ${card.name} » supprimée.`))}
       onOpen={() => onOpen(card.id)}
       onOpenState={(frame) => {
         const screen = screenOfFrame.get(frame);
@@ -177,16 +294,18 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
-          <h1 className="text-base font-bold text-ink">Arbre du prototype</h1>
+          <h1 className="text-base font-bold text-ink">Arbre</h1>
           <p className="flex flex-wrap gap-1.5 text-xs">
             <span className="chip">{view.source === "mapline" ? "Depuis Mapline" : "Cartes créées à la main"}</span>
             <span className={`chip ${withoutScreen ? "chip-warning" : "chip-success"}`}>
               {withoutScreen ? plural(withoutScreen, "carte sans maquette", "cartes sans maquette") : "Chaque carte a sa maquette"}
             </span>
             <span className="chip">{plural(view.placed, "maquette rangée", "maquettes rangées")} sur {view.frames}</span>
+            {linkChip}
           </p>
+          {tools}
           <form
             className="ml-auto flex items-center gap-2"
             onSubmit={(event) => {
@@ -213,6 +332,7 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
             <option value="frames">Une carte par maquette</option>
             <option value="empty">Arbre vide</option>
           </select>
+          {zoomer}
         </div>
 
         <div
@@ -224,6 +344,7 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
             if (item?.kind === "card") void act("move", () => api.updateCard(projectId, item.id, { parent: "" }));
           }}
         >
+          {openTool}
           {view.cards.length === 0 ? (
             <div className="mx-auto max-w-md rounded-xl border-[1.5px] border-dashed border-line-strong p-8 text-center">
               <Network className="mx-auto h-8 w-8 text-ink-subtle" aria-hidden />
@@ -231,7 +352,7 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
               <p className="hint mt-1">Une carte = un écran du parcours. Nommez-la en haut (« Connexion »), puis glissez-y sa maquette depuis le tiroir.</p>
             </div>
           ) : (
-            <div className="inline-flex min-w-full flex-col items-center gap-10">
+            <div className="inline-flex min-w-full flex-col items-center gap-10" style={{ zoom }}>
               <div className="ov-tree">{branch(null)}</div>
               {globals.length > 0 && (
                 <div className="flex flex-col items-center gap-3">
@@ -245,7 +366,7 @@ export function TreePanel({ projectId, model, structure, onOpen, onChanged }: {
             </div>
           )}
         </div>
-      </section>
+      </main>
 
       <Tray
         items={view.tray}
@@ -292,13 +413,12 @@ function StartTree({ view, busy, onCreate }: { view: TreeView; busy: string | nu
     { origin: "empty" as const, title: "Partir de zéro", text: "Créez les cartes à la main, puis glissez-y les maquettes.", disabled: false },
   ];
   return (
-    <div className="flex flex-1 items-start justify-center overflow-y-auto bg-surface-2 p-6 sm:p-10">
-      <div className="w-full max-w-3xl">
-        <h1 className="text-xl font-bold text-ink">Construire l’arbre du prototype</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">
-          L’arbre range vos maquettes par écran : chaque carte reçoit la maquette de l’écran, puis ses états (liste vide, erreur, filtre ouvert…). Les liens entre écrans se déduisent de l’arbre.
+    <section className="mb-8 max-w-4xl rounded-xl border border-line bg-surface p-4" aria-labelledby="start-tree">
+        <h2 id="start-tree" className="text-sm font-bold text-ink">Construire l’arbre du prototype</h2>
+        <p className="mt-1 text-[13px] text-ink-muted">
+          L’arbre range vos maquettes par écran, avec leurs états (liste vide, erreur, filtre ouvert…). Les liens entre écrans s’en déduisent.
         </p>
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
           {choices.map((choice) => (
             <button
               key={choice.origin}
@@ -312,14 +432,14 @@ function StartTree({ view, busy, onCreate }: { view: TreeView; busy: string | nu
             </button>
           ))}
         </div>
-      </div>
-    </div>
+    </section>
   );
 }
 
-function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragStart, onDragEnd, onDropFrame, onPlacePicked, onUnplace, onRenameState, onRename, onAddChild, onKind, onGlobal, onDelete, onOpen, onOpenState }: {
+function CardBox({ card, start, links, screenOfFrame, model, dragging, picked, onDragStart, onDragEnd, onDropFrame, onPlacePicked, onUnplace, onRenameState, onRename, onAddChild, onKind, onGlobal, onStart, onDelete, onOpen, onOpenState }: {
   card: TreeCard;
   start: boolean;
+  links: ReactNode;
   screenOfFrame: Map<string, Screen>;
   model: Model;
   dragging: Dragged | null;
@@ -334,6 +454,7 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
   onAddChild: (name: string, kind: TreeCardKind) => void;
   onKind: (kind: TreeCardKind) => void;
   onGlobal: (value: boolean) => void;
+  onStart: () => void;
   onDelete: () => void;
   onOpen: () => void;
   onOpenState: (frame: string) => void;
@@ -409,6 +530,7 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
             <div className="absolute right-0 top-8 z-20 w-56 rounded-lg border border-line bg-surface p-1 text-[13px] shadow-lg" onMouseLeave={() => setMenu(false)}>
               <MenuItem onClick={() => { setMenu(false); setRenaming(true); }}>Renommer</MenuItem>
               <MenuItem onClick={() => { setMenu(false); onOpen(); }}><ArrowUpRight className="h-4 w-4" aria-hidden />Ouvrir l’écran</MenuItem>
+              {!start && <MenuItem onClick={() => { setMenu(false); onStart(); }}><Flag className="h-4 w-4" aria-hidden />Commencer le test ici</MenuItem>}
               <MenuItem onClick={() => { setMenu(false); onGlobal(!card.global); }}><Globe className="h-4 w-4" aria-hidden />{card.global ? "Ne plus être global" : "Écran global (menu, compte…)"}</MenuItem>
               <label className="flex items-center gap-2 px-2 py-1.5 text-ink-muted">
                 S’ouvre comme
@@ -431,7 +553,7 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
             onDragEnd={onDragEnd}
             {...zone("screen")}
           >
-            <button type="button" className="mx-auto block" onClick={onOpen} aria-label={`Ouvrir ${card.name}`}>
+            <button type="button" className="mx-auto block" onClick={onOpen} aria-label={`Ouvrir l’écran ${card.name}`}>
               <Thumbnail model={model} screen={screen} width={112} maxHeight={120} />
             </button>
             <p className="truncate border-t border-line bg-surface px-2 py-1 text-[11px] text-ink-muted" title={card.screen_name ?? ""}>{card.screen_name}</p>
@@ -472,6 +594,8 @@ function CardBox({ card, start, screenOfFrame, model, dragging, picked, onDragSt
             )}
           </div>
         )}
+
+        {links}
 
         {/* After the states: appearing during a drag, it does not push the zone under the pointer. */}
         {card.screen && card.kind === "screen" && (

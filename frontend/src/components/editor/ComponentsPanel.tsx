@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Atom, Boxes, Check, ClipboardCopy, Component, Library, Loader2, MousePointerClick, Plus, RotateCcw, Search, Shapes, Undo2, X } from "lucide-react";
+import { Atom, Boxes, Check, ClipboardCopy, Code2, Component, Library, Loader2, MousePointerClick, Pencil, Plus, RotateCcw, Search, Shapes, Trash2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
-import type { ComponentChange, ComponentItem, ComponentStateRow, ComponentsView } from "../../lib/types";
+import { compileFiles, compileSource } from "../../lib/reactFiles";
+import type { ComponentChange, ComponentItem, ComponentStateRow, ComponentsView, ReactView } from "../../lib/types";
 import { Player, ScaledFrame } from "../../player/Player";
 import { applyLook, type ComponentSetting } from "../../player/components";
-import type { Model, PNode, Screen, Variant } from "../../player/types";
+import type { Model, ReactBundle } from "../../player/types";
 import { adaptVariant, sameProps } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ErrorBoundary } from "../ErrorBoundary";
+import { importMessage } from "../LibraryFiles";
 import { useToast } from "../Toasts";
+import { AddMenu } from "../ui";
+import { LinkSheet, ReactComponentSheet, SourceEditor, propsOf, statusOf } from "./ReactSheets";
+import { previewModel, standalone } from "./componentPreview";
 
 const LEVELS = [
   ["organism", "Organismes", Boxes],
@@ -40,107 +45,173 @@ const TEXT_PROPERTIES = ["color", "fontSize", "fontWeight", "opacity"];
 
 type Styles = Record<string, Record<string, string>>;
 
+type Choice = { type: "figma"; key: string } | { type: "react"; id: string } | { type: "write"; path: string | null };
+type Side = "look" | "react";
+
 /**
- * La bibliothèque du prototype : chaque composant (bouton, champ, carte, composant personnalisé…)
- * réglé une fois pour toutes ses instances — la variante de chaque état, l'animation entre états
- * et les retouches d'apparence, sans réimporter Figma.
+ * Les composants du projet, ceux de Figma et ceux de React. Un composant Figma se règle une fois pour
+ * toutes ses instances : son apparence (variante de chaque état, animation, retouches) ou le composant
+ * React qui le remplace. Rien n'est relié sans validation.
  */
-export function ComponentsPanel({ projectId, model, onChanged }: { projectId: string; model: Model; onChanged: () => Promise<void> | void }) {
+export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { projectId: string; model: Model; onChanged: () => Promise<void> | void; onRemoved: (message: string) => Promise<void> | void }) {
   const toast = useToast();
   const [view, setView] = useState<ComponentsView | null>(null);
-  const [current, setCurrent] = useState<string | null>(null);
+  const [react, setReact] = useState<ReactView | null>(null);
+  const [bundle, setBundle] = useState<ReactBundle | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  // null: what suits the component, React once linked, its look otherwise.
+  const [side, setSide] = useState<Side | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
 
+  const refreshReact = useCallback(async (loaded: ReactView) => {
+    setBundle(await api.reactBundle(projectId));
+    setReact(loaded);
+  }, [projectId]);
+
   useEffect(() => {
     let cancelled = false;
-    api.components(projectId).then((loaded) => {
+    Promise.all([api.components(projectId), api.react(projectId), api.reactBundle(projectId)]).then(([components, loaded, files]) => {
       if (cancelled) return;
-      setView(loaded);
-      setCurrent((key) => key ?? (loaded.items.find((entry) => entry.used) ?? loaded.items[0])?.key ?? null);
+      setView(components);
+      setReact(loaded);
+      setBundle(files);
     }).catch((error: Error) => toast("error", error.message));
     return () => {
       cancelled = true;
     };
   }, [projectId, toast]);
 
-  const change = useCallback(async (key: string, update: ComponentChange) => {
+  /** Runs a change, then shows it here and in the prototype. */
+  const run = useCallback(async <T,>(task: () => Promise<T>): Promise<T | null> => {
     setBusy(true);
     try {
-      setView(await api.updateComponent(projectId, key, update));
+      const result = await task();
       await onChanged();
+      return result;
     } catch (error) {
       toast("error", (error as Error).message);
+      return null;
     } finally {
       setBusy(false);
     }
-  }, [projectId, onChanged, toast]);
+  }, [onChanged, toast]);
 
-  if (!view) {
+  const changeLook = (key: string, update: ComponentChange) => run(async () => setView(await api.updateComponent(projectId, key, update)));
+  const changeReact = (task: () => Promise<ReactView>) => run(async () => {
+    const loaded = await task();
+    await refreshReact(loaded);
+    return loaded;
+  });
+
+  const importReact = (files: File[]) => changeReact(async () => {
+    const { files: compiled, errors } = await compileFiles(files);
+    if (!compiled.length) throw new Error(`Aucun fichier importé. ${errors.map((item) => `${item.file} : ${item.message}`).join(" ; ")}`);
+    const loaded = await api.addReactFiles(projectId, compiled);
+    if (errors.length) toast("error", `${plural(errors.length, "fichier non lu", "fichiers non lus")} : ${errors.slice(0, 3).map((item) => `${item.file} (${item.message})`).join(" ; ")}`);
+    else toast("success", `${plural(compiled.length, "fichier importé", "fichiers importés")}, ${plural(loaded.components.length, "composant trouvé", "composants trouvés")}.`);
+    return loaded;
+  });
+  const importLibrary = (files: File[]) => run(async () => {
+    const result = (await api.uploadLibrary(projectId, files)) as { import_errors?: { file: string; message: string }[]; imported?: number };
+    const message = importMessage(result.imported ?? files.length, result.import_errors);
+    toast(message.tone, message.text);
+    setView(await api.components(projectId));
+    await refreshReact(await api.react(projectId));
+  });
+
+  if (!view || !react) {
     return (
       <div className="flex flex-1 items-center justify-center p-10 text-ink-muted">
-        <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+        <Loader2 className="h-5 w-5 animate-spin" aria-label="Chargement" />
       </div>
     );
   }
-  if (!view.items.length) {
-    return (
-      <div className="flex flex-1 items-start justify-center bg-surface-2 p-10">
-        <div className="max-w-md text-center">
-          <Component className="mx-auto h-8 w-8 text-ink-subtle" aria-hidden />
-          <p className="mt-3 font-semibold text-ink">Aucun composant dans les maquettes</p>
-          <p className="hint mt-1">Les instances de composants Figma des écrans apparaissent ici. Importez la bibliothèque pour retrouver leurs états (survol, erreur, désactivé…).</p>
-        </div>
-      </div>
-    );
-  }
-  const item = view.items.find((entry) => entry.key === current) ?? view.items[0];
+
   const words = query.trim().toLowerCase();
   const matching = (entry: ComponentItem) => !words || entry.name.toLowerCase().includes(words) || entry.kind_label.toLowerCase().includes(words);
   const groups = [
-    ...LEVELS.map(([level, label, Icon]) => ({ id: level, label, Icon, items: view.items.filter((entry) => entry.used && entry.level === level && matching(entry)) })),
+    ...LEVELS.map(([level, label, Icon]) => ({ id: level as string, label: label as string, Icon, items: view.items.filter((entry) => entry.used && entry.level === level && matching(entry)) })),
     { id: "library", label: "Bibliothèque · pas encore utilisés", Icon: Library, items: view.items.filter((entry) => !entry.used && matching(entry)) },
   ];
+  const reacts = react.components.filter((entry) => !words || entry.name.toLowerCase().includes(words));
+
+  const known = choice?.type === "figma" ? view.items.some((entry) => entry.key === choice.key) : choice?.type === "react" ? react.components.some((entry) => entry.id === choice.id) : choice !== null;
+  const first = view.items.find((entry) => entry.used) ?? view.items[0];
+  const current: Choice | null = known ? choice : first ? { type: "figma", key: first.key } : react.components.length ? { type: "react", id: react.components[0].id } : null;
+  const item = current?.type === "figma" ? view.items.find((entry) => entry.key === current.key) : undefined;
+  const component = current?.type === "react" ? react.components.find((entry) => entry.id === current.id) : undefined;
+  const figma = item && react.figma.find((entry) => entry.key === item.key);
+  const status = figma && statusOf(figma, react);
+  const linkedTo = item && react.components.find((entry) => entry.id === react.links[item.key]?.component);
+  const shownSide: Side = side ?? (linkedTo ? "react" : "look");
+  const pick = (next: Choice) => {
+    setChoice(next);
+    setSide(null);
+  };
+  const row = (on: boolean) => `flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left ${on ? "bg-accent-soft" : "hover:bg-surface-3"}`;
+  const heading = "flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle";
+
+  const sides = (
+    <div className="inline-flex h-9 shrink-0 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Ce que l’on règle">
+      {([["look", "Apparence"], ["react", "React"]] as const).map(([value, label]) => (
+        <button key={value} type="button" aria-pressed={shownSide === value} onClick={() => setSide(value)}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium ${shownSide === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>
+          {label}
+          {value === "react" && linkedTo && <Check className="h-3.5 w-3.5 text-success-text" aria-label="relié" />}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <nav className="border-b border-line bg-surface lg:w-[280px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r" aria-label="Composants">
         <div className="border-b border-line px-4 py-3">
-          <h1 className="text-base font-bold text-ink">Composants</h1>
-          <p className="hint mt-0.5">Réglés une fois, appliqués à toutes les instances.</p>
-          <label className="relative mt-2 block">
-            <span className="sr-only">Chercher un composant</span>
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
-            <input className="input-area h-9 py-0 pl-8 text-[13px]" placeholder="Chercher…" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-base font-bold text-ink">Composants</h1>
+            <AddMenu busy={busy} groups={[[
+              { label: "Composants React", hint: ".tsx, .jsx, .ts, .js, .css", icon: <Code2 className="h-4 w-4" />, files: { accept: ".tsx,.jsx,.ts,.js,.mjs,.css", multiple: true, folder: true, onFiles: (files) => void importReact(files) } },
+              { label: "Écrire un composant React", icon: <Pencil className="h-4 w-4" />, onPick: () => pick({ type: "write", path: null }) },
+            ], [
+              { label: "Bibliothèque Figma", hint: "Ses variantes et ses états (.json, .zip)", icon: <Library className="h-4 w-4" />, files: { accept: ".json,.zip,application/json,application/zip", multiple: true, folder: true, onFiles: (files) => void importLibrary(files) } },
+            ]]} />
+          </div>
+          {view.items.length + react.components.length > 0 && (
+            <label className="relative mt-2 block">
+              <span className="sr-only">Chercher un composant</span>
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
+              <input className="input-area h-9 py-0 pl-8 text-[13px]" placeholder="Chercher…" value={query} onChange={(event) => setQuery(event.target.value)} />
+            </label>
+          )}
         </div>
         {groups.map(({ id: level, label, Icon, items }) => {
           if (!items.length) return null;
           return (
             <section key={level} className="px-2 py-2">
-              <h2 className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
+              <h2 className={heading}>
                 <Icon className="h-3.5 w-3.5" aria-hidden />
                 {label}
               </h2>
               <ul>
                 {items.map((entry) => {
                   const ok = entry.reviewed || !entry.missing_states.length;
+                  const on = entry.key === item?.key;
+                  const source = react.figma.find((other) => other.key === entry.key);
+                  const state = source && react.components.length ? statusOf(source, react) : null;
                   return (
                     <li key={entry.key}>
-                      <button
-                        type="button"
-                        aria-current={entry.key === item.key ? "true" : undefined}
-                        onClick={() => setCurrent(entry.key)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left ${entry.key === item.key ? "bg-accent-soft" : "hover:bg-surface-3"}`}
-                      >
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-warning"}`} aria-label={ok ? "Réglé" : "À vérifier"} />
+                      <button type="button" aria-current={on ? "true" : undefined} onClick={() => pick({ type: "figma", key: entry.key })} className={row(on)}>
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-warning"}`} role="img" aria-label={ok ? "Réglé" : "À vérifier"} title={ok ? "Réglé" : "Des états manquent : à vérifier"} />
                         <span className="min-w-0 flex-1">
-                          <span className={`block truncate text-sm font-medium ${entry.key === item.key ? "text-accent-ink" : "text-ink"}`}>{entry.name}</span>
+                          <span className={`block truncate text-sm font-medium ${on ? "text-accent-ink" : "text-ink"}`}>{entry.name}</span>
                           <span className="block truncate text-[12px] text-ink-muted">
                             {entry.kind_label}{entry.used ? ` · ×${entry.count}` : ""}
                             {entry.overrides > 0 && ` · ${plural(entry.overrides, "retouche", "retouches")}`}
                           </span>
                         </span>
+                        {state?.label === "Relié" && <span className="chip chip-success shrink-0 px-2 py-0 text-[11px]">React</span>}
+                        {state?.label === "À confirmer" && <span className="chip chip-warning shrink-0 px-2 py-0 text-[11px]" title="Un composant React est proposé">React ?</span>}
                       </button>
                     </li>
                   );
@@ -149,17 +220,109 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
             </section>
           );
         })}
+        {(reacts.length > 0 || react.files.length > 0) && (
+          <section className="px-2 py-2">
+            <h2 className={heading}>
+              <Code2 className="h-3.5 w-3.5" aria-hidden />
+              Composants React
+            </h2>
+            <ul>
+              {reacts.map((entry) => {
+                const on = component?.id === entry.id;
+                return (
+                  <li key={entry.id}>
+                    <button type="button" className={row(on)} aria-current={on ? "true" : undefined} onClick={() => pick({ type: "react", id: entry.id })}>
+                      <span className="min-w-0 flex-1">
+                        <span className={`block truncate text-sm font-medium ${on ? "text-accent-ink" : "text-ink"}`} title={entry.file}>{entry.name}</span>
+                        <span className="block truncate text-[12px] text-ink-muted">{plural(propsOf(entry).length, "propriété", "propriétés")}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {!react.components.length && <p className="hint px-2">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
+            {react.files.length > 0 && (
+              <details className="px-2 pt-1 text-xs text-ink-subtle">
+                <summary className="cursor-pointer">{plural(react.files.length, "fichier", "fichiers")}</summary>
+                <ul className="mt-1 flex flex-col gap-1">
+                  {react.files.map((file) => (
+                    <li key={file.path} className="flex items-center gap-2">
+                      <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" title={file.path} onClick={() => pick({ type: "write", path: file.path })}>{file.path}</button>
+                      <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label={`Retirer ${file.path}`} disabled={busy} onClick={() => void changeReact(() => api.deleteReactFile(projectId, file.path)).then((done) => done && onRemoved(`« ${file.path} » retiré.`))}>
+                        <Trash2 className="h-3 w-3" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
       </nav>
-      <ComponentSheet key={item.key} item={item} view={view} model={model} busy={busy} onChange={(update) => change(item.key, update)} onOpen={setCurrent} />
+
+      {item && shownSide === "look" ? (
+        <ComponentSheet key={item.key} item={item} view={view} model={model} busy={busy} sides={sides} linkedTo={linkedTo?.name} onChange={async (update) => void (await changeLook(item.key, update))} onOpen={(key) => pick({ type: "figma", key })} />
+      ) : (
+        <main className="min-h-0 min-w-0 flex-1 bg-surface-2 lg:overflow-y-auto">
+          {item && (
+            <header className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-6 py-4">
+              <h2 className="min-w-0 truncate text-lg font-bold text-ink">{item.name}</h2>
+              {status && react.components.length > 0 && <span className={`chip ${status.tone}`}>{status.label}</span>}
+              <span className="hint flex-1">{item.count ? plural(item.count, "utilisation dans les écrans", "utilisations dans les écrans") : "Pas encore utilisé dans les écrans"}</span>
+              {sides}
+            </header>
+          )}
+          <div className="mx-auto flex max-w-[960px] flex-col gap-5 p-4 sm:p-6">
+            {current?.type === "write" ? (
+              <SourceEditor key={current.path ?? "nouveau"} projectId={projectId} path={current.path} known={react.files.map((file) => file.path)} busy={busy}
+                onSave={async (path, source) => {
+                  const loaded = await changeReact(async () => api.addReactFiles(projectId, [await compileSource(path, source)]));
+                  const made = loaded?.components.find((entry) => entry.file === path);
+                  if (made) pick({ type: "react", id: made.id });
+                  if (loaded) toast("success", made ? `« ${made.name} » enregistré.` : "Fichier enregistré.");
+                }} />
+            ) : figma && bundle ? (
+              <LinkSheet key={figma.key + (react.links[figma.key]?.component ?? "")} item={figma} view={react} bundle={bundle} model={model} busy={busy}
+                onLink={(link) => {
+                  setSide("react");
+                  void changeReact(() => api.linkReact(projectId, figma.key, link));
+                }}
+                onUnlink={() => {
+                  setSide("react");
+                  void changeReact(() => api.unlinkReact(projectId, figma.key));
+                }} />
+            ) : component && bundle ? (
+              <ReactComponentSheet key={component.id} component={component} bundle={bundle} model={model} busy={busy}
+                onSource={() => pick({ type: "write", path: component.file })}
+                onProps={(props) => changeReact(() => api.setReactProps(projectId, component.id, props))} />
+            ) : (
+              <div className="card flex flex-col items-start gap-3 p-6">
+                <Component className="h-6 w-6 text-ink-subtle" aria-hidden />
+                <h2 className="text-lg font-bold text-ink">Pas encore de composant</h2>
+                <p className="max-w-[620px] text-sm leading-normal text-ink-muted">
+                  Ceux de vos maquettes et de votre bibliothèque Figma apparaissent ici. Avec « Ajouter », importez aussi vos composants React, ou écrivez-en un : vous pourrez les poser sur un écran libre, et les relier à vos composants Figma.
+                </p>
+                <p className="hint max-w-[620px]">Le code React tourne dans un cadre isolé, sans accès au réseau ni à vos autres données.</p>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
     </div>
   );
 }
 
-function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
+/** L'apparence d'un composant Figma, état par état. */
+function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, onOpen }: {
   item: ComponentItem;
   view: ComponentsView;
   model: Model;
   busy: boolean;
+  /** The « Apparence / React » switch. */
+  sides: ReactNode;
+  /** The React component drawn instead of the layers. */
+  linkedTo?: string;
   onChange: (update: ComponentChange) => Promise<void>;
   onOpen: (key: string) => void;
 }) {
@@ -208,7 +371,7 @@ function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
   const variantLabel = (props: Record<string, string>) => Object.entries(props).map(([key, value]) => `${key}=${value}`).join(", ");
 
   return (
-    <section className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface-2">
+    <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface-2">
       <header className="border-b border-line bg-surface px-6 py-4">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -230,6 +393,10 @@ function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
             )}
             {item.parts.length > 0 && <p className="hint mt-1">Les états de {item.name} pilotent ceux de ses composants ; un clic sur un composant intérieur agit d’abord sur lui.</p>}
           </div>
+          {sides}
+        </div>
+        {linkedTo && <p className="mt-3 rounded-lg bg-surface-3 px-3 py-2 text-[13px] text-ink-muted">Le composant React « {linkedTo} » est dessiné à la place des calques. L’apparence réglée ici sert de secours, ou si vous retirez le lien.</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-[13px] text-ink-muted">
             Type
             <select className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={item.kind} onChange={(event) => void onChange({ kind: event.target.value })}>
@@ -251,7 +418,8 @@ function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-6" role="tablist" aria-label="États">
+      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-6">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="États">
         {item.states.map((row) => (
           <button key={row.id} type="button" role="tab" aria-selected={row.id === state.id} onClick={() => setStateId(row.id)}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${row.id === state.id ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}>
@@ -260,6 +428,7 @@ function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
             {row.custom && <span className="text-[11px] text-ink-subtle">({row.trigger === "hover" ? "survol" : "clic"})</span>}
           </button>
         ))}
+        </div>
         {item.kind !== "none" && (newState ? (
           <form className="ml-2 flex items-center gap-1 py-1.5" onSubmit={(event) => {
             event.preventDefault();
@@ -391,7 +560,7 @@ function ComponentSheet({ item, view, model, busy, onChange, onOpen }: {
       >
         <p>Les retouches d’apparence et les variantes choisies à la main sont retirées : chaque état reprend la variante trouvée par son nom. Le type, l’animation et les états personnalisés restent.</p>
       </ConfirmDialog>
-    </section>
+    </main>
   );
 }
 
@@ -468,28 +637,6 @@ function Preview({ title, hint, icon, children }: { title: string; hint: string;
       <div className="flex min-h-[160px] items-center justify-center bg-[#FFFFFF] p-2"><div className="w-full"><ErrorBoundary fallback={<p className="p-4 text-center text-[13px] text-[#475467]">Aperçu indisponible pour ce composant.</p>}>{children}</ErrorBoundary></div></div>
     </div>
   );
-}
-
-/** The instance, alone, without its place in the screen. */
-function standalone(instance: PNode): PNode {
-  const style = { ...instance.style };
-  for (const key of ["position", "left", "top", "right", "bottom", "margin", "alignSelf", "flex", "flexGrow"]) delete style[key];
-  if (style.width === "100%" || !style.width) style.width = "240px";
-  return { ...instance, style, nav: undefined };
-}
-
-function previewModel(model: Model, root: PNode, setting: ComponentSetting | null, key: string, libraryVariants?: Variant[]): Model {
-  const width = Math.min(parseFloat(root.style.width ?? "320") || 320, 560) + 48;
-  const height = Math.min(parseFloat(root.style.height ?? "120") || 120, 600) + 48;
-  const screen: Screen = {
-    id: "__component", name: "Composant", module: "", kind: "figma", width, height, links: [], behaviors: {}, groups: [],
-    root: { id: "__wrap", name: "Aperçu", type: "box", style: { display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", width: `${width}px`, minHeight: `${height}px`, boxSizing: "border-box", backgroundColor: "#FFFFFF" }, children: [root] },
-  };
-  return {
-    ...model, start: screen.id, screens: [screen], modules: [],
-    variants: libraryVariants ? { ...(model.variants ?? {}), [key]: libraryVariants } : model.variants,
-    components: setting ? { ...(model.components ?? {}), [key]: setting } : model.components,
-  };
 }
 
 function StaticPreview({ item, model, setting, state }: { item: ComponentItem; model: Model; setting: ComponentSetting; state: ComponentStateRow }) {

@@ -1,12 +1,10 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 export function ConfirmDialog({
-  open,
-  title,
-  children,
   confirmLabel,
   onConfirm,
-  onCancel,
+  children,
+  ...dialog
 }: {
   open: boolean;
   title: string;
@@ -15,6 +13,37 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  return (
+    <Dialog {...dialog} body={children}>
+      <button type="button" className="btn bg-[#B42318] text-white hover:bg-[#912018]" onClick={onConfirm}>
+        {confirmLabel}
+      </button>
+    </Dialog>
+  );
+}
+
+/** A question with a few answers of equal weight, none of them given in advance. */
+export function ChoiceDialog({ choices, onChoose, children, ...dialog }: {
+  open: boolean;
+  title: string;
+  children: ReactNode;
+  choices: { id: string; label: string }[];
+  onChoose: (id: string) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Dialog {...dialog} body={children}>
+      {choices.map((choice) => (
+        <button key={choice.id} type="button" className="btn-secondary" onClick={() => onChoose(choice.id)}>
+          {choice.label}
+        </button>
+      ))}
+    </Dialog>
+  );
+}
+
+/** `body` explains, `children` are the answers; « Annuler » has the focus. */
+function Dialog({ open, title, body, onCancel, children }: { open: boolean; title: string; body: ReactNode; onCancel: () => void; children: ReactNode }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -41,14 +70,12 @@ export function ConfirmDialog({
         <h2 id="confirm-title" className="text-xl font-bold text-ink">
           {title}
         </h2>
-        <div className="mt-3 text-sm leading-relaxed text-ink-muted">{children}</div>
+        <div className="mt-3 text-sm leading-relaxed text-ink-muted">{body}</div>
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button ref={cancelRef} type="button" className="btn-secondary" onClick={onCancel}>
             Annuler
           </button>
-          <button type="button" className="btn bg-[#B42318] text-white hover:bg-[#912018]" onClick={onConfirm}>
-            {confirmLabel}
-          </button>
+          {children}
         </div>
       </div>
     </div>

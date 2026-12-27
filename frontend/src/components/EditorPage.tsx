@@ -1,57 +1,55 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Component, Download, Layers, Maximize2, MousePointerClick, Pencil, Play, RotateCcw } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Layers, ListChecks, Maximize2, MessageSquare, MousePointerClick, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
-import { api, downloadExport } from "../lib/api";
+import { api, downloadExport, downloadReact } from "../lib/api";
 import { captureElement, compareWithReference } from "../lib/capture";
 import { SCENARIOS } from "../player/TestShell";
 import type { Scenario } from "../player/types";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
-import type { ChatEntry, HistoryView, ProjectOverview, Structure, VersionInfo } from "../lib/types";
-import { ConfirmDialog } from "./ConfirmDialog";
+import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, ProjectOverview, Structure } from "../lib/types";
 import { ChatPanel } from "./editor/ChatPanel";
-import { findNode } from "./editor/describe";
+import { currentTarget, findNode, findParent } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
 import { LeadsTo } from "./editor/LeadsTo";
-import { PropertiesPanel } from "./editor/PropertiesPanel";
+import { LayoutChanges, PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
-import type { Step } from "./editor/GettingStarted";
-import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
-import { InteractionsPanel, VersionsPanel } from "./editor/SidePanels";
+import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { TreePanel } from "./editor/TreePanel";
-import { StepsBar, type StepId, type StepInfo } from "./editor/StepsBar";
-import { ComponentsPanel } from "./editor/ComponentsPanel";
+import { TreePanel, type TreeTool } from "./editor/TreePanel";
+import { ViewsBar, type ViewInfo } from "./editor/ViewsBar";
+import { ScreenSettings } from "./editor/BlockSettings";
+import { copy, drop, find, move, childrenOf, patch, placeOf, put, type Spot } from "./editor/blocks";
+import { CanvasLayer, labelOf, rootOf, type CanvasHandle } from "./editor/CanvasLayer";
+import { LinkTray } from "./editor/LinkTray";
+import { Fold, Palette } from "./editor/Palette";
+import { useBlocks } from "./editor/useBlocks";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { NewFreeScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
+import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
 import { usePersistentState } from "../lib/usePersistentState";
-import { BusyButton, FileDrop } from "./ui";
+import { FileDrop } from "./ui";
 
-type Tab = "properties" | "chat" | "interactions" | "versions";
+// Loaded when opened: it brings the compiler of React components.
+const ComponentsPanel = lazy(() => import("./editor/ComponentsPanel").then((module) => ({ default: module.ComponentsPanel })));
+
+type Tab = "properties" | "add" | "chat" | "interactions";
 
 /**
- * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : un clic sélectionne ;
- * Tester : le prototype fonctionne), et à droite le chat, la liste des interactions et les versions.
+ * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : on choisit, déplace, écrit et
+ * relie sur l'écran même ; Essayer : le prototype fonctionne), et à droite ce qui règle l'élément
+ * choisi, les blocs à ajouter, le chat et la liste des interactions. Les tests avec
+ * des participants, et les versions figées, sont dans l'onglet Tests.
  */
-function wiredCount(screen: Model["screens"][number]): number {
-  let count = 0;
-  const visit = (node: PNode | null | undefined) => {
-    if (!node) return;
-    if (node.nav) count++;
-    node.children?.forEach(visit);
-  };
-  visit(screen.root);
-  return count;
-}
-
-export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries }: {
+export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: {
   projectId: string;
   llmReady: boolean;
   /** The model reads images: the chat sends a capture of the screen. */
   vision: boolean;
   onTest: (versionId: string | null) => void;
   onSettings: () => void;
-  onLibraries: () => void;
 }) {
   const toast = useToast();
   const player = useRef<PlayerHandle>(null);
@@ -59,21 +57,50 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [structure, setStructure] = useState<Structure | null>(null);
   const [model, setModel] = useState<Model | null>(null);
-  const [screenId, setScreenId] = useState<string | null>(null);
   const [mode, setMode] = useState<"edit" | "test">("edit");
-  const [overview, setOverview] = useState(false);
-  const [tool, setTool] = useState<OverviewTool>(null);
+  const [tool, setTool] = useState<TreeTool>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
   const [scenario, setScenario] = useState<Scenario>("normal");
   const [device, setDevice] = useState<Device>("auto");
   const [testVars, setTestVars] = useState<Record<string, string>>({});
   const [profile, setProfile] = useState<string | null>(null);
-  const [selection, setSelection] = useState<PNode | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const canvas = useRef<CanvasHandle>(null);
+  const [linking, setLinking] = useState(false);
+  const [linkOver, setLinkOver] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  // Closed on a free screen with nothing selected, where the blocks show by themselves.
+  const [quiet, setQuiet] = useState(false);
   const [tab, setTab] = useState<Tab>("properties");
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [toDelete, setToDelete] = useState<VersionInfo | null>(null);
-  const [view, setView] = usePersistentState<"tree" | "components" | "screens" | "data">(`view:${projectId}`, "tree");
+  const [storedView, storeView] = usePersistentState<ViewId | "react">(`view:${projectId}`, "screens");
+  const [storedScreen, storeScreen] = usePersistentState<string | null>(`screen:${projectId}`, null);
+  const route = useRoute();
+  // « React » was a view of its own, now part of « Composants ».
+  const view: ViewId = route?.view ?? (storedView === "react" ? "components" : storedView);
+  const screenId = route?.screen ?? storedScreen;
+  const place = useRef({ view, screen: screenId });
+  place.current = { view, screen: screenId };
+  /** Shows a view, a screen. « replace »: without a step for the Back button. */
+  const show = useCallback((change: { view?: ViewId; screen?: string | null }, replace = false) => {
+    const next = { ...place.current, ...change };
+    place.current = next;
+    storeView(next.view);
+    storeScreen(next.screen);
+    // Something that ends after one has left the editor does not bring back to it.
+    const now = parseRoute(window.location.hash);
+    if (now?.page === "editor" && now.project === projectId) navigate({ page: "editor", project: projectId, ...next }, replace);
+  }, [projectId, storeView, storeScreen]);
+  const setView = useCallback((next: ViewId) => show({ view: next }), [show]);
+  useEffect(() => {
+    storeView(view);
+    if (screenId) storeScreen(screenId);
+  }, [view, screenId, storeView, storeScreen]);
+  // The left column can be folded, to leave the room to a wide screen.
+  const [column, setColumn] = usePersistentState("screens-column", true);
+  const [fullSize, setFullSize] = usePersistentState("preview-full", false);
+  const [room, setRoom] = useState(0);
   // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
   const openedDirect = useRef(false);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
@@ -91,7 +118,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
       try {
         if (window.localStorage.getItem(seen) === null) {
           window.localStorage.setItem(seen, "1");
-          setView("screens");
+          show({ view: "screens" }, true);
           setMode("test");
         }
       } catch {
@@ -100,9 +127,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     }
     setStructure(loadedStructure);
     setModel(loadedModel);
-    setScreenId((current) => (current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null));
+    const current = place.current.screen;
+    show({ screen: current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null }, true);
     api.history(projectId).then(setChanges).catch(() => undefined);
-  }, [projectId]);
+  }, [projectId, show]);
 
   useEffect(() => {
     if (view === "components") return;
@@ -111,9 +139,9 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
       .catch(() => undefined);
   }, [projectId, view, revision]);
 
-  const stepHistory = useCallback(async (backwards: boolean) => {
+  const stepHistory = useCallback(async (backwards: boolean, expected?: string) => {
     try {
-      const result = backwards ? await api.undoChange(projectId) : await api.redoChange(projectId);
+      const result = backwards ? await api.undoChange(projectId, expected) : await api.redoChange(projectId);
       toast("info", `${backwards ? "Annulé" : "Rétabli"} : ${result.label}`);
       await reload();
       setRevision((value) => value + 1);
@@ -122,12 +150,19 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     }
   }, [projectId, reload, toast]);
 
+  /** After a deletion: the message says it, with « Annuler » beside. */
+  const removed = useCallback(async (message: string) => {
+    const last = (await api.history(projectId).catch(() => null))?.last;
+    toast("info", message, last ? { label: "Annuler", run: () => void stepHistory(true, last) } : undefined);
+  }, [projectId, stepHistory, toast]);
+
   useEffect(() => {
     reload().catch((error: Error) => toast("error", error.message));
   }, [reload, toast]);
 
   useEffect(() => {
-    setSelection(null);
+    setSelected(null);
+    setLinking(false);
     setCompare(null);
     if (!screenId) return setHistory([]);
     api.chatHistory(projectId, screenId).then(setHistory).catch(() => setHistory([]));
@@ -135,14 +170,39 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
 
   const screen = model?.screens.find((item) => item.id === screenId) ?? null;
   const shownWidth = screen ? inFormat(screen, device).width : 390;
+  /** The element selected, as it is now on the screen. */
+  const selection = useMemo(() => findNode(screen?.root, selected), [screen, selected]);
+  const setSelection = useCallback((node: PNode | null) => setSelected(node?.id ?? null), []);
+  const blocks = useBlocks(projectId, model, screen, reload);
   const names = useMemo(() => new Map((model?.screens ?? []).map((item) => [item.id, item.name])), [model]);
 
-  const onScreenChange = useCallback((id: string) => setScreenId(id), []);
-  const pick = (id: string) => {
-    setView("screens");
-    setOverview(false);
-    setScreenId(id);
-    player.current?.goTo(id);
+  // The preview and the address follow each other: a link followed while trying changes the address,
+  // the Back button changes the preview.
+  const playerScreen = useRef<string | null>(null);
+  const onScreenChange = useCallback((id: string) => {
+    playerScreen.current = id;
+    if (id !== place.current.screen) show({ screen: id }, true);
+  }, [show]);
+  useEffect(() => {
+    if (screenId && player.current && playerScreen.current !== screenId) player.current.goTo(screenId);
+  }, [screenId, model]);
+  const pick = (id: string) => show({ view: "screens", screen: id });
+
+  // How wide the preview can be: « Ajuster » and « 100 % » only show for a screen wider than that.
+  const frame = useRef<HTMLDivElement>(null);
+  const loaded = Boolean(model);
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loaded, view]);
+
+  const openFree = async (id: string) => {
+    await reload();
+    show({ view: "screens", screen: id });
+    setMode("edit");
   };
 
   const setBehavior = async (kind: string, key: string, value: Record<string, unknown> | null) => {
@@ -176,6 +236,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   const setLink = async (target: string | null) => {
     if (!screenId || !selection) return;
     try {
+      await blocks.flush();
       const entry = await api.setLink(projectId, screenId, selection.id, target);
       setHistory((items) => [...items, entry]);
       await reload();
@@ -183,6 +244,147 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
       toast("error", (error as Error).message);
     }
   };
+
+  /** The arrow left on a screen; on « Nouvel écran », an empty one of the same size, named after the element. */
+  const linkTo = async (target: string) => {
+    setLinking(false);
+    if (target !== "new" || !screen) return setLink(target);
+    try {
+      const name = labelOf(selection);
+      const created = await api.createFreeScreen(projectId, { name, width: screen.width, height: screen.height });
+      const id = created.screens.find((item) => item.id === created.created)?.screen;
+      if (!id) return;
+      await setLink(id);
+      toast("success", `Écran « ${name} » créé et relié.`, { label: "L’ouvrir", run: () => show({ view: "screens", screen: id }) });
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
+  // --- Blocks and layers, changed on the screen or in the panel ---
+
+  const block = find(blocks.list, selected ? rootOf(selected) : null);
+  const layout = async (node: string, op: LayoutOp, after?: string | null) => {
+    if (!screenId) return;
+    try {
+      await blocks.flush();
+      await api.changeLayout(projectId, screenId, node, op, after);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+  const write = async (node: string, text: string) => {
+    if (!screenId) return;
+    try {
+      await blocks.flush();
+      await api.changeText(projectId, screenId, node, text);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+  const putBlock = (item: FreeBlock, spot: Spot, created = false) => {
+    // The palette stays: one often adds several blocks.
+    if (created) setTab("add");
+    blocks.set(put(blocks.list, item, spot, blocks.root));
+    setSelected(item.id);
+  };
+  const addBlock = (item: FreeBlock) => {
+    const spot = canvas.current?.spotAfter(selected);
+    if (spot) putBlock(item, spot, true);
+  };
+  const describe = async (text: string): Promise<boolean> => {
+    if (!screenId) return false;
+    try {
+      const answer = await api.describeBlocks(projectId, screenId, text);
+      let list = blocks.list;
+      let spot = canvas.current?.spotAfter(selected) ?? null;
+      for (const item of answer.blocks) {
+        if (!spot) return false;
+        list = put(list, item, spot, blocks.root);
+        spot = { ...spot, after: item.id, ...(spot.y !== undefined ? { y: spot.y + 64 } : {}) };
+      }
+      blocks.set(list);
+      if (answer.left_out.length) toast("info", `Laissé de côté, faute de composant : ${answer.left_out.join(", ")}.`);
+      return true;
+    } catch (error) {
+      toast("error", (error as Error).message);
+      return false;
+    }
+  };
+  const step = (by: -1 | 1) => {
+    if (!selection || !screen?.root) return;
+    if (!block) return void layout(selection.id, by < 0 ? "up" : "down");
+    const at = placeOf(blocks.list, block.id);
+    if (screen.free || at?.parent) {
+      const to = at!.index + by;
+      if (to < 0 || to >= childrenOf(blocks.list, at!.parent).length) return;
+      return blocks.set(move(blocks.list, block.id, { parent: at!.parent, index: by > 0 ? to + 1 : to }));
+    }
+    // Among the layers of Figma around it.
+    const parent = findParent(screen.root, block.id);
+    const siblings = (parent?.children ?? []).map((child) => child.id);
+    const index = siblings.indexOf(block.id);
+    if (!parent || index + by < 0 || index + by >= siblings.length) return;
+    putBlock(block, { container: parent.id, after: by < 0 ? siblings[index - 2] ?? null : siblings[index + 1], ...(block.x !== undefined ? { x: block.x, y: block.y } : {}) });
+  };
+  const duplicate = () => {
+    if (!selection) return;
+    if (!block) return void layout(selection.id, "duplicate");
+    const twin = copy(block);
+    const at = placeOf(blocks.list, block.id);
+    const container = at?.parent ?? blocks.root ?? block.in;
+    if (container) putBlock(twin, { container, after: block.id, ...(twin.x !== undefined ? { x: twin.x, y: twin.y } : {}) });
+  };
+  const discard = () => {
+    if (!selection || !screen?.root || selection.id === screen.root.id) return;
+    if (block) {
+      blocks.set(drop(blocks.list, block.id));
+      return setSelected(null);
+    }
+    const copied = selection.id.includes("~c");
+    const hidden = Boolean(selection.layout_hidden);
+    void layout(selection.id, copied ? "unduplicate" : hidden ? "show" : "hide").then(() => {
+      if (copied) setSelected(null);
+      else if (!hidden) void removed(`« ${labelOf(selection)} » masqué.`);
+    });
+  };
+  const resetLayout = async () => {
+    if (!screenId) return;
+    try {
+      await blocks.flush();
+      await api.resetLayout(projectId, screenId);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+  const placeFreely = (free: boolean) => {
+    if (!block) return;
+    if (!free) {
+      const { x: _x, y: _y, ...flowing } = block;
+      return blocks.set(blocks.list.map((item) => (item.id === block.id ? flowing : item)));
+    }
+    const own = canvas.current?.boxOf(block.id);
+    blocks.set(patch(blocks.list, block.id, { x: own?.x ?? 24, y: own?.y ?? 24, ...(block.width === "fill" && own ? { width: own.width } : {}) }));
+  };
+
+  /** Suppr retire l'élément choisi, Alt + flèche le déplace, Échap le quitte. */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (mode !== "edit" || view !== "screens" || !selection || linking || event.ctrlKey || event.metaKey || target?.closest("input, textarea, select, button, [role=dialog], [role=alertdialog]")) return;
+      if (event.key === "Delete" || event.key === "Backspace") discard();
+      else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowLeft")) step(-1);
+      else if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowRight")) step(1);
+      else if (event.key === "Escape") setSelected(null);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const send = async (message: string): Promise<boolean> => {
     if (!screenId) return false;
@@ -213,10 +415,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     }
   };
 
-  const exportHtml = async (versionId?: string) => {
-    setBusy(`export:${versionId ?? "draft"}`);
+  const exportAs = async (what: "html" | "react") => {
+    setBusy("export:draft");
     try {
-      await downloadExport(projectId, versionId);
+      await (what === "react" ? downloadReact(projectId) : downloadExport(projectId));
     } catch (error) {
       toast("error", (error as Error).message);
     } finally {
@@ -256,118 +458,57 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
         <p className="text-[13px] text-ink-subtle">
           Conseil : ajoutez <code>geometry=paths</code> à la requête de votre script pour récupérer les icônes, et exportez aussi votre bibliothèque pour les états des composants.
         </p>
-        <button type="button" className="btn-secondary self-start" onClick={() => setView("components")}>
-          <Component className="h-4 w-4" aria-hidden />
-          Régler d’avance les composants de la bibliothèque
-        </button>
+        <div className="flex flex-col gap-3 border-t border-line pt-6">
+          <h2 className="text-[17px] font-bold text-ink">Ou sans maquette</h2>
+          <p className="text-sm leading-normal text-ink-muted">Créez un écran à la taille de votre choix, avec des blocs simples, votre bibliothèque ou vos composants React.</p>
+          <div className="flex flex-wrap items-start gap-3">
+            <NewFreeScreen projectId={projectId} llmReady={llmReady} onCreated={openFree} />
+            <button type="button" className="btn-secondary" onClick={() => setView("components")}>
+              <Component className="h-4 w-4" aria-hidden />
+              Importer ou régler des composants
+            </button>
+          </div>
+        </div>
       </main>
     );
   }
 
-  const editing = mode === "edit";
-  const interactive = model.screens.filter((item) => item.root).every((item) => Object.values(item.behaviors).some((value) => value && Object.keys(value).length) || wiredCount(item) > 0);
+  const editing = mode !== "test";
   const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
-  const openTool = (value: OverviewTool) => {
-    setOverview(true);
-    setTool(value);
-  };
-  const startSteps: Step[] = [
-    { id: "figma", title: "Importer les maquettes", hint: "Les exports Figma de vos écrans.", done: model.screens.some((item) => item.root) },
-    { id: "mapline", title: "Importer l’arborescence Mapline", hint: "Elle liste les écrans prévus et signale ceux qui manquent.", done: Boolean(project.mapline), optional: true },
-    { id: "data", title: "Ajouter des données fictives", hint: "Un tableau .csv, ou demandez au chat : « génère 15 demandes ».", done: model.entities.length > 0, optional: true },
-    { id: "interactive", title: "Rendre les écrans interactifs", hint: "Le modèle passe sur chaque écran ; vous ajustez ensuite dans Propriétés.", done: interactive, action: { label: "Tout rendre interactif", run: () => openTool("batch") } },
-    { id: "ready", title: "Vérifier « Prêt pour un test ? »", hint: "Écrans inatteignables, boutons sans effet.", done: interactive && warnings === 0, action: { label: "Vérifier", run: () => openTool("readiness") } },
-    { id: "version", title: "Figer une version pour le test", hint: "Tous les participants verront la même version.", done: project.versions.length > 0, action: { label: "Ouvrir Versions", run: () => setTab("versions") } },
-  ];
+  const fitting = room > 0 && shownWidth > room ? room / shownWidth : 1;
 
   const treeTodo = structure.source === "tree"
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
     : 0;
-  const steps: StepInfo[] = project.direct ? [
-    { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
-    { id: "data", label: "Données", done: model.entities.length > 0, todo: 0 },
-    { id: "interactions", label: "Ajuster", done: interactive, todo: warnings },
-    { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
+  const views: ViewInfo[] = project.direct ? [
+    { id: "screens", label: "Écrans", todo: 0 },
+    { id: "tree", label: "Arbre", todo: warnings },
+    { id: "data", label: "Données", todo: 0 },
   ] : [
-    { id: "import", label: "Importer", done: model.screens.some((item) => item.root), todo: 0 },
-    { id: "tree", label: "Arbre", done: structure.source === "tree", todo: treeTodo },
-    { id: "components", label: "Composants", done: componentsTodo === 0, todo: componentsTodo },
-    { id: "interactions", label: "Interactions", done: interactive, todo: warnings },
-    { id: "test", label: "Tester", done: project.versions.length > 0, todo: 0 },
+    { id: "screens", label: "Écrans", todo: 0 },
+    { id: "tree", label: "Arbre", todo: warnings || treeTodo },
+    { id: "components", label: "Composants", todo: componentsTodo },
   ];
-  const currentStep: StepId = view === "tree" ? "tree" : view === "components" ? "components" : view === "data" ? "data" : mode === "test" ? "test" : "interactions";
-  const goStep = (step: StepId) => {
-    if (step === "tree" || step === "components" || step === "data") return setView(step);
-    setView("screens");
-    setMode(step === "test" ? "test" : "edit");
-    setSelection(null);
-    if (step === "import") setOverview(false);
+  // Beside the preview only when it has something to say: a selected element, or a tab one asked for.
+  // A free screen shows its blocks as long as nothing is selected.
+  const shownTab: Tab | null = tab === "properties" || (tab === "add" && !editing)
+    ? (!editing ? null : selection ? "properties" : screen?.free && !quiet ? "add" : null)
+    : tab;
+  const panel = shownTab !== null;
+  const closePanel = () => {
+    setTab("properties");
+    setSelected(null);
+    setQuiet(true);
+  };
+  /** A click selects a whole block, not one of its layers (a double click goes inside). */
+  const choose = (node: PNode | null) => {
+    const own = node && find(blocks.list, rootOf(node.id));
+    setSelected(own ? own.id : node?.id ?? null);
+    setQuiet(false);
+    if (node && tab !== "chat") setTab("properties");
   };
 
-  return (
-    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
-    <StepsBar
-      projectId={projectId}
-      steps={steps}
-      current={currentStep}
-      onStep={goStep}
-      onTodo={(step) => (step === "interactions" ? (setView("screens"), openTool("readiness")) : goStep(step))}
-      history={changes}
-      onUndo={() => void stepHistory(true)}
-      onRedo={() => void stepHistory(false)}
-      onChanged={reload}
-    />
-    {view === "tree" ? (
-      <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
-    ) : view === "components" ? (
-      <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
-    ) : view === "data" ? (
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
-      </main>
-    ) : (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
-        <ScreensPanel
-          project={project}
-          structure={structure}
-          current={screenId}
-          overview={overview}
-          onOverview={() => {
-            setOverview(true);
-            setSelection(null);
-          }}
-          onPick={pick}
-          onChanged={reload}
-          onLibraries={onLibraries}
-          onDropLink={(target) => void setLink(target)}
-          steps={startSteps}
-        />
-      </aside>
-
-      {overview && <OverviewPanel
-          projectId={projectId}
-          model={model}
-          structure={structure}
-          llmReady={llmReady}
-          vision={vision}
-          missingImages={project.images?.missing_count ?? 0}
-          tool={tool}
-          onTool={setTool}
-          onOpen={pick}
-          onOpenNode={(screenId, nodeId) => {
-            pick(screenId);
-            setMode("edit");
-            if (nodeId) {
-              const target = model.screens.find((item) => item.id === screenId);
-              window.setTimeout(() => setSelection(findNode(target?.root, nodeId)), 80);
-              setTab("properties");
-            }
-          }}
-          onChanged={reload}
-        />}
-
-      <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
+  const toolbar = (
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
           <h1 className="min-w-0 flex-[1_1_160px] truncate text-base font-bold text-ink">{screen?.name ?? "Écran"}</h1>
           <div className="inline-flex h-10 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Mode">
@@ -383,10 +524,16 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium ${mode === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}
               >
                 {value === "edit" ? <Pencil className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                {value === "edit" ? "Éditer" : "Tester"}
+                {value === "edit" ? "Éditer" : "Essayer"}
               </button>
             ))}
           </div>
+          {editing && screen?.root && (
+            <button type="button" className={`btn-ghost btn-sm ${shownTab === "add" ? "bg-accent-soft text-accent-ink" : ""}`} aria-pressed={shownTab === "add"} onClick={() => (shownTab === "add" ? closePanel() : setTab("add"))}>
+              <Plus className="h-4 w-4" aria-hidden />
+              Blocs
+            </button>
+          )}
           {!editing && (model.profiles?.length ?? 0) > 0 && (
             <select aria-label="Profil de test" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={profile ?? ""} onChange={(event) => setProfile(event.target.value || null)}>
               <option value="">Sans profil</option>
@@ -439,6 +586,14 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               Réinitialiser
             </button>
           )}
+          {fitting < 1 && (
+            <div className="inline-flex h-9 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Taille de l’aperçu">
+              {([[false, "Ajuster", `Tout l’écran, à ${Math.round(fitting * 100)} %`], [true, "100 %", "Taille réelle, à faire défiler"]] as const).map(([value, label, title]) => (
+                <button key={label} type="button" aria-pressed={fullSize === value} title={title} onClick={() => setFullSize(value)}
+                  className={`rounded-lg px-2.5 text-[13px] font-medium ${fullSize === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>{label}</button>
+              ))}
+            </div>
+          )}
           {screen?.reference && (
             <button
               type="button"
@@ -451,14 +606,102 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
               <Layers className="h-4 w-4" aria-hidden />
             </button>
           )}
-          <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Tester en plein écran" aria-label="Tester en plein écran">
+          <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Essayer en plein écran" aria-label="Essayer en plein écran">
             <Maximize2 className="h-4 w-4" aria-hidden />
           </button>
-          <BusyButton className="btn-secondary btn-sm" busy={busy === "export:draft"} onClick={() => exportHtml()}>
-            <Download className="h-4 w-4" aria-hidden />
-            Exporter
-          </BusyButton>
+          {([["chat", "Chat", MessageSquare], ["interactions", "Interactions de l’écran", ListChecks]] as const).map(([value, label, Icon]) => (
+            <button key={value} type="button" className={`${value === "chat" ? "btn-ghost btn-sm" : "nn-icon-btn"} ${shownTab === value ? "bg-accent-soft text-accent-ink" : ""}`} aria-pressed={shownTab === value} title={value === "chat" ? undefined : label} aria-label={label}
+              onClick={() => setTab(tab === value ? "properties" : value)}>
+              <Icon className="h-4 w-4" aria-hidden />
+              {value === "chat" && label}
+            </button>
+          ))}
         </div>
+  );
+
+  return (
+    <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
+    <ViewsBar
+      projectId={projectId}
+      views={views}
+      current={view}
+      onView={(next) => {
+        // « Écrans » again, from a test: back to the screen being built.
+        if (next === "screens" && view === "screens") {
+          setMode("edit");
+          setSelection(null);
+        }
+        setView(next);
+      }}
+      onTodo={(next) => {
+        setView(next);
+        if (next === "tree" && warnings) setTool("readiness");
+      }}
+      history={changes}
+      onUndo={() => void stepHistory(true)}
+      onRedo={() => void stepHistory(false)}
+      onChanged={reload}
+      onExport={(what) => void exportAs(what)}
+      exporting={busy === "export:draft"}
+    />
+    {view === "tree" ? (
+      <TreePanel
+        key={`tree-${revision}`}
+        projectId={projectId}
+        model={model}
+        structure={structure}
+        direct={Boolean(project.direct)}
+        llmReady={llmReady}
+        vision={vision}
+        missingImages={project.images?.missing_count ?? 0}
+        tool={tool}
+        onTool={setTool}
+        onOpen={pick}
+        onOpenNode={(target, nodeId) => {
+          pick(target);
+          setMode("edit");
+          if (nodeId) {
+            const root = model.screens.find((item) => item.id === target)?.root;
+            window.setTimeout(() => choose(findNode(root, nodeId)), 80);
+            setTab("properties");
+          }
+        }}
+        onRemoved={removed}
+        onChanged={reload}
+      />
+    ) : view === "components" ? (
+      <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
+        <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} onRemoved={removed} />
+      </Suspense>
+    ) : view === "data" ? (
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
+      </main>
+    ) : (
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      {!column ? (
+        <div className="flex border-b border-line bg-surface p-1.5 lg:border-b-0 lg:border-r">
+          <button type="button" className="nn-icon-btn" aria-expanded={false} aria-label="Afficher la liste des écrans" title="Afficher la liste des écrans" onClick={() => setColumn(true)}>
+            <PanelLeftOpen className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      ) : <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+        <ScreensPanel
+          project={project}
+          structure={structure}
+          current={screenId}
+          onPick={pick}
+          onFold={() => setColumn(false)}
+          onRemoved={removed}
+          onChanged={reload}
+          onFree={openFree}
+          linkOver={linkOver}
+          llmReady={llmReady}
+        />
+      </aside>}
+
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {toolbar}
 
         {compare && screen?.reference && (
           <ComparePanel
@@ -496,8 +739,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           />
         )}
 
-        <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
-          <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: shownWidth }}>
+        <div className="min-h-0 flex-1 overflow-x-auto bg-surface-2 p-4 sm:p-6 lg:overflow-auto">
+          <div ref={frame} className="flex flex-col gap-2">
+          <div ref={preview} onPointerDown={editing ? (event) => canvas.current?.onPointerDown(event) : undefined} onDoubleClick={editing ? (event) => canvas.current?.onDoubleClick(event) : undefined}
+            className={`${editing ? "select-none " : ""}relative mx-auto w-full shrink-0 overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]`} style={fullSize ? { width: shownWidth } : { maxWidth: shownWidth }}>
             <ScaledFrame width={shownWidth}>
               <ErrorBoundary resetKey={`${screenId}:${model.generated_at}`}>
               <Player
@@ -508,16 +753,36 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
                 profile={profile}
                 scenario={editing ? "normal" : scenario}
                 initialScreen={screenId}
-                mode={mode}
+                mode={editing ? "edit" : "test"}
                 selected={selection?.id ?? null}
-                onSelect={(node) => {
-                  setSelection(node);
-                  if (node && tab !== "chat") setTab("properties");
-                }}
+                onSelect={choose}
                 onScreenChange={onScreenChange}
               />
               </ErrorBoundary>
             </ScaledFrame>
+            {screen?.free && editing && blocks.view && !blocks.list.length && <p className="pointer-events-none absolute inset-x-6 top-1/3 text-center text-sm text-[#475467]">Écran vide : glissez un bloc ici, ou cliquez-le.</p>}
+            {editing && screen?.root && (
+              <CanvasLayer
+                ref={canvas}
+                preview={preview}
+                screen={screen}
+                blocks={blocks.list}
+                free={blocks.root}
+                selected={selection?.id ?? null}
+                linking={linking}
+                onSelect={(id) => {
+                  setSelected(id);
+                  if (tab !== "chat") setTab("properties");
+                }}
+                onPut={putBlock}
+                onShift={(id, x, y) => blocks.set(patch(blocks.list, id, { x, y }))}
+                onReorder={(id, after) => void layout(id, "after", after)}
+                onWrite={(id, text) => void write(id, text)}
+                onLinking={setLinking}
+                onOver={setLinkOver}
+                onLink={(target) => void linkTo(target)}
+              />
+            )}
             {compare && screen?.reference && (
               <img
                 src={compare.mode === "highlight" && compare.highlight ? compare.highlight : screen.reference}
@@ -531,60 +796,83 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-subtle">
             {editing ? <MousePointerClick className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
             {editing
-              ? "Cliquez un élément pour le régler, ou glissez-le sur un écran de la liste pour l’y relier. Un clic sur le fond désélectionne."
+              ? "Cliquez un élément pour le régler, glissez-le pour le déplacer, double-cliquez un texte pour l’écrire."
               : "Le prototype fonctionne comme pour un participant : saisissez, cliquez, naviguez."}
           </p>
+          </div>
         </div>
+        {linking && screen && selection && (
+          <LinkTray model={model} screen={screen} label={labelOf(selection)} target={currentTarget(screen, selection)} over={linkOver} onPick={(target) => void linkTo(target)} onClose={() => setLinking(false)} />
+        )}
       </main>
 
-      <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Chat, interactions et versions">
-        <div className="flex gap-1 border-b border-line px-3" role="tablist">
+      {panel && <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Propriétés, chat et interactions">
+        <div className="flex items-center gap-1 border-b border-line px-3">
+          <div className="flex items-center gap-1" role="tablist" aria-label="Panneau">
           {(
             [
-              ["properties", "Propriétés"],
-              ["chat", "Chat"],
-              ["interactions", "Interactions"],
-              ["versions", "Versions"],
-            ] as const
+              ...(selection && editing ? [["properties", "Propriétés"] as const] : []),
+              ...(editing && screen?.root ? [["add", "Blocs"] as const] : []),
+              ["chat", "Chat"] as const,
+              ["interactions", "Interactions"] as const,
+            ]
           ).map(([value, label]) => (
             <button
               key={value}
               type="button"
               role="tab"
-              aria-selected={tab === value}
+              aria-selected={shownTab === value}
               onClick={() => setTab(value)}
-              className={`border-b-2 px-3 py-3 text-sm font-medium ${tab === value ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}
+              className={`border-b-2 px-2.5 py-3 text-sm font-medium ${shownTab === value ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}
             >
               {label}
             </button>
           ))}
+          </div>
+          <button type="button" className="nn-icon-btn ml-auto" aria-label="Fermer le panneau" title="Fermer" onClick={closePanel}>
+            <X className="h-4 w-4" aria-hidden />
+          </button>
         </div>
-        {tab === "properties" && screen && (
+        {shownTab === "properties" && screen && selection && (
           <PropertiesPanel
             model={model}
             screen={screen}
             node={selection}
+            editing={block && blocks.view ? {
+              block, list: blocks.list, view: blocks.view, top: !placeOf(blocks.list, block.id)?.parent,
+              onChange: (update, now) => blocks.set(patch(blocks.list, block.id, update), now ?? false),
+              onParent: screen.free ? (parent) => blocks.set(move(blocks.list, block.id, { parent, index: childrenOf(blocks.list, parent).length })) : undefined,
+              onPlace: placeFreely,
+            } : null}
             onSelect={(node) => {
               setMode("edit");
               setSelection(node);
             }}
             onSet={(kind, key, value) => setBehavior(kind, key, value)}
-            onLink={setLink}
-            onLayout={async (node, op) => {
-              if (!screenId) return;
-              try {
-                await api.changeLayout(projectId, screenId, node, op);
-                await reload();
-              } catch (error) {
-                toast("error", (error as Error).message);
-              }
-            }}
-            onResetLayout={async () => {
-              if (!screenId) return;
-              await api.resetLayout(projectId, screenId);
-              await reload();
-            }}
+            onText={write}
+            onStep={step}
+            onDuplicate={duplicate}
+            onRemove={discard}
+            onResetLayout={resetLayout}
           />
+        )}
+        {shownTab === "add" && screen && (
+          <Palette view={blocks.view} list={blocks.list} selected={selected ? rootOf(selected) : null}
+            onAdd={addBlock}
+            onDrag={(event, item, label) => canvas.current?.drag(event, item, label)}
+            onSelect={(id) => {
+              setSelected(id);
+              setTab("properties");
+            }}
+            onReact={() => setView("components")}
+            onDescribe={llmReady ? describe : undefined}>
+            {blocks.free && (
+              <Fold title="Réglages de l’écran">
+                <ScreenSettings screen={blocks.free} onChange={blocks.setFree} onDelete={() => setDeleting(true)} />
+              </Fold>
+            )}
+            <LayoutChanges screen={screen} onReset={resetLayout} />
+          </Palette>
         )}
         {tab === "chat" && (
           <ChatPanel
@@ -622,46 +910,21 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
             }}
           />
         )}
-        {tab === "versions" && (
-          <VersionsPanel
-            versions={project.versions}
-            busy={busy}
-            onFreeze={async (label) => {
-              setBusy("freeze");
-              try {
-                const version = await api.freeze(projectId, label);
-                setProject({ ...project, versions: [version, ...project.versions] });
-                toast("success", `« ${version.label} » figée : tous les participants verront cette version.`);
-              } catch (error) {
-                toast("error", (error as Error).message);
-              } finally {
-                setBusy(null);
-              }
-            }}
-            onTest={(versionId) => onTest(versionId)}
-            onExport={(versionId) => exportHtml(versionId)}
-            onDelete={setToDelete}
-          />
-        )}
-      </aside>
-
-      <ConfirmDialog
-        open={toDelete !== null}
-        title="Supprimer cette version ?"
-        confirmLabel="Supprimer"
-        onCancel={() => setToDelete(null)}
+      </aside>}
+      <ConfirmDialog open={deleting && Boolean(blocks.free)} title={`Supprimer « ${blocks.free?.name ?? ""} » ?`} confirmLabel="Supprimer l’écran" onCancel={() => setDeleting(false)}
         onConfirm={async () => {
-          if (!toDelete) return;
+          setDeleting(false);
+          if (!blocks.free) return;
           try {
-            const versions = await api.deleteVersion(projectId, toDelete.id);
-            setProject({ ...project, versions });
+            await blocks.flush();
+            await api.deleteFreeScreen(projectId, blocks.free.id);
+            await reload();
+            void removed(`« ${blocks.free.name} » supprimé.`);
           } catch (error) {
             toast("error", (error as Error).message);
           }
-          setToDelete(null);
-        }}
-      >
-        <p>« {toDelete?.label} » ne pourra plus être ouverte en mode test. Les exports HTML déjà téléchargés restent utilisables.</p>
+        }}>
+        L’écran et ses blocs disparaissent du prototype. « Annuler » (Ctrl+Z) les fait revenir.
       </ConfirmDialog>
     </div>
     )}

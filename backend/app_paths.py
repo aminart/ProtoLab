@@ -39,6 +39,11 @@ def player_bundle() -> Path:
     return app_dir() / "frontend" / "dist-player" / "protolab-player.js"
 
 
+def react_template() -> Path:
+    """The files every exported React project starts with (backend/export_react.py)."""
+    return resource_dir() / "react_template"
+
+
 def env_file() -> Path:
     return app_dir() / ".env"
 

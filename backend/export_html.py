@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from typing import Any
 
 from app_info import APP_NAME, VERSION
@@ -14,8 +15,9 @@ class PlayerMissing(RuntimeError):
 
 
 def _script_safe(text: str) -> str:
-    """The player's own code placed in a <script>: « </script> » cannot end it."""
-    return text.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    """The player's own code placed in a <script>: « </script> » cannot end it, and « <!-- » cannot
+    make the browser look for its end further on."""
+    return re.sub(r"</(script)", r"<\\/\1", text, flags=re.I).replace("<!--", "<\\!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
 def build_html(model: dict[str, Any], title: str) -> str:
@@ -30,6 +32,7 @@ def build_html(model: dict[str, Any], title: str) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
 <meta name="generator" content="{APP_NAME} {VERSION}">
 <title>{html.escape(title)}</title>
 <style>html,body{{margin:0;min-height:100%;background:#E4E7EC}}</style>

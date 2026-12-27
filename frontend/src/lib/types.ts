@@ -1,4 +1,5 @@
-export type Page = "projects" | "editor" | "libraries" | "settings";
+import type { PropRule } from "../player/types";
+export type Page = "projects" | "editor" | "tests" | "libraries" | "settings";
 
 export interface Health {
   configured: boolean;
@@ -148,6 +149,8 @@ export interface ProjectOverview {
   /** Mode direct: the Figma import is ready to test, fields and data read in the layers. */
   direct: boolean;
   versions: VersionInfo[];
+  /** When the last Figma import replaced mockups: it can be taken back. */
+  figma_previous: string | null;
   mapline: MaplineSummary | null;
   profiles: { id: string; name: string; start: string | null }[];
   suggested_profiles: string[];
@@ -376,10 +379,27 @@ export interface AutowireView {
 export interface HistoryView {
   undo: string[];
   redo: string[];
+  /** The change « Annuler » would take back now. */
+  last?: string | null;
 }
 
+/** One difference between the mockup in the project and the new export, to take or to leave. */
+export interface ReimportChange {
+  id: string;
+  kind: "text" | "look" | "layout" | "link" | "visible" | "added" | "removed" | "moved" | "variant" | "order" | "rest";
+  node: string;
+  label: string;
+  detail: string;
+  print: string;
+  accept: boolean;
+  reason: string | null;
+}
+
+/** Screen → "all" (left as it is), or the refused changes with their print. */
+export type Refusals = Record<string, "all" | Record<string, string>>;
+
 export interface ReimportDiff {
-  modified: { frame: string; name: string; screen: string | null; lines: string[] }[];
+  modified: { frame: string; name: string; screen: string | null; lines: string[]; changes: ReimportChange[] }[];
   added: { frame: string; name: string; suggestion?: string | null }[];
   removed: { frame: string; name: string; screen: string | null; interactions: number }[];
   conflicts: { key: string; component: string; path: string; layer: string; prop: string; mine: string; before: string | null; after: string | null }[];
@@ -393,4 +413,249 @@ export interface ReimportDiff {
 export interface PrototypeSettingsView {
   settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number };
   variables: import("../player/types").Variable[];
+}
+
+// --- Tests utilisateurs -------------------------------------------------------------------
+
+export type TaskResult = "success" | "help" | "fail";
+export type NoteKind = "block" | "friction" | "quote" | "idea" | "help";
+
+export interface TestTask {
+  id: string;
+  title: string;
+  instruction: string;
+  start: string | null;
+  goals: string[];
+  path: string[];
+}
+
+export interface UserTest {
+  id: string;
+  name: string;
+  created_at: string;
+  version_id: string;
+  version_label: string;
+  flow: { id: string; name: string } | null;
+  profile: string | null;
+  scenario: import("../player/types").Scenario;
+  device: import("../player/types").Device;
+  tasks: TestTask[];
+  sessions: number;
+}
+
+export interface TestsView {
+  tests: UserTest[];
+  flows: { id: string; name: string; linked: number }[];
+}
+
+export interface SessionEvent {
+  type: "screen" | "click" | "miss" | "input" | "error" | "goal" | "task_start" | "task_end";
+  t: number;
+  screen?: string;
+  overlay?: string;
+  node?: string;
+  label?: string;
+  task?: string;
+  x?: number;
+  y?: number;
+  gave_up?: boolean;
+}
+
+export interface SessionNote {
+  id: string;
+  kind: NoteKind;
+  text: string;
+  screen: string | null;
+  task: string | null;
+  t: number;
+}
+
+export interface TaskRun {
+  id: string;
+  title: string;
+  started: boolean;
+  finished: boolean;
+  duration: number | null;
+  clicks: number;
+  misses: number;
+  errors: number;
+  path: string[];
+  expected: string[];
+  detours: string[];
+  goal: boolean;
+  result: TaskResult | null;
+  result_by: string | null;
+  ease: number | null;
+}
+
+export interface SessionSummary {
+  id: string;
+  test_id: string;
+  participant: string;
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  version_label: string;
+  version_id: string;
+  tasks: number;
+  done: number;
+  success: number;
+  help: number;
+  fail: number;
+  notes: number;
+}
+
+export interface TestSession {
+  id: string;
+  test_id: string;
+  participant: string;
+  version_id: string;
+  version_label: string;
+  screens: Record<string, string>;
+  profile: string | null;
+  scenario: import("../player/types").Scenario;
+  device: import("../player/types").Device;
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  seen_at: string | null;
+  tasks: TestTask[];
+  events: SessionEvent[];
+  notes: SessionNote[];
+  last_seq: number;
+  command: { seq: number; type: "next" } | null;
+  runs: TaskRun[];
+  now: { screen: string | null; task: string | null };
+}
+
+export interface ScreenFinding {
+  id: string;
+  name: string;
+  visitors: number;
+  time: number | null;
+  misses: number;
+  errors: number;
+  level: "block" | "friction" | "fluid";
+  reasons: string[];
+  notes: (SessionNote & { participant: string })[];
+  clicks: { x: number; y: number; miss: boolean; label: string; version: string }[];
+}
+
+export interface Synthesis {
+  sessions: number;
+  participants: string[];
+  versions: string[];
+  tasks: { id: string; title: string; count: number; success: number; help: number; fail: number; time: number | null; ease: number | null; misses: number; detoured: number }[];
+  screens: ScreenFinding[];
+  quotes: (SessionNote & { participant: string; screen_name: string })[];
+}
+
+/** Écrans composés dans ProtoLab (backend/free_screens.py). */
+export type BlockKind = "text" | "button" | "input" | "checkbox" | "image" | "divider" | "spacer" | "box" | "component" | "react";
+
+export interface FreeLayout {
+  direction: "row" | "column";
+  gap: number;
+  padding: number;
+  align: "start" | "center" | "end" | "stretch";
+  justify: "start" | "center" | "end" | "between";
+}
+
+export interface FreeBlock extends Partial<Omit<FreeLayout, "align">> {
+  id: string;
+  kind: BlockKind;
+  width: "auto" | "fill" | number;
+  height: "auto" | number;
+  x?: number;
+  y?: number;
+  text?: string;
+  size?: "title" | "subtitle" | "body" | "caption";
+  look?: "primary" | "secondary" | "link";
+  color?: string | null;
+  align?: FreeLayout["align"];
+  label?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  radius?: number;
+  background?: string | null;
+  border?: string | null;
+  children?: FreeBlock[];
+  key?: string;
+  component?: string;
+  props?: Record<string, string | number | boolean>;
+  texts?: Record<string, string>;
+  /** Added to a mockup of Figma: the layer it is in, and the one before it. */
+  in?: string;
+  after?: string | null;
+}
+
+export interface FreeScreen extends FreeLayout {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  background: string;
+  blocks: FreeBlock[];
+  /** Its screen in the prototype. */
+  screen?: string | null;
+}
+
+/** A change of place in a mockup of Figma (backend/layout.py). « after »: right after a sibling, or first. */
+export type LayoutOp = "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate" | "after";
+
+export interface PaletteItem {
+  key: string;
+  name: string;
+  props: Record<string, string>;
+  variants: Record<string, string>[];
+  texts: { layer: string; name: string; text: string }[];
+}
+
+export interface ReactProp {
+  name: string;
+  type: "enum" | "boolean" | "string" | "number" | "node" | "function" | "other";
+  values?: (string | number)[];
+  required?: boolean;
+  default?: string | number | boolean;
+}
+
+export interface ReactComponentInfo {
+  id: string;
+  name: string;
+  file: string;
+  export: string;
+  props: ReactProp[];
+  extra?: ReactProp[];
+}
+
+export interface FreeScreensView {
+  screens: FreeScreen[];
+  /** Blocks added to the mockups of Figma, by screen. */
+  added: Record<string, FreeBlock[]>;
+  palette: PaletteItem[];
+  react: ReactComponentInfo[];
+  created?: string;
+}
+
+export interface ReactLink {
+  component: string | null;
+  props: Record<string, PropRule>;
+}
+
+export interface FigmaComponent {
+  key: string;
+  name: string;
+  count: number;
+  kind: string;
+  props: Record<string, string[]>;
+  texts: { layer: string; text: string }[];
+  instance: import("../player/types").PNode;
+  suggestion: ReactLink | null;
+}
+
+export interface ReactView {
+  files: { path: string; size: number; at: string }[];
+  components: ReactComponentInfo[];
+  links: Record<string, ReactLink>;
+  figma: FigmaComponent[];
 }

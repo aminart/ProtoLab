@@ -1,0 +1,30 @@
+/* Les règles communes ; `:where` les laisse passer après celles de chaque écran. */
+:where(*, *::before, *::after) { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #e4e7ec; -webkit-font-smoothing: antialiased; }
+:where(button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; }
+:where(button:not(:disabled), [role="button"], [role="checkbox"]) { cursor: pointer; }
+:where(button:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
+:where(button, [role="button"], [role="checkbox"]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+:where(button:not(:disabled), [role="button"]):hover { filter: brightness(0.96); }
+
+.proto-page { display: flex; justify-content: safe center; }
+.proto-overlay { position: fixed; inset: 0; z-index: 20; display: flex; padding: 16px; }
+.proto-window { max-width: 100%; max-height: 100%; overflow: auto; }
+
+:where(.proto-input) { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; resize: none; appearance: none; }
+.proto-input::placeholder { color: var(--placeholder, #98a2b3); opacity: 1; }
+.proto-field:focus-within { box-shadow: 0 0 0 2px var(--primary); }
+.proto-field.proto-wrong { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.proto-error { align-self: stretch; margin-top: 2px; color: var(--danger); font: 13px/18px var(--font); }
+.proto-note { padding: 8px 0; color: #667085; font: italic 14px var(--font); }
+.proto-on.proto-on { box-shadow: inset 0 0 0 2px var(--primary); }
+.proto-check { position: absolute; left: 2px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); }
+.proto-check rect { fill: var(--primary); }
+.proto-check path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Écrans prévus, sans maquette. */
+.proto-planned { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 32px; background: var(--background); color: var(--text); font: 15px/1.5 var(--font); }
+.proto-planned h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+.proto-planned p { margin: 0; color: #475467; white-space: pre-line; }
+.proto-planned button { min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--primary); color: #fff; font-weight: 600; }
+.proto-planned button.proto-back { padding: 0; background: none; color: var(--primary); }

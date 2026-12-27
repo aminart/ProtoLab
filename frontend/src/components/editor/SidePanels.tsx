@@ -32,8 +32,8 @@ export function InteractionsPanel({ screen, names, profiles, selected, onSelect,
     <div className="flex flex-col gap-4 overflow-y-auto p-4">
       {planned.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Liens prévus</h3>
-          <p className="text-xs leading-snug text-ink-subtle">D’après l’arborescence ou le flow. Pour câbler un lien, sélectionnez l’élément dans l’aperçu puis choisissez « Mène à ».</p>
+          <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Liens prévus</h2>
+          <p className="text-xs leading-snug text-ink-subtle">D’après l’arborescence ou le flow. Pour relier un élément, sélectionnez-le dans l’aperçu puis choisissez « Aller à un écran ».</p>
           <ul className="flex flex-col gap-1">
             {planned.map((link) => {
               const done = wired.has(link.target);
@@ -41,7 +41,7 @@ export function InteractionsPanel({ screen, names, profiles, selected, onSelect,
                 <li key={link.target} className="flex items-center gap-2 text-[13px]">
                   {done ? <Check className="h-4 w-4 shrink-0 text-success-text" aria-hidden /> : <CircleDashed className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />}
                   <span className={`min-w-0 flex-1 truncate ${done ? "text-ink" : "text-ink-muted"}`}>{names.get(link.target) ?? link.target}</span>
-                  <span className="text-xs text-ink-subtle">{done ? "câblé" : "à câbler"}</span>
+                  <span className="text-xs text-ink-subtle">{done ? "relié" : "à relier"}</span>
                 </li>
               );
             })}
@@ -54,7 +54,7 @@ export function InteractionsPanel({ screen, names, profiles, selected, onSelect,
         if (!items.length) return null;
         return (
           <section key={group.kind} className="flex flex-col gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{group.title}</h3>
+            <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{group.title}</h2>
             {items.map((row) => (
               <div
                 key={`${row.kind}:${row.key}`}
@@ -94,7 +94,7 @@ export function VersionsPanel({ versions, onFreeze, onTest, onExport, onDelete, 
     <div className="flex flex-col gap-3 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
         <Lock className="h-4 w-4 text-ink-subtle" aria-hidden />
-        <h3 className="text-sm font-bold text-ink">Figer une version</h3>
+        <h2 className="text-sm font-bold text-ink">Figer une version</h2>
       </div>
       <p className="text-xs leading-normal text-ink-subtle">Avant une session de test : tous les participants verront exactement cette version, même si vous continuez à modifier le prototype.</p>
       <div className="flex flex-wrap gap-2">
