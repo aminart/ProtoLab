@@ -120,8 +120,6 @@ Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’an
 
 **Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
 
-**Démarrage** (en haut à gauche) : les étapes d’un prototype prêt à tester, cochées au fur et à mesure, avec un bouton pour l’étape suivante. On peut le masquer.
-
 **Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
 
 - **Prêt pour un test ?** liste ce qui risque de gêner un participant, chaque point avec « Corriger » :

@@ -14,7 +14,6 @@ import { ScreensPanel } from "./editor/ScreensPanel";
 import { LeadsTo } from "./editor/LeadsTo";
 import { PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
-import type { Step } from "./editor/GettingStarted";
 import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
@@ -49,7 +48,7 @@ function wiredCount(screen: Model["screens"][number]): number {
   return count;
 }
 
-export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries, onUserTests }: {
+export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, onLibraries }: {
   projectId: string;
   llmReady: boolean;
   /** The model reads images: the chat sends a capture of the screen. */
@@ -57,8 +56,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
   onTest: (versionId: string | null) => void;
   onSettings: () => void;
   onLibraries: () => void;
-  /** Opens the « Tests » tab: versions, tasks and sessions live there. */
-  onUserTests: () => void;
 }) {
   const toast = useToast();
   const player = useRef<PlayerHandle>(null);
@@ -298,14 +295,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
     setOverview(true);
     setTool(value);
   };
-  const startSteps: Step[] = [
-    { id: "figma", title: "Importer les maquettes", hint: "Les exports Figma de vos écrans.", done: model.screens.some((item) => item.root) },
-    { id: "mapline", title: "Importer l’arborescence Mapline", hint: "Elle liste les écrans prévus et signale ceux qui manquent.", done: Boolean(project.mapline), optional: true },
-    { id: "data", title: "Ajouter des données fictives", hint: "Un tableau .csv, ou demandez au chat : « génère 15 demandes ».", done: model.entities.length > 0, optional: true },
-    { id: "interactive", title: "Rendre les écrans interactifs", hint: "Le modèle passe sur chaque écran ; vous ajustez ensuite dans Propriétés.", done: interactive, action: { label: "Tout rendre interactif", run: () => openTool("batch") } },
-    { id: "ready", title: "Vérifier « Prêt pour un test ? »", hint: "Écrans inatteignables, boutons sans effet.", done: interactive && warnings === 0, action: { label: "Vérifier", run: () => openTool("readiness") } },
-    { id: "version", title: "Préparer un test", hint: "L’onglet Tests fige une version et enregistre les séances.", done: project.versions.length > 0, action: { label: "Ouvrir Tests", run: onUserTests } },
-  ];
 
   const treeTodo = structure.source === "tree"
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
@@ -466,7 +455,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings, on
           onLibraries={onLibraries}
           onFree={openFree}
           onDropLink={(target) => void setLink(target)}
-          steps={startSteps}
         />
       </aside>
 

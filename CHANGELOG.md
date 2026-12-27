@@ -17,6 +17,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Import dans ProtoLab** : le fichier du plugin s’importe comme un export Figma ; chaque écran y devient un export à part, et le premier export du plugin met le projet en mode direct.
 
 ### Supprimé
+- **Liste « Démarrage »** dans l’éditeur : elle répétait les étapes affichées en haut.
 - **Paramètres › Liaison avec Figma** et les routes `/api/import/figma…` : le plugin n’envoie plus rien à ProtoLab.
 
 ### Sécurité

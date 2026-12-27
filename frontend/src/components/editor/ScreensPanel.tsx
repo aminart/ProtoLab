@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { GettingStarted, type Step } from "./GettingStarted";
 import { NewFreeScreen } from "./NewFreeScreen";
 import { ReimportDialog } from "./ReimportDialog";
 import type { Refusals, ReimportDiff } from "../../lib/types";
@@ -13,7 +12,7 @@ import { useToast } from "../Toasts";
 import { FileDrop } from "../ui";
 
 /** Colonne de gauche : les écrans, les données, et les sources facultatives. */
-export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries, onDropLink, onFree, steps }: {
+export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onLibraries, onDropLink, onFree }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
@@ -26,7 +25,6 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
   onDropLink?: (screenId: string) => void;
   /** A new free screen: opened to be composed. */
   onFree: (screenId: string) => Promise<void> | void;
-  steps?: Step[];
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const toast = useToast();
@@ -117,7 +115,6 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
           onApply={(refused) => void applyReimport(refused)}
         />
       )}
-      {steps && <GettingStarted projectId={project.id} steps={steps} />}
       <section className="flex flex-col gap-1">
         <button
           type="button"
