@@ -93,7 +93,7 @@ def test_a_session_is_recorded_and_summed_up(client, ready):
         "success": 1, "help": 0, "fail": 1, "time": 15000, "ease": 4.0, "detoured": 1}
     levels = {screen["id"]: screen["level"] for screen in out["screens"]}
     assert levels == {"ml_new": "block", "ml_detail": "fluid", "ml_compte": "fluid"}
-    assert out["screens"][0]["id"] == "ml_new" and "1 échec(s) sur cet écran" in out["screens"][0]["reasons"]
+    assert out["screens"][0]["id"] == "ml_new" and "1 échec sur cet écran" in out["screens"][0]["reasons"]
     assert out["quotes"][0]["screen_name"] == "Détail d'une demande"
 
 
@@ -140,3 +140,39 @@ def test_refusals_and_deletion(client, ready):
     assert client.post(f"{url}/notes", json={"kind": "autre"}).status_code == 422
     client.delete(f"{base}/tests/{test['id']}")
     assert client.get(url).status_code == 404
+
+
+def test_a_session_ended_in_the_middle_of_a_task_counts(client, ready):
+    base, version = ready
+    test = client.post(f"{base}/tests", json={"version_id": version, "flow_id": "flow1"}).json()
+    task = test["tasks"][0]["id"]
+    events = [_event(1, "screen", 0, screen="ml_new"), _event(2, "task_start", 0, task=task), _event(3, "click", 900, screen="ml_new", x=0.5, y=0.5)]
+    url = _record(client, base, test, events)
+    client.patch(url, json={"task": task, "result": "help"})
+    ended = client.patch(url, json={"ended": True}).json()
+    assert ended["now"]["task"] is None and ended["runs"][0]["finished"] and ended["runs"][0]["result"] == "help"
+    # Without a word of the observer, a task cut short is neither a success nor a failure.
+    other = client.patch(_record(client, base, test, events), json={"ended": True}).json()
+    assert other["runs"][0]["finished"] and other["runs"][0]["result"] is None
+    line = client.get(f"{base}/tests/{test['id']}/synthesis").json()["tasks"][0]
+    assert (line["count"], line["success"], line["help"], line["fail"]) == (2, 0, 1, 0)
+
+
+def test_a_version_left_behind_is_told(client, ready):
+    base, version = ready
+    test = client.post(f"{base}/tests", json={"version_id": version}).json()
+    url = f"{base}/tests/{test['id']}/freshness"
+    assert client.get(url).json() == {"changed": False}
+    client.patch(base, json={"name": "Autre nom"})
+    assert client.get(url).json() == {"changed": False}
+    client.put(f"{base}/screens/ml_new", json={"name": "Nouvelle demande de congé"})
+    assert client.get(url).json() == {"changed": True}
+    fresh = client.post(f"{base}/versions", json={"label": "V2"}).json()["id"]
+    client.patch(f"{base}/tests/{test['id']}", json={"version_id": fresh})
+    assert client.get(url).json() == {"changed": False}
+
+
+def test_counts_agree_with_their_nouns():
+    from wording import plural
+
+    assert [plural(n, "clic", "clics") for n in (0, 1, 2)] == ["0 clic", "1 clic", "2 clics"]

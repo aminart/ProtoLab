@@ -14,11 +14,13 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 En haut de l’éditeur, trois vues, dans l’ordre que vous voulez : **Écrans**, **Arbre**, **Composants**. Un projet venu du plugin Figma a **Écrans** et **Données**. Les tests avec des participants ont leur propre onglet, **Tests**, en haut de la page. Le chiffre orange à côté d’une vue dit ce qui reste à faire ; un clic dessus montre quoi.
 
-À droite : Annuler, Rétablir, et le menu **…** avec les réglages du prototype, le câblage automatique et l’export HTML.
+À droite : Annuler, Rétablir, et le menu **…** avec les réglages du prototype, les liens automatiques et l’export HTML.
 
-- **Câblage automatique** (menu **…**) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
+- **Liens automatiques** (menu **…**) : les boutons sans lien Figma sont reliés d’après l’arbre. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la modale ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
 - **Actions en un clic** : dans Propriétés, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une modale, envoyer le formulaire, afficher un état, supprimer la ligne, revenir, afficher un message).
-- **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Les fichiers importés (Figma, Mapline, images) ne sont pas annulés.
+- **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Supprimer un écran, un import, des images, une bibliothèque ou un composant React s’annule aussi, par ces flèches ou par « Annuler » dans le message qui suit. L’import d’un fichier, lui, ne s’annule pas.
+- **Retrouver sa place** : chaque écran, vue, test et séance a son adresse. Le bouton Retour du navigateur revient à l’endroit précédent, et recharger la page n’en fait pas sortir.
+- **Taille de l’aperçu** : quand l’écran dépasse la place disponible, « Ajuster » le montre en entier et « 100 % » à sa taille réelle. La colonne de gauche se replie.
 
 ## Un prototype vivant
 
@@ -62,7 +64,7 @@ Limites :
 L’onglet **Tests** travaille sur une version figée : tous les participants voient le même prototype.
 
 1. **Préparer** : le scénario et les tâches, à la main ou « Depuis le flow » Mapline (l’écran d’arrivée de chaque tâche est repris).
-2. **Séances** : « Nouvelle séance », puis « Ouvrir la fenêtre » pour le participant. Écrans, clics, clics à côté et erreurs s’enregistrent ; l’observateur note, passe à la tâche suivante et indique la réussite.
+2. **Séances** : « Nouvelle séance », puis « Ouvrir la fenêtre » pour le participant. Écrans, clics, clics à côté, clics sans effet et erreurs s’enregistrent ; l’observateur note, passe à la tâche suivante et indique la réussite. Terminer la séance au milieu d’une tâche demande son résultat. Si le prototype a changé depuis la version testée, ProtoLab le signale avant la séance.
 3. **Synthèse** : réussite et durée par tâche, clics à côté, notes, export CSV.
 
 L’enregistrement se fait dans ProtoLab, sur ce poste. Un export HTML se teste à distance, mais n’enregistre rien.
@@ -104,9 +106,9 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 
 | Zone | Contenu |
 |---|---|
-| Gauche | **Vue d’ensemble**, les écrans (en masquer un), et **Ajouter** : écran libre, maquettes Figma, projet Mapline, données, images, bibliothèque, document de contexte, specs. On peut aussi déposer les fichiers sur la colonne. En bas, repliées, les sources déjà importées et les profils de test |
-| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne). **Essayer** : le prototype fonctionne comme pour un participant. Sur un écran libre, **Composer** ajoute et déplace les blocs, et « Éditer » s’appelle **Relier** |
-| Droite | Affiché seulement quand il sert : **Propriétés** de l’élément sélectionné, ou **Chat** et **Interactions**, ouverts par leurs boutons au-dessus de l’aperçu. **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Mène à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, câblés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire) |
+| Gauche | Les écrans (en masquer un, et en chercher un à partir de 10 écrans), et **Ajouter** : écran libre, maquettes Figma, projet Mapline, données, images, bibliothèque, document de contexte, specs. On peut aussi déposer les fichiers sur la colonne. En bas, repliées, les sources déjà importées et les profils de test |
+| Centre | L’aperçu fidèle. **Éditer** : un clic sélectionne l’élément (un clic sur le fond désélectionne ; au clavier : flèches, Entrée, Échap). **Essayer** : le prototype fonctionne comme pour un participant. Sur un écran libre, **Composer** ajoute et déplace les blocs, et « Éditer » s’appelle **Relier** |
+| Droite | Affiché seulement quand il sert : **Propriétés** de l’élément sélectionné, ou **Chat** et **Interactions**, ouverts par leurs boutons au-dessus de l’aperçu. **Chat** (chaque demande montre ce qu’elle a changé, avec « Annuler » ; sous l’élément sélectionné, le menu **Relier à** relie à un écran sans passer par le modèle), **Interactions** (les liens prévus, reliés ou non, et tout ce que fait l’écran ; un clic sélectionne l’élément, la croix le retire) |
 
 **Propriétés** (à droite, dès qu’on sélectionne un élément) : régler sans écrire au chat. On y trouve :
 
@@ -122,7 +124,7 @@ Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’an
 
 **Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
 
-**Vue d’ensemble** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens câblés en plein, liens prévus à câbler en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
+**Vue Arbre** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens faits en plein, liens prévus à relier en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :
 
 - **Prêt pour un test ?** liste ce qui risque de gêner un participant, chaque point avec « Corriger » :
   - les écrans qu’aucun parcours n’atteint ;
@@ -153,7 +155,7 @@ Toute proposition qui ne correspond pas à l’écran (calque, écran, champ inc
 Avec un modèle multimodal (vision), cochez **Le modèle lit les images** dans Paramètres → Options avancées (ou `CUSTOM_VISION=1` dans le `.env`). « Tester la connexion » vérifie alors qu’il lit bien une image. Ensuite :
 
 - chaque demande du chat part avec une capture de l’écran tel qu’il s’affiche, l’élément sélectionné entouré : le modèle comprend « le bouton vert en bas » ou « la troisième carte » ;
-- dans la vue d’ensemble, **Proposer des rapprochements** montre au modèle les maquettes hors structure (12 au plus) et lui demande à quel écran prévu chacune correspond. Les propositions sont à accepter une par une. Sans vision, le bouton marche aussi, sur les textes des maquettes.
+- dans la vue Arbre, **Proposer des rapprochements** montre au modèle les maquettes hors structure (12 au plus) et lui demande à quel écran prévu chacune correspond. Les propositions sont à accepter une par une. Sans vision, le bouton marche aussi, sur les textes des maquettes.
 
 Les captures sont faites dans le navigateur et envoyées seulement au service du modèle configuré. Sans l’option, rien ne change : le modèle ne reçoit que du texte.
 
@@ -197,7 +199,7 @@ Un fichier par objet : `demandes.csv` (séparateur `;` ou `,`, une ligne par él
 
 Déposez le fichier `.mapline` du projet. Seules ses arborescences (sitemaps) et ses flows sont lus ; s’il a plusieurs arborescences, on choisit laquelle. Elle remplace le diagramme du document de contexte pour la structure :
 
-- chaque boîte est un écran prévu, rapproché d’une frame Figma par son nom ; sans frame, il devient un écran simple (son nom, son contenu attendu, ses liens) et la vue d’ensemble le signale ;
+- chaque boîte est un écran prévu, rapproché d’une frame Figma par son nom ; sans frame, il devient un écran simple (son nom, son contenu attendu, ses liens) et la vue Arbre le signale ;
 - un écran mène à ses enfants, et un « autre chemin » (le trait pointillé de Mapline) à l’écran visé ; un élément de la maquette (bouton, composant) dont le texte est le nom de l’écran visé y mène d’office ;
 - les écrans globaux sont accessibles depuis tous les écrans ;
 - les modales et messages d’un écran sont attendus comme frames : présents dans la maquette, ils deviennent des écrans ; sinon, ils sont listés comme manquants ;

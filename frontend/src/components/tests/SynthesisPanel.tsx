@@ -6,7 +6,7 @@ import type { SessionSummary, Synthesis, UserTest } from "../../lib/types";
 import type { Model } from "../../player/types";
 import { useToast } from "../Toasts";
 import { Empty } from "../ui";
-import { LEVELS, NOTES, RESULTS, ScreenPreview, duration } from "./common";
+import { ClickLegend, LEVELS, NOTES, RESULTS, ScreenPreview, duration } from "./common";
 
 /** Une cellule de tableur : jamais lue comme une formule. */
 function cell(value: unknown): string {
@@ -110,7 +110,8 @@ export function SynthesisPanel({ projectId, test, sessions }: { projectId: strin
                 return <p key={note.id} className="text-sm text-ink"><span className={`chip mr-1.5 ${kind?.chip}`}>{kind?.label}</span>{note.text} <span className="text-ink-subtle">{note.participant}</span></p>;
               })}
               {model && <div className="max-h-[640px] overflow-y-auto rounded-lg bg-surface-3 p-3"><ScreenPreview model={model} screen={screen.id} device={test.device} clicks={screen.clicks} /></div>}
-              {screen.clicks.length > 0 && <p className="hint">Bleu : un clic qui a agi. Rouge : un clic sans effet.{data.versions.length > 1 && " Les clics viennent de plusieurs versions : leur place peut avoir changé."}</p>}
+              {screen.clicks.length > 0 && <ClickLegend />}
+              {screen.clicks.length > 0 && data.versions.length > 1 && <p className="hint">Les clics viennent de plusieurs versions : leur place peut avoir changé.</p>}
             </div>
           )}
         </div>

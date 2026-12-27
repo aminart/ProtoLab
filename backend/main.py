@@ -24,6 +24,7 @@ from export_html import PlayerMissing, build_html
 from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
 from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
+import removals
 import reimport_choice
 import screen_match
 import securite
@@ -47,7 +48,7 @@ UNDOABLE = [
     ("PUT", r"/tree/place$", "Maquette rangée"), ("POST", r"/tree/suggestions$", "Maquettes rangées selon les suggestions"),
     ("POST", r"/tree/cards$", "Carte ajoutée"), ("PATCH", r"/tree/cards/[^/]+$", "Carte modifiée"), ("DELETE", r"/tree/cards/[^/]+$", "Carte supprimée"),
     ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Arbre créé"), ("DELETE", r"/tree$", "Arbre supprimé"),
-    ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Câblage automatique modifié"),
+    ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Liens automatiques modifiés"),
     ("PUT", r"/screens/[^/]+$", "Écran modifié"), ("PUT", r"/start$", "Écran de départ changé"),
     ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
     ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
@@ -57,6 +58,10 @@ UNDOABLE = [
     ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
     ("PUT", r"/react/links/[^/]+$", "Composant relié à React"), ("DELETE", r"/react/links/[^/]+$", "Lien avec React retiré"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
+    ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
+    ("DELETE", r"/context$", "Document de contexte retiré"), ("DELETE", r"/specs/[^/]+$", "Spec retirée"),
+    ("DELETE", r"/library/files/[^/]+$", "Fichier de bibliothèque retiré"), ("DELETE", r"/library$", "Bibliothèque retirée"),
+    ("DELETE", r"/react/files$", "Fichier React retiré"),
 ]
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
 
@@ -336,8 +341,7 @@ def upload_context(project_id: str, file: UploadFile = File(...)) -> dict[str, A
 @app.delete("/api/projects/{project_id}/context")
 def delete_context(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    store.delete_file(project_id, "context.md")
-    project["context"] = None
+    removals.take_away(project, "context")
     store.save_project(project)
     return _overview(project)
 
@@ -360,9 +364,7 @@ def upload_spec(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]
 @app.delete("/api/projects/{project_id}/specs/{spec_id}")
 def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["specs"] = [spec for spec in project["specs"] if spec["id"] != spec_id]
-    if store.SAFE_ID.match(spec_id):
-        store.delete_file(project_id, f"specs/{spec_id}.md")
+    removals.take_away(project, "spec", spec_id)
     store.save_project(project)
     return _overview(project)
 
@@ -581,9 +583,9 @@ def choose_page(project_id: str, file_id: str, payload: PagePayload) -> dict[str
 @app.delete("/api/projects/{project_id}/figma/{file_id}")
 def delete_figma(project_id: str, file_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["figma_files"] = [meta for meta in store.figma_files(project) if meta["id"] != file_id]
-    store.delete_figma_file(project_id, file_id)
-    store.save_project(project)
+    if any(meta["id"] == file_id for meta in store.figma_files(project)):
+        removals.take_away(project, "figma", file_id)
+        store.save_project(project)
     return _overview(project)
 
 
@@ -671,8 +673,7 @@ def get_image(project_id: str, name: str) -> FileResponse:
 @app.delete("/api/projects/{project_id}/images")
 def delete_images(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    store.delete_images(project_id)
-    project["images"] = {"fills": {}, "renders": {}}
+    removals.take_away(project, "images")
     store.save_project(project)
     return _overview(project)
 
@@ -752,8 +753,7 @@ def choose_mapline(project_id: str, payload: MaplineChoice) -> dict[str, Any]:
 @app.delete("/api/projects/{project_id}/mapline")
 def delete_mapline(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["mapline"] = None
-    store.delete_file(project_id, "mapline.json")
+    removals.take_away(project, "mapline")
     store.save_project(project)
     return _overview(project)
 
@@ -819,7 +819,7 @@ def upload_project_library(project_id: str, files: list[UploadFile] = File(...))
 @app.delete("/api/projects/{project_id}/library/files/{file_id}")
 def delete_project_library_file(project_id: str, file_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["library"] = remove_file(project.get("library"), file_id)
+    removals.take_away(project, "library_file", file_id)
     store.save_project(project)
     return _overview(project)
 
@@ -827,7 +827,7 @@ def delete_project_library_file(project_id: str, file_id: str) -> dict[str, Any]
 @app.delete("/api/projects/{project_id}/library")
 def delete_project_library(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    project["library"] = None
+    removals.take_away(project, "library")
     store.save_project(project)
     return _overview(project)
 
@@ -869,9 +869,16 @@ def get_history(project_id: str) -> dict[str, Any]:
     return store.history(project_id)
 
 
+class UndoPayload(BaseModel):
+    # The change to undo, as « last » of the history named it: refused when another came after.
+    expected: str | None = None
+
+
 @app.post("/api/projects/{project_id}/undo")
-def undo_change(project_id: str) -> dict[str, Any]:
+def undo_change(project_id: str, payload: UndoPayload | None = None) -> dict[str, Any]:
     _project(project_id)
+    if payload and payload.expected and store.history(project_id)["last"] != payload.expected:
+        raise HTTPException(status_code=409, detail="D’autres changements ont été faits depuis : passez par « Annuler », en haut de l’éditeur.")
     label = store.step_history(project_id, backwards=True)
     if label is None:
         raise HTTPException(status_code=409, detail="Rien à annuler.")
@@ -1444,7 +1451,7 @@ class LinkPayload(BaseModel):
 
 @app.post("/api/projects/{project_id}/screens/{screen_id}/links")
 def set_link(project_id: str, screen_id: str, payload: LinkPayload) -> dict[str, Any]:
-    """« Mène à… » without the model: kept in the history like a request of the chat, so undoable."""
+    """A link set without the model: kept in the history like a request of the chat, so undoable."""
     project = _project(project_id)
     screen, root, screens, _ = _screen_context(project, screen_id)
     try:

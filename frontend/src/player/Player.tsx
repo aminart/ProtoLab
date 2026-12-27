@@ -270,6 +270,8 @@ function playerCss(primary: string): string {
 .pl-click:focus-visible{outline:2px solid var(--pl-primary);outline-offset:2px}
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
 .pl-edit,.pl-edit *{cursor:default}
+.pl-edit:focus{outline:none}
+.pl-edit:focus-visible{outline:2px solid #4B5BEF;outline-offset:-2px}
 .pl-edit .pl-input{pointer-events:none}
 .pl-loading .pl-text{color:transparent !important;background:#EAECF0;border-radius:6px;animation:pl-pulse 1s ease-in-out infinite}
 .pl-loading .pl-text *{color:transparent !important;text-decoration:none !important}
@@ -371,8 +373,42 @@ export const Player = forwardRef<PlayerHandle, {
   const inputSeen = useRef("");
   const eventRef = useRef(onEvent);
   eventRef.current = onEvent;
+  /** A click that found something to press, until one knows whether the screen moved. */
+  const pending = useRef<{ event: PlayerEvent; before: string; focus: Element | null; timer: number; acted: boolean } | null>(null);
+  /** Everything the participant sees, to tell two moments apart. */
+  const look = () => {
+    const root = rootRef.current;
+    return root ? root.innerHTML + [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((field) => `${field.value}|${field.checked}`).join("\n") : "";
+  };
+  /** The click told as useful, or as without effect when the screen stayed the same. */
+  const settle = (moved = false) => {
+    const click = pending.current;
+    if (!click) return;
+    pending.current = null;
+    window.clearTimeout(click.timer);
+    const focus = document.activeElement;
+    const typing = focus !== click.focus && Boolean(focus?.matches("input, select, textarea"));
+    eventRef.current?.({ ...click.event, type: moved || click.acted || typing || look() !== click.before ? "click" : "miss" });
+  };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  /** What happens next is told after the click that caused it. */
+  const send = (event: PlayerEvent) => {
+    settle(event.type === "screen" || event.type === "error");
+    eventRef.current?.(event);
+  };
+  // Before the paint, so that a click still pending when the prototype closes is compared on the screen it was made on.
+  useLayoutEffect(() => {
+    // A link to a layer further down only scrolls.
+    const scrolled = () => { if (pending.current) pending.current.acted = true; };
+    document.addEventListener("scroll", scrolled, true);
+    return () => {
+      document.removeEventListener("scroll", scrolled, true);
+      settleRef.current();
+    };
+  }, []);
   useEffect(() => {
-    eventRef.current?.({ type: "screen", screen: state.screen, ...(state.overlay ? { overlay: state.overlay } : {}) });
+    send({ type: "screen", screen: state.screen, ...(state.overlay ? { overlay: state.overlay } : {}) });
   }, [state.screen, state.overlay]);
   useEffect(() => {
     const id = stateRef.current.overlay ?? state.screen;
@@ -380,7 +416,7 @@ export const Player = forwardRef<PlayerHandle, {
     if (!refused.length) return;
     let label = "";
     walkNodes(screens.get(id)?.root, (node) => { if (node.id === refused[0]) label = drawnLabel(node); });
-    eventRef.current?.({ type: "error", screen: id, node: refused[0], label });
+    send({ type: "error", screen: id, node: refused[0], label });
   }, [state.errors]);
 
   /** User tests: where the participant clicks, and whether something answers there. */
@@ -398,11 +434,16 @@ export const Player = forwardRef<PlayerHandle, {
     const spot = id === root?.id ? "" : node?.type === "text" ? drawnLabel(node) : node?.name ?? "";
     const box = holder?.getBoundingClientRect();
     const answers = within ? true : inside ? inside.getAttribute("aria-disabled") !== "true" : !holder && Boolean(target.closest("[data-overlay]"));
-    eventRef.current({
+    settle();
+    const event: PlayerEvent = {
       type: answers ? "click" : "miss", screen, ...(within ? { node: within.id } : id ? { node: id } : {}),
       label: within ? drawnLabel(within) : holder ? (answers ? drawnLabel(node) || (inside?.getAttribute("aria-label") ?? "") : spot) : "Hors de la fenêtre ouverte",
       ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: (point.y - box.top) / box.height } : {}),
-    });
+    };
+    // A field takes the focus, and what a React component does inside its frame cannot be seen from here.
+    const field = inside?.matches("input, select, textarea") || Boolean((inside ?? target).querySelector("iframe"));
+    if (!answers || within || field) return eventRef.current(event);
+    pending.current = { event, before: look(), focus: document.activeElement, acted: false, timer: window.setTimeout(() => settleRef.current(), 150) };
   };
   const recorders = onEvent && !editing ? {
     onClickCapture: (event: React.MouseEvent) => { if (event.detail > 0) recordClick(event.target, { x: event.clientX, y: event.clientY }); },
@@ -491,6 +532,7 @@ export const Player = forwardRef<PlayerHandle, {
         const props = action.props;
         setState((current) => ({ ...current, variants: { ...current.variants, [key]: { ...(current.variants[key] ?? node.component?.props ?? {}), ...props } } }));
       } else if (action.kind === "url" && action.url && /^(https?:\/\/|mailto:|tel:)/i.test(action.url)) {
+        if (pending.current) pending.current.acted = true;
         window.open(action.url, "_blank", "noopener,noreferrer");
       } else if (action.kind === "setvar" && action.variable) {
         const variable = action.variable;
@@ -1114,7 +1156,7 @@ export const Player = forwardRef<PlayerHandle, {
     if (inputSeen.current !== `${screen.id}:${nodeId}`) {
       // Once per field, without what is typed.
       inputSeen.current = `${screen.id}:${nodeId}`;
-      eventRef.current?.({ type: "input", screen: screen.id, node: nodeId, label: drawnLabel(nodesById.get(nodeId)?.node ?? null) });
+      send({ type: "input", screen: screen.id, node: nodeId, label: drawnLabel(nodesById.get(nodeId)?.node ?? null) });
     }
     const name = screen.behaviors.fields?.[nodeId]?.field;
     setState((current) => {
@@ -1210,6 +1252,7 @@ export const Player = forwardRef<PlayerHandle, {
         : {};
 
   const editHandlers = (target: PNode) => ({
+    "data-pl-target": target.id,
     // The selected element can be dragged onto a screen of the editor's list to lead there.
     draggable: selected === target.id,
     onDragStart: (event: { dataTransfer: DataTransfer; stopPropagation: () => void }) => {
@@ -1782,6 +1825,39 @@ export const Player = forwardRef<PlayerHandle, {
   const settings = overlayScreen?.overlay ?? { position: "CENTER" as const, background: "rgba(16, 24, 40, 0.45)", close_outside: true };
   const closeOverlay = () => setState((current) => ({ ...current, overlay: null }));
 
+  // Edit mode without a mouse: the arrows go from one element to the next, Enter selects it.
+  const targets = () => [...new Set([...(rootRef.current?.querySelectorAll<HTMLElement>("[data-pl-target]") ?? [])].map((element) => element.dataset.plTarget!))];
+  const nodeOf = (id: string | null): PNode | null => {
+    let found: PNode | null = null as PNode | null;
+    if (id) walkNodes(mainScreen.root, (node) => { if (node.id === id) found = node; });
+    return found;
+  };
+  const point = (id: string | undefined) => {
+    if (!id) return;
+    setEditHover(id);
+    [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-pl-target]") ?? [])].find((element) => element.dataset.plTarget === id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  const pointed = editing && onSelect ? nodeOf(editHover) : null;
+  const keyboard = editing && onSelect ? {
+    tabIndex: 0,
+    role: "group",
+    "aria-label": `Aperçu de « ${mainScreen.name} » : flèches pour aller d’un élément à l’autre, Entrée pour le régler`,
+    onFocus: (event: React.FocusEvent<HTMLElement>) => { if (event.target === event.currentTarget && event.target.matches(":focus-visible")) point(editHover ?? selected ?? targets()[0]); },
+    onBlur: () => setEditHover(null),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      const ids = targets();
+      const at = ids.indexOf(editHover ?? selected ?? "");
+      const next = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: ids.length - 1 }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        point(ids[Math.min(Math.max(next, 0), ids.length - 1)]);
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (pointed) onSelect(pointed);
+      } else if (event.key === "Escape") onSelect(null);
+    },
+  } : {};
+
   return (
     <div
       ref={rootRef}
@@ -1790,7 +1866,13 @@ export const Player = forwardRef<PlayerHandle, {
       style={{ position: "relative", overflow: "hidden" }}
       onMouseLeave={() => setEditHover(null)}
       {...recorders}
+      {...keyboard}
     >
+      {editing && onSelect && (
+        <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>
+          {pointed ? drawnLabel(pointed) || pointed.name : ""}
+        </span>
+      )}
       <style>{playerCss(model.theme.primary)}</style>
       <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
         {makeRenderer(mainScreen)()}

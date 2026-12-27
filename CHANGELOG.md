@@ -16,15 +16,26 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
   - trois vues, Écrans, Arbre et Composants, à la place du parcours numéroté ; les composants Figma et React sont au même endroit ;
   - un seul bouton « Ajouter » pour créer ou importer, à la place des zones de dépôt ; les sources importées sont repliées en bas de la colonne ;
   - le panneau de droite n’apparaît que pour un élément sélectionné, le chat ou la liste des interactions ;
-  - les réglages du prototype, le câblage automatique et l’export HTML sont dans le menu « … » ;
+  - les réglages du prototype, les liens automatiques et l’export HTML sont dans le menu « … » ;
   - l’absence de modèle IA est signalée une fois, en haut à droite, sans bandeau.
 - L’étape « Tester » et l’onglet « Versions » de l’éditeur sont remplacés par l’onglet Tests ; dans l’éditeur, le bouton « Tester » s’appelle « Essayer ».
 - **Plugin Figma publiable** : le plugin « Proto Export » n’accède plus à aucun réseau et ne connaît plus ProtoLab. Il enregistre des fichiers génériques : le JSON de l’API Figma (écrans, avec géométrie des icônes, variables, images et rendus), un ZIP de bibliothèque (composants et variables), ou un format structuré simplifié. Son interface est en français ou en anglais, selon la langue de Figma. Il peut être publié sur la communauté Figma.
 - **Import dans ProtoLab** : le fichier du plugin s’importe comme un export Figma ; chaque écran y devient un export à part, et le premier export du plugin met le projet en mode direct.
 
+- **Une seule vue Arbre** : elle réunit l’arborescence et l’ancienne vue d’ensemble (liens de chaque écran, « Prêt pour un test ? », rapprochements, « Tout rendre interactif »).
+- **Mêmes mots partout** : on parle de « lien » et de « relier », dans l’éditeur, le chat et les messages.
+- **Aperçu** : « Ajuster » ou « 100 % » quand l’écran dépasse la place disponible ; la colonne de gauche se replie ; recherche d’un écran à partir de 10 écrans.
+- **Adresses** : chaque écran, vue, test et séance a la sienne ; Retour et le rechargement de la page gardent l’endroit où l’on était. Les paramètres ne s’ouvrent seuls qu’une fois.
+- **Tests** : terminer une séance au milieu d’une tâche demande son résultat ; un test dont le prototype a changé depuis, ou une tâche sans consigne, est signalé ; les clics à côté se distinguent par leur forme, pas seulement par leur couleur.
+
 ### Supprimé
 - **Liste « Démarrage »** dans l’éditeur ; « Prêt pour un test ? » garde les points à corriger.
 - **Paramètres › Liaison avec Figma** et les routes `/api/import/figma…` : le plugin n’envoie plus rien à ProtoLab.
+
+### Corrigé
+- **Une suppression s’annule** : écran, import, images, bibliothèque, contexte, specs ou composant React reviennent avec leurs fichiers par « Annuler ».
+- Un clic qui ne change rien à l’écran est compté dans la synthèse au lieu de passer pour un clic réussi.
+- **Clavier et lecteurs d’écran** : dans l’aperçu, les flèches parcourent les éléments, Entrée sélectionne et Échap désélectionne ; titres, onglets et petits boutons sont corrigés.
 
 ### Sécurité
 - Le code des composants React importés ne tourne ni sur le serveur ni dans la page de ProtoLab, mais dans un cadre isolé : il ne peut lire ni les projets, ni la clé API, ni appeler Internet.

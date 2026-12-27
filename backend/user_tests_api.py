@@ -4,6 +4,7 @@ A test shows a frozen version, so that every participant sees the same prototype
 kept in files of their own: « Annuler » in the prototype never touches them."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -11,7 +12,7 @@ from pydantic import BaseModel
 
 import project_store as store
 import user_tests as ops
-from prototype_builder import _chosen_mapline
+from prototype_builder import _chosen_mapline, assemble, build_model
 
 router = APIRouter(prefix="/api/projects/{project_id}")
 
@@ -132,6 +133,25 @@ def delete_test(project_id: str, test_id: str) -> dict[str, bool]:
     return {"ok": True}
 
 
+# What differs between two copies of the same prototype: when and under what name each was made.
+STAMPS = ("generated_at", "version", "project")
+
+
+@router.get("/tests/{test_id}/freshness")
+def get_freshness(project_id: str, test_id: str) -> dict[str, bool]:
+    """Whether the prototype changed since the version of the test was frozen."""
+    test = _record(project_id, "tests", test_id)
+    project = _project(project_id)
+    _, frozen = _version(project, test["version_id"])
+    library = store.load_global_library()
+    context = store.read_text(project_id, "context.md") if project.get("context") else None
+    result = assemble(project, context, store.read_specs(project), store.read_figma_files(project), library, store.read_mapline(project), store.read_react(project))
+    now = json.loads(json.dumps(build_model(project, result, library)))
+    if now.get("model_version") != frozen.get("model_version"):
+        return {"changed": False}  # frozen by another version of ProtoLab: nothing can be told
+    return {"changed": {key: value for key, value in now.items() if key not in STAMPS} != {key: value for key, value in frozen.items() if key not in STAMPS}}
+
+
 def _sessions_of(project_id: str, test_id: str) -> list[dict[str, Any]]:
     return sorted((session for session in store.list_records(project_id, "sessions") if session["test_id"] == test_id),
                   key=lambda session: session["created_at"], reverse=True)
@@ -236,8 +256,8 @@ def update_session(project_id: str, session_id: str, payload: SessionChange) -> 
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.command == "next":
         session["command"] = {"seq": ((session.get("command") or {}).get("seq") or 0) + 1, "type": "next"}
-    if payload.ended and not session["ended_at"]:
-        session["ended_at"] = store.now()
+    if payload.ended:
+        ops.end_session(session, store.now())
     store.save_record(project_id, "sessions", session)
     return ops.session_view(session)
 

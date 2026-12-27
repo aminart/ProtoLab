@@ -10,6 +10,7 @@ import components as component_ops
 import free_screens
 import project_store as store
 import react_components as react
+import removals
 from prototype_builder import Assembly, assemble, build_model
 from library_reader import merged_components
 
@@ -154,11 +155,9 @@ def react_bundle(project_id: str) -> dict[str, Any]:
 @router.delete("/react/files")
 def delete_react_file(project_id: str, path: str) -> dict[str, Any]:
     project = _project(project_id)
-    stored = store.read_react(project)
-    if stored.pop(path, None) is None:
+    if path not in store.read_react(project):
         raise HTTPException(status_code=404, detail="Fichier introuvable.")
-    project["react"] = react.describe(project.get("react"), stored)
-    store.write_react(project_id, stored)
+    removals.take_away(project, "react", path)
     store.save_project(project)
     return _react_view(project)
 

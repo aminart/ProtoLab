@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, Download, Ellipsis, Loader2, Redo2, Settings2, Undo2, Workflow } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
+import type { ViewId } from "../../lib/route";
 import type { AutowireView } from "../../lib/types";
 import { PrototypeSettings } from "./PrototypeSettings";
 
-export type ViewId = "screens" | "tree" | "components" | "data";
 export interface ViewInfo {
   id: ViewId;
   label: string;
@@ -45,7 +45,7 @@ export function ViewsBar({ projectId, views, current, onView, onTodo, history, o
               {view.label}
             </button>
             {view.todo > 0 && (
-              <button type="button" className="chip chip-warning ml-0.5 px-1.5 py-0 text-[11px]" onClick={() => onTodo(view.id)} title="Voir ce qu’il reste à faire" aria-label={`${view.label} : ${plural(view.todo, "point à voir", "points à voir")}`}>
+              <button type="button" className="chip chip-warning -ml-1 min-h-[24px] min-w-[24px] justify-center px-1.5 py-0 text-xs" onClick={() => onTodo(view.id)} title="Voir ce qu’il reste à faire" aria-label={`${view.label} : ${plural(view.todo, "point à voir", "points à voir")}`}>
                 {view.todo}
               </button>
             )}
@@ -65,7 +65,7 @@ export function ViewsBar({ projectId, views, current, onView, onTodo, history, o
   );
 }
 
-/** Le menu « … » : réglages du prototype, câblage automatique, export HTML. */
+/** Le menu « … » : réglages du prototype, liens automatiques, export HTML. */
 function MoreMenu({ projectId, onChanged, onExport, exporting }: { projectId: string; onChanged: () => Promise<void> | void; onExport: () => void; exporting: boolean }) {
   const [open, setOpen] = useState<"menu" | "settings" | "wiring" | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -90,13 +90,13 @@ function MoreMenu({ projectId, onChanged, onExport, exporting }: { projectId: st
   const entry = "flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-ink-body hover:bg-surface-3";
   return (
     <div className="relative" ref={box}>
-      <button ref={button} type="button" className="nn-icon-btn" aria-expanded={open !== null} aria-label="Autres actions" title="Réglages, câblage automatique, export" onClick={() => setOpen(open ? null : "menu")}>
+      <button ref={button} type="button" className="nn-icon-btn" aria-expanded={open !== null} aria-label="Autres actions" title="Réglages, liens automatiques, export" onClick={() => setOpen(open ? null : "menu")}>
         {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Ellipsis className="h-4 w-4" aria-hidden />}
       </button>
       {open === "menu" && (
         <div className="absolute right-0 top-10 z-30 w-[260px] rounded-xl border border-line bg-surface p-1.5 shadow-lg">
           <button type="button" className={entry} onClick={() => setOpen("settings")}><Settings2 className="h-4 w-4 text-ink-subtle" aria-hidden />Réglages du prototype</button>
-          <button type="button" className={entry} onClick={() => setOpen("wiring")}><Workflow className="h-4 w-4 text-ink-subtle" aria-hidden />Câblage automatique</button>
+          <button type="button" className={entry} onClick={() => setOpen("wiring")}><Workflow className="h-4 w-4 text-ink-subtle" aria-hidden />Liens automatiques</button>
           <button type="button" className={entry} disabled={exporting} onClick={() => { setOpen(null); onExport(); }}><Download className="h-4 w-4 text-ink-subtle" aria-hidden />Exporter en HTML</button>
         </div>
       )}
@@ -125,13 +125,13 @@ function Autowire({ projectId, onChanged }: { projectId: string; onChanged: () =
     await onChanged();
   };
   const rules: { key: "children" | "back" | "next"; label: string; hint: string }[] = [
-    { key: "children", label: "Un bouton au nom d’une carte enfant y mène", hint: "« Nouvelle demande » → la carte Nouvelle demande" },
+    { key: "children", label: "Un bouton au nom d’une carte enfant y est relié", hint: "« Nouvelle demande » → la carte Nouvelle demande" },
     { key: "back", label: "Retour, Annuler, Fermer reviennent en arrière", hint: "à la carte parente, ou ferment la modale" },
     { key: "next", label: "Valider, Envoyer, Enregistrer avancent", hint: "à la première carte enfant, sinon à la carte suivante" },
   ];
   return (
     <div>
-      <p className="text-sm font-bold text-ink">Câblé par l’arbre {wiring && <span className="font-normal text-ink-muted">· {plural(wiring.total, "lien", "liens")}</span>}</p>
+      <p className="text-sm font-bold text-ink">Reliés par l’arbre {wiring && <span className="font-normal text-ink-muted">· {plural(wiring.total, "lien", "liens")}</span>}</p>
       <p className="hint mt-0.5">Les boutons sans lien Figma sont reliés d’après l’arbre. Un lien choisi à la main reste prioritaire.</p>
       <div className="mt-3 flex flex-col gap-3">
         {rules.map((item) => (

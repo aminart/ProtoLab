@@ -28,7 +28,7 @@ ProtoLab est une application locale : un serveur qui écoute seulement sur `127.
 
 - **Qui peut écrire dans le dossier partagé d’où l’on lance l’exe peut exécuter du code sur tous les postes.** Limiter l’écriture aux personnes qui préparent les versions.
 - **L’exe n’est pas signé** : Windows SmartScreen affiche une alerte. Une signature de code de l’entreprise prouverait son origine.
-- **Données au repos** : les projets (maquettes, données fictives, historique) sont en clair dans le profil utilisateur (`%APPDATA%\ProtoLab`). Pour des maquettes confidentielles, activer BitLocker ; supprimer un projet efface tout son dossier.
+- **Données au repos** : les projets (maquettes, données fictives, historique) sont en clair dans le profil utilisateur (`%APPDATA%\ProtoLab`). Pour des maquettes confidentielles, activer BitLocker ; supprimer un projet efface tout son dossier. Un fichier retiré d’un projet reste sur le poste (dossier `trash` du projet) tant que sa suppression peut être annulée.
 - **Séances de test** : le nom donné au participant et les notes de l’observateur sont enregistrés en clair sur le poste. Préférer un code (« P1 ») à un nom, et supprimer les séances quand elles ne servent plus.
 - **Composants React** : l’isolation protège les projets, mais n’importer que des fichiers dont on connaît l’origine. Un composant voit les textes du prototype qu’on lui donne à afficher.
 - **Le modèle IA de l’entreprise** reçoit les textes des maquettes et du document de contexte : ne l’utiliser qu’avec un service autorisé à les recevoir.

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, Layers, MessageSquare, Send, SlidersHorizontal, SquareStack, Trash2, X } from "lucide-react";
+import { ScreenChoices, linkOrigin } from "./LeadsTo";
 import type { Action, Model, PNode, Screen } from "../../player/types";
 
 type Tile = { id: string; label: string; hint: string; icon: typeof ArrowRight };
@@ -66,7 +67,7 @@ export function QuickActions({ model, screen, node, action, onSet }: {
       {items.length ? (
         <select className="input-area min-h-[34px] py-1 text-[13px]" value={items.some((item) => item.id === target) ? target : ""} onChange={(event) => goTo(event.target.value)}>
           <option value="" disabled>Choisir…</option>
-          {items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {items === pages ? <ScreenChoices model={model} screen={screen} pages={pages} /> : items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       ) : (
         <span className="hint">{empty}</span>
@@ -101,6 +102,7 @@ export function QuickActions({ model, screen, node, action, onSet }: {
       {shown === "modal" && picker("Modale", modals, "Aucune modale : ajoutez une carte « Modale » dans l’arbre.")}
       {shown === "message" && picker("Message", messages, "Aucun message : ajoutez une carte « Message » dans l’arbre.")}
       {shown === "state" && picker("État de cet écran", [...(screen.state_of ? model.screens.filter((item) => item.id === screen.state_of) : []), ...states], "Cet écran n’a pas d’état : glissez une variante sur sa carte dans l’arbre.")}
+      {shown === current && !action && node.nav && <p className="hint">{linkOrigin(node)}</p>}
       {shown === "submit" && (
         <div className="flex flex-col gap-1.5 rounded-lg bg-surface-2 p-2.5 text-[12px] text-ink-muted">
           <p>Vérifie les champs ; s’ils sont valides, {node.nav?.screen || action?.target ? <>va à <b className="text-ink">{model.screens.find((item) => item.id === (action?.target ?? node.nav?.screen))?.name}</b></> : "reste sur l’écran"}.</p>

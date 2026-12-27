@@ -8,6 +8,7 @@ from typing import Any
 import reimport_choice
 from components import catalog
 from figma_reader import iter_nodes
+from wording import plural
 
 
 def _texts(root: dict[str, Any] | None) -> dict[str, str]:
@@ -69,7 +70,7 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
         changed = [(old_texts[i], new_texts[i]) for i in old_texts if i in new_texts and old_texts[i] != new_texts[i]]
         if changed:
             example = changed[0]
-            lines.append(f"{len(changed)} texte(s) changé(s) (« {example[0][:30]} » → « {example[1][:30]} »)")
+            lines.append(f"{plural(len(changed), 'texte changé', 'textes changés')} (« {example[0][:30]} » → « {example[1][:30]} »)")
         old_blocks, new_blocks = _blocks(old_root), _blocks(new_root)
         own = _behaviour_nodes(behaviors.get(screen["id"]) or {}) if screen else {}
         for node_id, node in new_blocks.items():
@@ -85,7 +86,7 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
         kept += screen_kept
         to_check += len(own) - screen_kept
         if screen_kept:
-            lines.append(f"{screen_kept} interaction(s) gardée(s)")
+            lines.append(plural(screen_kept, "interaction gardée", "interactions gardées"))
         if (old_root or {}).get("style", {}).get("height") != (new_root or {}).get("style", {}).get("height"):
             lines.append("Taille de l’écran changée")
         modified.append({"frame": frame_id, "name": frame["name"], "screen": screen["id"] if screen else None,

@@ -12,8 +12,10 @@ export type TestChange = Partial<UserTest> | ((test: UserTest) => Partial<UserTe
 const newId = () => `t${Math.random().toString(36).slice(2, 12)}`;
 
 /** Préparer : la version montrée aux participants, puis les tâches et leur chemin attendu. */
-export function PreparePanel({ test, model, versions, busy, onSave, onRefreeze }: {
+export function PreparePanel({ test, model, versions, changed, busy, onSave, onRefreeze }: {
   test: UserTest;
+  /** The prototype is no longer the one of the frozen version. */
+  changed: boolean;
   /** The frozen version of the test; null when it was deleted. */
   model: Model | null;
   versions: VersionInfo[];
@@ -34,7 +36,8 @@ export function PreparePanel({ test, model, versions, busy, onSave, onRefreeze }
         <div className="flex flex-wrap items-center gap-3">
           <Lock className="h-5 w-5 text-ink-subtle" aria-hidden />
           <h2 className="flex-1 text-[17px] font-bold text-ink">Ce que voit le participant</h2>
-          <BusyButton className="btn-secondary btn-sm" busy={busy} onClick={() => void onRefreeze()}>Reprendre le prototype actuel</BusyButton>
+          {changed && <span className="chip chip-warning">Le prototype a changé depuis cette version</span>}
+          <BusyButton className={changed ? "btn-soft btn-sm" : "btn-secondary btn-sm"} busy={busy} onClick={() => void onRefreeze()}>Reprendre le prototype actuel</BusyButton>
         </div>
         <p className="hint">Le test montre une version figée : vous pouvez continuer à modifier le prototype sans changer ce que voient les participants.</p>
         {!model && <p className="rounded-lg bg-warning-soft p-3 text-sm text-warning-text" role="alert">La version de ce test a été supprimée. Reprenez le prototype actuel, ou choisissez-en une autre.</p>}
@@ -132,7 +135,7 @@ function ScreenList({ label, empty, add, screens, value, ordered, onChange }: {
         {value.map((id, index) => (
           <span key={`${id}-${index}`} className={`chip ${names.has(id) ? "" : "chip-warning"}`}>
             {ordered && `${index + 1} · `}{names.get(id) ?? "Écran absent de cette version"}
-            <button type="button" aria-label={`Retirer ${names.get(id) ?? "cet écran"}`} onClick={() => onChange(value.filter((_, i) => i !== index))}><X className="h-3.5 w-3.5" aria-hidden /></button>
+            <button type="button" className="-my-1 -mr-1.5 flex h-6 w-6 items-center justify-center rounded-full hover:bg-surface-3" aria-label={`Retirer ${names.get(id) ?? "cet écran"}`} onClick={() => onChange(value.filter((_, i) => i !== index))}><X className="h-3.5 w-3.5" aria-hidden /></button>
           </span>
         ))}
         <select aria-label={add} className="input-area min-h-[32px] w-auto max-w-[220px] py-1 text-[13px]" value="" onChange={(event) => event.target.value && onChange([...value, event.target.value])}>

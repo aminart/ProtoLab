@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Database, Info, RotateCcw, Sparkles } from "lucide-react";
 import { api } from "../../lib/api";
+import { plural } from "../../lib/files";
 import type { ProjectOverview } from "../../lib/types";
 import type { DataRecord, Entity, Model, PNode } from "../../player/types";
 import { useToast } from "../Toasts";
@@ -195,7 +196,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                     </tbody>
                   </table>
                 </div>
-                {records.length > 8 && <p className="text-xs text-ink-subtle">… et {records.length - 8} autre(s).</p>}
+                {records.length > 8 && <p className="text-xs text-ink-subtle">… et {plural(records.length - 8, "autre", "autres")}.</p>}
               </div>
             );
           })
@@ -226,7 +227,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
               {lists.map(({ id, list }) => (
                 <li key={id}>
                   Liste de <b className="font-medium">{list.entity}</b> ({Object.values(list.fields).join(", ")})
-                  {list.target ? ` → un élément mène à « ${names.get(list.target) ?? list.target} »` : ""}
+                  {list.target ? ` → un élément relié à « ${names.get(list.target) ?? list.target} »` : ""}
                 </li>
               ))}
               {shown.map(([id, binding]) => (
@@ -238,7 +239,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                 <li key={id}>
                   Bouton <b className="font-medium">{label}</b> : vérifie les champs
                   {action.entity ? `, ajoute un élément à « ${action.entity} »` : ""}
-                  {action.target ? `, puis mène à « ${names.get(action.target) ?? action.target} »` : ""}
+                  {action.target ? `, puis va à « ${names.get(action.target) ?? action.target} »` : ""}
                 </li>
               ))}
             </ul>

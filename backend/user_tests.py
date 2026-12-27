@@ -18,6 +18,7 @@ from statistics import mean, median
 from typing import Any
 
 from mapline_reader import _walk, screen_id
+from wording import plural
 
 EVENT_TYPES = ("screen", "click", "miss", "input", "error", "goal", "task_start", "task_end")
 RESULTS = {"success": "Seul", "help": "Avec aide", "fail": "Échec"}
@@ -192,6 +193,18 @@ def where(session: dict[str, Any]) -> tuple[str | None, str | None]:
     return screen, task
 
 
+def end_session(session: dict[str, Any], at: str) -> None:
+    """Closes the session. A task still under way ends with it, so that it counts in the results:
+    the observer says how it went; without that, only a goal already reached tells."""
+    if session.get("ended_at"):
+        return
+    task = where(session)[1]
+    if task:
+        last = max((event["t"] for event in session["events"]), default=0)
+        session["events"].append({"type": "task_end", "t": max(last, elapsed(session, at)), "task": task, "gave_up": False, "cut": True})
+    session["ended_at"] = at
+
+
 def add_note(session: dict[str, Any], kind: str, text: str, note_id: str, at: str, screen: str | None = None) -> dict[str, Any]:
     if kind not in NOTE_KINDS:
         raise TestError("Type de note inconnu.")
@@ -227,7 +240,7 @@ def task_runs(session: dict[str, Any]) -> list[dict[str, Any]]:
         clicks = misses = errors = 0
         path: list[str] = []
         goal = False
-        current = False
+        current = cut = False
         shown: str | None = None  # the screen already there when the task starts
         for event in session["events"]:
             if event["type"] == "screen":
@@ -243,6 +256,7 @@ def task_runs(session: dict[str, Any]) -> list[dict[str, Any]]:
             ended = event["t"]
             if event["type"] == "task_end":
                 current = False
+                cut = bool(event.get("cut"))
             elif event["type"] == "click":
                 clicks += 1
             elif event["type"] == "miss":
@@ -259,7 +273,7 @@ def task_runs(session: dict[str, Any]) -> list[dict[str, Any]]:
         finished = started is not None and not current
         helped = any(note["kind"] == "help" and note.get("task") == task["id"] for note in session["notes"])
         result = task.get("result")
-        if not result and finished:
+        if not result and finished and (goal or not cut):
             result = "fail" if task.get("gave_up") else ("help" if helped else "success") if goal or not task["goals"] else "fail"
         expected = task.get("path") or []
         runs.append({
@@ -390,20 +404,20 @@ def synthesis(test: dict[str, Any], sessions: list[dict[str, Any]]) -> dict[str,
         reasons = []
         level = "fluid"
         if item["failed"]:
-            reasons.append(f"{len(item['failed'])} échec(s) sur cet écran")
+            reasons.append(plural(len(item["failed"]), "échec sur cet écran", "échecs sur cet écran"))
         if "block" in kinds:
-            reasons.append(f"{kinds.count('block')} blocage(s) noté(s)")
+            reasons.append(plural(kinds.count("block"), "blocage noté", "blocages notés"))
         if reasons:
             level = "block"
         minor = []
         if item["helped"]:
-            minor.append(f"{len(item['helped'])} aide(s) donnée(s)")
+            minor.append(plural(len(item["helped"]), "aide donnée", "aides données"))
         if "friction" in kinds:
-            minor.append(f"{kinds.count('friction')} gêne(s) notée(s)")
+            minor.append(plural(kinds.count("friction"), "gêne notée", "gênes notées"))
         if item["errors"]:
-            minor.append(f"{item['errors']} saisie(s) refusée(s)")
+            minor.append(plural(item["errors"], "saisie refusée", "saisies refusées"))
         if item["visitors"] and item["missed_by"] * 2 >= len(item["visitors"]) and item["misses"]:
-            minor.append(f"{item['misses']} clic(s) sans effet")
+            minor.append(plural(item["misses"], "clic sans effet", "clics sans effet"))
         if minor and level == "fluid":
             level = "friction"
         times = item.pop("times")

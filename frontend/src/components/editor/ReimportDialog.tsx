@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
+import { plural } from "../../lib/files";
 import type { Refusals, ReimportChange, ReimportDiff } from "../../lib/types";
 
 const KINDS: Record<ReimportChange["kind"], string> = {
@@ -73,7 +74,7 @@ export function ReimportDialog({ diff, keep, onKeep, onApply, onCancel, busy }: 
       <div className="card flex max-h-[88vh] w-full max-w-[720px] flex-col overflow-hidden shadow-xl">
         <div className="border-b border-line px-5 py-4">
           <h2 id="reimport-title" className="text-[17px] font-bold text-ink">Que reprendre de Figma ?</h2>
-          <p className="hint mt-1">Coché : pris dans Figma. Décoché : l’écran garde ce qu’il a. Rien n’est appliqué avant validation ; les liens, interactions et réglages des composants sont gardés.{diff.unchanged > 0 && ` ${diff.unchanged} écran(s) sans changement.`}</p>
+          <p className="hint mt-1">Coché : pris dans Figma. Décoché : l’écran garde ce qu’il a. Rien n’est appliqué avant validation ; les liens, interactions et réglages des composants sont gardés.{diff.unchanged > 0 && ` ${plural(diff.unchanged, "écran", "écrans")} sans changement.`}</p>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
           {nothing && <p className="text-sm text-ink-muted">Aucun changement par rapport aux maquettes actuelles.</p>}
@@ -112,12 +113,12 @@ export function ReimportDialog({ diff, keep, onKeep, onApply, onCancel, busy }: 
             <section className="rounded-lg border border-line p-3">
               <h3 className="text-sm font-semibold text-ink">Écrans disparus de Figma</h3>
               {diff.removed.map((item) => <Choice key={item.frame} checked={!choice.whole.has(item.frame)} onChange={(value) => setWhole(item.frame, !value)} title={`Retirer « ${item.name} »`}
-                detail={item.screen ? "sa carte garderait sa place, sans maquette" : ""} reason={item.interactions ? `porte ${item.interactions} interaction(s)` : null} />)}
+                detail={item.screen ? "sa carte garderait sa place, sans maquette" : ""} reason={item.interactions ? `porte ${plural(item.interactions, "interaction", "interactions")}` : null} />)}
             </section>
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-5 py-3">
-          {!nothing && <p className="mr-auto text-[13px] text-ink-muted" aria-live="polite">{total - leftOut} changement(s) repris sur {total}</p>}
+          {!nothing && <p className="mr-auto text-[13px] text-ink-muted" aria-live="polite">{plural(total - leftOut, "changement repris", "changements repris")} sur {total}</p>}
           <button ref={cancel} type="button" className="btn-secondary btn-sm" onClick={onCancel}>Annuler le réimport</button>
           <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => onApply(refused())}>{nothing ? "Importer quand même" : "Appliquer mes choix"}</button>
         </div>

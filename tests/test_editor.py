@@ -48,7 +48,7 @@ def test_projects_of_0_1_0_keep_their_mockup(client, mockup):
     project.pop("figma_files")
     project["figma"] = {"name": "maquette.json", "imported_at": "", "page_id": "0:2"}
     store.save_project(project)
-    (store._project_dir(pid) / "figma.json").write_text(json.dumps(mockup), encoding="utf-8")
+    (store.project_dir(pid) / "figma.json").write_text(json.dumps(mockup), encoding="utf-8")
     assert client.get(f"/api/projects/{pid}").json()["figma"]["frames"] == 4
     assert store.load_project(pid)["figma_files"][0]["id"] == "principal"
 

@@ -379,6 +379,8 @@ export interface AutowireView {
 export interface HistoryView {
   undo: string[];
   redo: string[];
+  /** The change « Annuler » would take back now. */
+  last?: string | null;
 }
 
 /** One difference between the mockup in the project and the new export, to take or to leave. */

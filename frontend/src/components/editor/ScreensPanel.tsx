@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { NewFreeScreen } from "./NewFreeScreen";
 import { ReimportDialog } from "./ReimportDialog";
 import type { Refusals, ReimportDiff } from "../../lib/types";
-import { ChevronDown, Component, Database, EyeOff, FileText, Image, Images, LayoutGrid, ListTree, SquarePlus, Trash2, Users } from "lucide-react";
+import { ChevronDown, Component, Database, EyeOff, FileText, Image, Images, LayoutGrid, ListTree, PanelLeftClose, Search, SquarePlus, Trash2, Users } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ProjectOverview, Structure } from "../../lib/types";
@@ -16,15 +16,22 @@ const MAPLINE = ".mapline,.json,application/json";
 const DATA = ".csv,.json,text/csv,application/json";
 const MARKDOWN = ".md,.markdown,text/markdown";
 
+/** From how many screens the list can be searched. */
+const SEARCH_FROM = 10;
+/** Without capitals or accents: « demande » finds « Détail d'une Demande ». */
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 /** Colonne de gauche : les écrans et un bouton « Ajouter » ; dessous, repliées, les sources importées. */
-export function ScreensPanel({ project, structure, current, overview, onOverview, onPick, onChanged, onDropLink, onFree }: {
+export function ScreensPanel({ project, structure, current, onPick, onFold, onChanged, onRemoved, onDropLink, onFree }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
-  overview: boolean;
-  onOverview: () => void;
   onPick: (screenId: string) => void;
+  /** Folds the column, to leave the room to the preview. */
+  onFold: () => void;
   onChanged: () => Promise<void>;
+  /** Says what was removed, with « Annuler ». */
+  onRemoved: (message: string) => Promise<void> | void;
   /** An element of the preview dropped on a screen: it leads there. */
   onDropLink?: (screenId: string) => void;
   /** A new free screen: opened to be composed. */
@@ -97,7 +104,25 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
     }
   };
 
+  /** A bin: what it removes can be brought back from the message that follows. */
+  const remove = async (key: string, message: string, task: () => Promise<unknown>) => {
+    setBusy(key);
+    try {
+      await task();
+      await onChanged();
+      await onRemoved(message);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const screens = structure.screens.filter((screen) => !screen.excluded);
+  const [query, setQuery] = useState("");
+  const searchable = screens.length >= SEARCH_FROM;
+  const words = searchable ? plain(query).split(/\s+/).filter(Boolean) : [];
+  const found = words.length ? screens.filter((screen) => words.every((word) => plain(screen.name).includes(word))) : screens;
   const hidden = structure.screens.filter((screen) => screen.excluded);
   const entities = project.analysis?.entities ?? [];
   const mapline = project.mapline;
@@ -174,28 +199,35 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
         />
       )}
       <section className="flex flex-col gap-1">
-        <button
-          type="button"
-          aria-current={overview ? "true" : undefined}
-          onClick={onOverview}
-          className={`mb-2 flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-sm ${overview ? "bg-accent-soft font-medium text-accent-ink" : "text-ink-body hover:bg-surface-3"}`}
-        >
-          <LayoutGrid className="h-4 w-4" aria-hidden />
-          Vue d’ensemble
-        </button>
-        <div className="flex items-center justify-between gap-2 pb-1 pl-2">
-          <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Écrans · {screens.length}</h2>
+        <div className="flex items-center gap-1 pb-1 pl-2">
+          <h2 className="flex-1 text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Écrans · {screens.length}</h2>
+          <button type="button" className="nn-icon-btn h-8 w-8" aria-expanded aria-label="Replier la colonne" title="Replier la colonne" onClick={onFold}>
+            <PanelLeftClose className="h-4 w-4" aria-hidden />
+          </button>
           <AddMenu groups={adding} busy={busy !== null && busy !== "hide"} note="Vous pouvez aussi déposer vos fichiers sur cette colonne." />
         </div>
         {creating && <NewFreeScreen projectId={project.id} onCreated={onFree} onClose={() => setCreating(false)} />}
-        {screens.map((screen) => {
-          const active = screen.id === current && !overview;
-          const depth = Math.min(screen.mapline?.depth ?? 0, 4);
+        {searchable && (
+          <label className="relative mb-1 block">
+            <span className="sr-only">Chercher un écran</span>
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" aria-hidden />
+            <input type="search" className="input-area min-h-[36px] w-full py-1 pl-8 text-[13px]" placeholder="Chercher un écran" value={query} onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && found[0]) onPick(found[0].id);
+                if (event.key === "Escape") setQuery("");
+              }} />
+          </label>
+        )}
+        {words.length > 0 && !found.length && <p className="px-2 py-1 text-[13px] text-ink-muted" role="status">Aucun écran de ce nom.</p>}
+        {found.map((screen) => {
+          const active = screen.id === current;
+          const depth = words.length ? 0 : Math.min(screen.mapline?.depth ?? 0, 4);
+          const tag = screen.kind === "deduced" ? "Sans maquette" : screen.kind === "figma_only" && structure.source === "mapline" ? "Hors arborescence" : null;
           const interactive = Object.values(screen.behavior_counts).some(Boolean);
           return (
             <div
               key={screen.id}
-              className={`group flex items-center gap-1 rounded-lg ${dropTarget === screen.id ? "bg-accent-soft ring-2 ring-accent" : active ? "bg-accent-soft" : "hover:bg-surface-3"}`}
+              className={`group relative rounded-lg ${dropTarget === screen.id ? "bg-accent-soft ring-2 ring-accent" : active ? "bg-accent-soft" : "hover:bg-surface-3"}`}
               onDragOver={(event) => {
                 if (!onDropLink || !event.dataTransfer.types.includes("application/x-protolab-node")) return;
                 event.preventDefault();
@@ -214,14 +246,13 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
                 type="button"
                 aria-current={active ? "true" : undefined}
                 onClick={() => onPick(screen.id)}
-                className={`flex min-h-[40px] min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm ${active ? "font-medium text-accent-ink" : "text-ink-body"}`}
+                className={`flex min-h-[40px] w-full items-center gap-2 px-2.5 py-2 text-left text-sm ${active ? "font-medium text-accent-ink" : "text-ink-body"}`}
                 style={depth ? { paddingLeft: 10 + depth * 12 } : undefined}
               >
-                <span className="line-clamp-2 min-w-0 flex-1 break-words" title={screen.name}>
-                  {screen.name}
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 break-words" title={screen.name}>{screen.name}</span>
+                  {tag && <span className={`block text-[11px] font-normal ${screen.kind === "deduced" ? "text-warning-text" : "text-ink-subtle"}`}>{tag}</span>}
                 </span>
-                {screen.kind === "deduced" && <span className="chip chip-warning shrink-0 px-2 py-0 text-[11px]">Sans maquette</span>}
-                {screen.kind === "figma_only" && structure.source === "mapline" && <span className="chip shrink-0 px-2 py-0 text-[11px]">Hors arbo.</span>}
                 {interactive && (
                   <>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-ia" aria-hidden title="Interactif" />
@@ -231,7 +262,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
               </button>
               <button
                 type="button"
-                className="nn-icon-btn mr-1 h-7 w-7 opacity-0 focus:opacity-100 group-hover:opacity-100"
+                className="nn-icon-btn absolute right-1 top-1.5 h-7 w-7 bg-surface opacity-0 shadow-sm focus:opacity-100 group-hover:opacity-100"
                 aria-label={`Masquer ${screen.name}`}
                 title="Masquer du prototype"
                 onClick={() => run("hide", () => api.updateScreen(project.id, screen.id, { excluded: true }))}
@@ -268,7 +299,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
                     <span className="min-w-0 flex-1 truncate" title={file.name}>
                       {file.name}
                     </span>
-                    <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label={`Retirer ${file.name}`} onClick={() => run("figma", () => api.deleteFigma(project.id, file.id))}>
+                    <button type="button" className="nn-icon-btn h-7 w-7 hover:text-danger-text" aria-label={`Retirer ${file.name}`} onClick={() => void remove("figma", `« ${file.name} » retiré, avec ses écrans.`, () => api.deleteFigma(project.id, file.id))}>
                       <Trash2 className="h-3 w-3" aria-hidden />
                     </button>
                   </div>
@@ -304,7 +335,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
                 <span className="min-w-0 flex-1">
                   {plural(project.images.fills, "image", "images")} · {plural(project.images.renders, "rendu Figma", "rendus Figma")}
                 </span>
-                <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label="Retirer les images" onClick={() => run("images", () => api.deleteImages(project.id))}>
+                <button type="button" className="nn-icon-btn h-7 w-7 hover:text-danger-text" aria-label="Retirer les images" onClick={() => void remove("images", "Images retirées.", () => api.deleteImages(project.id))}>
                   <Trash2 className="h-3 w-3" aria-hidden />
                 </button>
               </div>
@@ -322,7 +353,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
               <span className="min-w-0 flex-1 truncate font-medium text-ink" title={mapline.name}>
                 {mapline.title || mapline.name}
               </span>
-              <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label="Retirer l’arborescence Mapline" onClick={() => run("mapline", () => api.deleteMapline(project.id))}>
+              <button type="button" className="nn-icon-btn h-7 w-7 hover:text-danger-text" aria-label="Retirer l’arborescence Mapline" onClick={() => void remove("mapline", "Arborescence Mapline retirée.", () => api.deleteMapline(project.id))}>
                 <Trash2 className="h-3 w-3" aria-hidden />
               </button>
             </div>
@@ -371,7 +402,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
               <div key={entity.name} className="flex items-center gap-2 text-[13px]">
                 <span className="min-w-0 flex-1 truncate text-ink">{entity.label}</span>
                 <span className="text-xs text-ink-subtle">{entity.records}</span>
-                <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label={`Supprimer les données ${entity.label}`} onClick={() => run("data", () => api.deleteData(project.id, entity.name))}>
+                <button type="button" className="nn-icon-btn h-7 w-7 hover:text-danger-text" aria-label={`Supprimer les données ${entity.label}`} onClick={() => void remove("data", `Données « ${entity.label} » supprimées.`, () => api.deleteData(project.id, entity.name))}>
                   <Trash2 className="h-3 w-3" aria-hidden />
                 </button>
               </div>
@@ -385,9 +416,9 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
                 <span className="min-w-0 flex-1 truncate font-medium text-ink">{profile.name}</span>
                 <button
                   type="button"
-                  className="nn-icon-btn h-6 w-6 hover:text-danger-text"
+                  className="nn-icon-btn h-7 w-7 hover:text-danger-text"
                   aria-label={`Supprimer le profil ${profile.name}`}
-                  onClick={() => saveProfiles(project.profiles.filter((_, other) => other !== index))}
+                  onClick={() => void remove("profiles", `Profil « ${profile.name} » supprimé.`, () => api.updateProfiles(project.id, project.profiles.filter((_, other) => other !== index)))}
                 >
                   <Trash2 className="h-3 w-3" aria-hidden />
                 </button>
@@ -439,7 +470,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
               <div className="flex items-center gap-2 text-xs text-ink-muted">
                 <span className="min-w-0 flex-1 truncate" title={project.context.name}>{project.context.name}</span>
                 <span className="text-ink-subtle">contexte</span>
-                <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label="Retirer le document de contexte" onClick={() => run("context", () => api.deleteContext(project.id))}>
+                <button type="button" className="nn-icon-btn h-7 w-7 hover:text-danger-text" aria-label="Retirer le document de contexte" onClick={() => void remove("context", "Document de contexte retiré.", () => api.deleteContext(project.id))}>
                   <Trash2 className="h-3 w-3" aria-hidden />
                 </button>
               </div>
@@ -449,7 +480,7 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
                 <span className="min-w-0 flex-1 truncate" title={spec.screen ? `Rattachée à ${spec.screen}` : "Pas rattachée"}>
                   {spec.name}
                 </span>
-                <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label={`Retirer ${spec.name}`} onClick={() => run("specs", () => api.deleteSpec(project.id, spec.id))}>
+                <button type="button" className="nn-icon-btn h-7 w-7 hover:text-danger-text" aria-label={`Retirer ${spec.name}`} onClick={() => void remove("specs", `« ${spec.name} » retirée.`, () => api.deleteSpec(project.id, spec.id))}>
                   <Trash2 className="h-3 w-3" aria-hidden />
                 </button>
               </div>
@@ -460,8 +491,8 @@ export function ScreensPanel({ project, structure, current, overview, onOverview
           <Drawer title="Bibliothèque" icon={<Component className="h-3.5 w-3.5" />} count={project.library.files.length}>
             <LibraryFiles
               library={project.library}
-              onRemove={(fileId) => run("library", () => api.deleteLibraryFile(project.id, fileId))}
-              onRemoveAll={() => run("library", () => api.deleteLibrary(project.id))}
+              onRemove={(fileId) => void remove("library", "Fichier de bibliothèque retiré.", () => api.deleteLibraryFile(project.id, fileId))}
+              onRemoveAll={() => void remove("library", "Bibliothèque retirée.", () => api.deleteLibrary(project.id))}
             />
           </Drawer>
         )}

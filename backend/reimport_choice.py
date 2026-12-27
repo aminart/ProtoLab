@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 from figma_reader import default_page_id, iter_nodes, list_pages, load_figma
+from wording import plural
 
 GROUPS: dict[str, tuple[str, ...]] = {
     "text": ("characters", "characterStyleOverrides", "styleOverrideTable", "lineTypes", "lineIndentations"),
@@ -128,7 +129,7 @@ def changes(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, Any]]:
         if node_id not in after and node_id not in skipped and parent is not None and str(parent.get("id")) in after:
             add("removed", node_id, label(node), f"retiré de « {parent.get('name')} »", None, [str(item.get("id")) for item in iter_nodes(node)])
     if adjusted:
-        text = f"{len(adjusted)} position(s) ou taille(s) ajustée(s)"
+        text = plural(len(adjusted), "position ou taille ajustée", "positions ou tailles ajustées")
         found.append({"id": "rest:", "kind": "rest", "node": adjusted[0], "label": text, "detail": "suite des autres changements",
                       "print": fingerprint([_rest(after[item][0]) for item in adjusted]), "nodes": adjusted})
     return found

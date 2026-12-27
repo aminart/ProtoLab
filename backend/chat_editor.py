@@ -16,6 +16,7 @@ from typing import Any
 from ai_enrichment import MAX_SPEC_CHARS, clean_analysis, clean_behaviors, slug
 from figma_reader import iter_nodes, outline, repeat_groups
 from openai_client import complete_json
+from wording import plural
 
 KINDS = ("fields", "actions", "lists", "bindings", "visibility")
 HISTORY_LIMIT = 200
@@ -48,7 +49,7 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
     if kind == "actions":
         target = screens.get(value.get("target") or "", value.get("target") or "")
         what = {
-            "navigate": f"mène à {target}",
+            "navigate": f"relié à {target}",
             "back": "revient à l’écran précédent",
             "submit": f"vérifie le formulaire et enregistre{(' ' + value['entity']) if value.get('entity') else ''}" + (f", puis {target}" if target else ""),
             "delete": "supprime l’élément choisi" + (f", puis {target}" if target else ""),
@@ -77,7 +78,7 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
         if value.get("search"):
             extra.append("avec recherche")
         if value.get("filters"):
-            extra.append(f"{len(value['filters'])} filtre(s)")
+            extra.append(plural(len(value["filters"]), "filtre", "filtres"))
         if value.get("sort"):
             extra.append(f"triée par {value['sort']['field']}" + (" décroissant" if value["sort"]["order"] == "desc" else ""))
         return (f"Liste « {label} » remplie par {value.get('entity')}" + (f", clic → {screens.get(value['target'], value['target'])}" if value.get("target") else "")
@@ -353,7 +354,7 @@ def remove_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[
 
 def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], node_id: str, target: str | None,
              screens: list[dict[str, Any]]) -> dict[str, Any]:
-    """« Mène à… », chosen in a menu instead of written in the chat. An element that already submits,
+    """A link, chosen in a menu instead of written in the chat. An element that already submits,
     deletes or changes the chosen item keeps doing it, then goes to the new screen."""
     nodes = {node["id"]: node for node in iter_nodes(root)}
     names = {item["id"]: item["name"] for item in screens}
@@ -378,9 +379,9 @@ def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, An
         else:
             after = {"type": "navigate", "target": target, "entity": None}
         if after == before:
-            raise ValueError("Cet élément mène déjà là.")
+            raise ValueError("Cet élément est déjà relié à cet écran.")
         behaviors.setdefault("actions", {})[node_id] = after
-        message = f"« {label} » mène à " + ("l’écran précédent" if target == "back" else names[target])
+        message = f"« {label} » relié à " + ("l’écran précédent" if target == "back" else names[target])
         reply = "Lien ajouté."
     behaviors["at"] = datetime.now(timezone.utc).isoformat()
     change = {"kind": "actions", "key": node_id, "before": before, "after": after, "label": _describe("actions", after, label, names)}

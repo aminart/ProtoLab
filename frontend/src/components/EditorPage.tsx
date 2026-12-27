@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Component, Layers, LayoutTemplate, ListChecks, Maximize2, MessageSquare, MousePointerClick, Pencil, Play, RotateCcw, X } from "lucide-react";
+import { Component, Layers, LayoutTemplate, ListChecks, Maximize2, MessageSquare, MousePointerClick, PanelLeftOpen, Pencil, Play, RotateCcw, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport } from "../lib/api";
@@ -14,15 +14,15 @@ import { ScreensPanel } from "./editor/ScreensPanel";
 import { LeadsTo } from "./editor/LeadsTo";
 import { PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
-import { OverviewPanel, type OverviewTool } from "./editor/OverviewPanel";
 import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { TreePanel } from "./editor/TreePanel";
-import { ViewsBar, type ViewId, type ViewInfo } from "./editor/ViewsBar";
+import { TreePanel, type TreeTool } from "./editor/TreePanel";
+import { ViewsBar, type ViewInfo } from "./editor/ViewsBar";
 import { ComposePanel } from "./editor/ComposePanel";
 import { NewFreeScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
+import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
 import { usePersistentState } from "../lib/usePersistentState";
 import { FileDrop } from "./ui";
 
@@ -50,10 +50,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [structure, setStructure] = useState<Structure | null>(null);
   const [model, setModel] = useState<Model | null>(null);
-  const [screenId, setScreenId] = useState<string | null>(null);
   const [mode, setMode] = useState<"compose" | "edit" | "test">("edit");
-  const [overview, setOverview] = useState(false);
-  const [tool, setTool] = useState<OverviewTool>(null);
+  const [tool, setTool] = useState<TreeTool>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
   const [scenario, setScenario] = useState<Scenario>("normal");
   const [device, setDevice] = useState<Device>("auto");
@@ -63,9 +61,33 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   const [tab, setTab] = useState<Tab>("properties");
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [storedView, setView] = usePersistentState<ViewId | "react">(`view:${projectId}`, "screens");
+  const [storedView, storeView] = usePersistentState<ViewId | "react">(`view:${projectId}`, "screens");
+  const [storedScreen, storeScreen] = usePersistentState<string | null>(`screen:${projectId}`, null);
+  const route = useRoute();
   // « React » was a view of its own, now part of « Composants ».
-  const view: ViewId = storedView === "react" ? "components" : storedView;
+  const view: ViewId = route?.view ?? (storedView === "react" ? "components" : storedView);
+  const screenId = route?.screen ?? storedScreen;
+  const place = useRef({ view, screen: screenId });
+  place.current = { view, screen: screenId };
+  /** Shows a view, a screen. « replace »: without a step for the Back button. */
+  const show = useCallback((change: { view?: ViewId; screen?: string | null }, replace = false) => {
+    const next = { ...place.current, ...change };
+    place.current = next;
+    storeView(next.view);
+    storeScreen(next.screen);
+    // Something that ends after one has left the editor does not bring back to it.
+    const now = parseRoute(window.location.hash);
+    if (now?.page === "editor" && now.project === projectId) navigate({ page: "editor", project: projectId, ...next }, replace);
+  }, [projectId, storeView, storeScreen]);
+  const setView = useCallback((next: ViewId) => show({ view: next }), [show]);
+  useEffect(() => {
+    storeView(view);
+    if (screenId) storeScreen(screenId);
+  }, [view, screenId, storeView, storeScreen]);
+  // The left column can be folded, to leave the room to a wide screen.
+  const [column, setColumn] = usePersistentState("screens-column", true);
+  const [fullSize, setFullSize] = usePersistentState("preview-full", false);
+  const [room, setRoom] = useState(0);
   // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
   const openedDirect = useRef(false);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
@@ -83,7 +105,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       try {
         if (window.localStorage.getItem(seen) === null) {
           window.localStorage.setItem(seen, "1");
-          setView("screens");
+          show({ view: "screens" }, true);
           setMode("test");
         }
       } catch {
@@ -92,9 +114,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
     }
     setStructure(loadedStructure);
     setModel(loadedModel);
-    setScreenId((current) => (current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null));
+    const current = place.current.screen;
+    show({ screen: current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null }, true);
     api.history(projectId).then(setChanges).catch(() => undefined);
-  }, [projectId]);
+  }, [projectId, show]);
 
   useEffect(() => {
     if (view === "components") return;
@@ -103,9 +126,9 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       .catch(() => undefined);
   }, [projectId, view, revision]);
 
-  const stepHistory = useCallback(async (backwards: boolean) => {
+  const stepHistory = useCallback(async (backwards: boolean, expected?: string) => {
     try {
-      const result = backwards ? await api.undoChange(projectId) : await api.redoChange(projectId);
+      const result = backwards ? await api.undoChange(projectId, expected) : await api.redoChange(projectId);
       toast("info", `${backwards ? "Annulé" : "Rétabli"} : ${result.label}`);
       await reload();
       setRevision((value) => value + 1);
@@ -113,6 +136,12 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       toast("error", (error as Error).message);
     }
   }, [projectId, reload, toast]);
+
+  /** After a deletion: the message says it, with « Annuler » beside. */
+  const removed = useCallback(async (message: string) => {
+    const last = (await api.history(projectId).catch(() => null))?.last;
+    toast("info", message, last ? { label: "Annuler", run: () => void stepHistory(true, last) } : undefined);
+  }, [projectId, stepHistory, toast]);
 
   useEffect(() => {
     reload().catch((error: Error) => toast("error", error.message));
@@ -129,20 +158,33 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   const shownWidth = screen ? inFormat(screen, device).width : 390;
   const names = useMemo(() => new Map((model?.screens ?? []).map((item) => [item.id, item.name])), [model]);
 
-  const onScreenChange = useCallback((id: string) => setScreenId(id), []);
-  const pick = (id: string) => {
-    setView("screens");
-    setOverview(false);
-    setScreenId(id);
-    setMode((current) => (current === "compose" && !model?.screens.find((item) => item.id === id)?.free ? "edit" : current));
-    player.current?.goTo(id);
-  };
+  // The preview and the address follow each other: a link followed while trying changes the address,
+  // the Back button changes the preview.
+  const playerScreen = useRef<string | null>(null);
+  const onScreenChange = useCallback((id: string) => {
+    playerScreen.current = id;
+    if (id !== place.current.screen) show({ screen: id }, true);
+  }, [show]);
+  useEffect(() => {
+    if (screenId && player.current && playerScreen.current !== screenId) player.current.goTo(screenId);
+    setMode((current) => (current === "compose" && model && !model.screens.find((item) => item.id === screenId)?.free ? "edit" : current));
+  }, [screenId, model]);
+  const pick = (id: string) => show({ view: "screens", screen: id });
+
+  // How wide the preview can be: « Ajuster » and « 100 % » only show for a screen wider than that.
+  const frame = useRef<HTMLDivElement>(null);
+  const loaded = Boolean(model);
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loaded, view, mode === "compose", Boolean(screen?.free)]);
 
   const openFree = async (id: string) => {
     await reload();
-    setView("screens");
-    setOverview(false);
-    setScreenId(id);
+    show({ view: "screens", screen: id });
     setMode("compose");
   };
 
@@ -273,26 +315,24 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   }
 
   const editing = mode !== "test";
-  const composing = mode === "compose" && Boolean(screen?.free) && !overview;
+  const composing = mode === "compose" && Boolean(screen?.free);
   const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
-  const openTool = (value: OverviewTool) => {
-    setOverview(true);
-    setTool(value);
-  };
+  const fitting = room > 0 && shownWidth > room ? room / shownWidth : 1;
 
   const treeTodo = structure.source === "tree"
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
     : 0;
   const views: ViewInfo[] = project.direct ? [
-    { id: "screens", label: "Écrans", todo: warnings },
+    { id: "screens", label: "Écrans", todo: 0 },
+    { id: "tree", label: "Arbre", todo: warnings },
     { id: "data", label: "Données", todo: 0 },
   ] : [
-    { id: "screens", label: "Écrans", todo: warnings },
-    { id: "tree", label: "Arbre", todo: treeTodo },
+    { id: "screens", label: "Écrans", todo: 0 },
+    { id: "tree", label: "Arbre", todo: warnings || treeTodo },
     { id: "components", label: "Composants", todo: componentsTodo },
   ];
   // Beside the preview only when it has something to say: a selected element, or a tab one asked for.
-  const panel = !overview && !composing && (tab !== "properties" || (editing && Boolean(selection)));
+  const panel = !composing && (tab !== "properties" || (editing && Boolean(selection)));
   const closePanel = () => {
     setTab("properties");
     setSelection(null);
@@ -370,6 +410,14 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               Réinitialiser
             </button>
           )}
+          {!composing && fitting < 1 && (
+            <div className="inline-flex h-9 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Taille de l’aperçu">
+              {([[false, "Ajuster", `Tout l’écran, à ${Math.round(fitting * 100)} %`], [true, "100 %", "Taille réelle, à faire défiler"]] as const).map(([value, label, title]) => (
+                <button key={label} type="button" aria-pressed={fullSize === value} title={title} onClick={() => setFullSize(value)}
+                  className={`rounded-lg px-2.5 text-[13px] font-medium ${fullSize === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>{label}</button>
+              ))}
+            </div>
+          )}
           {screen?.reference && (
             <button
               type="button"
@@ -402,9 +450,8 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       views={views}
       current={view}
       onView={(next) => {
-        // « Écrans » again, from the overview or a test: back to the screen being built.
+        // « Écrans » again, from a test: back to the screen being built.
         if (next === "screens" && view === "screens") {
-          setOverview(false);
           setMode("edit");
           setSelection(null);
         }
@@ -412,7 +459,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       }}
       onTodo={(next) => {
         setView(next);
-        if (next === "screens") openTool("readiness");
+        if (next === "tree" && warnings) setTool("readiness");
       }}
       history={changes}
       onUndo={() => void stepHistory(true)}
@@ -422,10 +469,33 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       exporting={busy === "export:draft"}
     />
     {view === "tree" ? (
-      <TreePanel key={`tree-${revision}`} projectId={projectId} model={model} structure={structure} onOpen={pick} onChanged={reload} />
+      <TreePanel
+        key={`tree-${revision}`}
+        projectId={projectId}
+        model={model}
+        structure={structure}
+        direct={Boolean(project.direct)}
+        llmReady={llmReady}
+        vision={vision}
+        missingImages={project.images?.missing_count ?? 0}
+        tool={tool}
+        onTool={setTool}
+        onOpen={pick}
+        onOpenNode={(target, nodeId) => {
+          pick(target);
+          setMode("edit");
+          if (nodeId) {
+            const root = model.screens.find((item) => item.id === target)?.root;
+            window.setTimeout(() => setSelection(findNode(root, nodeId)), 80);
+            setTab("properties");
+          }
+        }}
+        onRemoved={removed}
+        onChanged={reload}
+      />
     ) : view === "components" ? (
       <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
-        <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} />
+        <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} onRemoved={removed} />
       </Suspense>
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
@@ -433,44 +503,25 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       </main>
     ) : (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+      {!column ? (
+        <div className="flex border-b border-line bg-surface p-1.5 lg:border-b-0 lg:border-r">
+          <button type="button" className="nn-icon-btn" aria-expanded={false} aria-label="Afficher la liste des écrans" title="Afficher la liste des écrans" onClick={() => setColumn(true)}>
+            <PanelLeftOpen className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      ) : <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <ScreensPanel
           project={project}
           structure={structure}
           current={screenId}
-          overview={overview}
-          onOverview={() => {
-            setOverview(true);
-            setSelection(null);
-          }}
           onPick={pick}
+          onFold={() => setColumn(false)}
+          onRemoved={removed}
           onChanged={reload}
           onFree={openFree}
           onDropLink={(target) => void setLink(target)}
         />
-      </aside>
-
-      {overview && <OverviewPanel
-          projectId={projectId}
-          model={model}
-          structure={structure}
-          llmReady={llmReady}
-          vision={vision}
-          missingImages={project.images?.missing_count ?? 0}
-          tool={tool}
-          onTool={setTool}
-          onOpen={pick}
-          onOpenNode={(screenId, nodeId) => {
-            pick(screenId);
-            setMode("edit");
-            if (nodeId) {
-              const target = model.screens.find((item) => item.id === screenId);
-              window.setTimeout(() => setSelection(findNode(target?.root, nodeId)), 80);
-              setTab("properties");
-            }
-          }}
-          onChanged={reload}
-        />}
+      </aside>}
 
       {composing && screen?.free ? (
         <div className="flex min-w-0 flex-1 flex-col">
@@ -484,7 +535,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
           </div>
         </div>
       ) : (<>
-      <main className={`min-w-0 flex-1 flex-col lg:overflow-y-auto ${overview ? "hidden" : "flex"}`}>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {toolbar}
 
         {compare && screen?.reference && (
@@ -523,8 +574,9 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
           />
         )}
 
-        <div className="flex flex-1 flex-col gap-2 bg-surface-2 p-4 sm:p-6">
-          <div ref={preview} className="relative mx-auto w-full overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={{ maxWidth: shownWidth }}>
+        <div className="min-h-0 flex-1 overflow-x-auto bg-surface-2 p-4 sm:p-6 lg:overflow-auto">
+          <div ref={frame} className="flex flex-col gap-2">
+          <div ref={preview} className="relative mx-auto w-full shrink-0 overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]" style={fullSize ? { width: shownWidth } : { maxWidth: shownWidth }}>
             <ScaledFrame width={shownWidth}>
               <ErrorBoundary resetKey={`${screenId}:${model.generated_at}`}>
               <Player
@@ -561,11 +613,13 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               ? "Cliquez un élément pour le régler, ou glissez-le sur un écran de la liste pour l’y relier. Un clic sur le fond désélectionne."
               : "Le prototype fonctionne comme pour un participant : saisissez, cliquez, naviguez."}
           </p>
+          </div>
         </div>
       </main>
 
       {panel && <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Propriétés, chat et interactions">
-        <div className="flex items-center gap-1 border-b border-line px-3" role="tablist">
+        <div className="flex items-center gap-1 border-b border-line px-3">
+          <div className="flex items-center gap-1" role="tablist" aria-label="Panneau">
           {(
             [
               ...(selection && editing ? [["properties", "Propriétés"] as const] : []),
@@ -584,6 +638,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               {label}
             </button>
           ))}
+          </div>
           <button type="button" className="nn-icon-btn ml-auto" aria-label="Fermer le panneau" title="Fermer" onClick={closePanel}>
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -598,7 +653,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               setSelection(node);
             }}
             onSet={(kind, key, value) => setBehavior(kind, key, value)}
-            onLink={setLink}
             onLayout={async (node, op) => {
               if (!screenId) return;
               try {

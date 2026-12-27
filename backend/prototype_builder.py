@@ -27,6 +27,7 @@ import react_components
 import layout as layout_ops
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
+from wording import plural
 
 MODEL_VERSION = 1
 FIGMA_ONLY_MODULE = {"id": "_figma", "title": "Écrans Figma hors du flow"}
@@ -284,7 +285,8 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     if result.inventory["counts"]["missing"]:
         result.warnings.append({
             "level": "warning",
-            "message": f"{result.inventory['counts']['missing']} composant(s) de la maquette introuvable(s) dans les bibliothèques importées : ils sont affichés tels que dans la maquette, sans leurs autres états.",
+            "message": plural(result.inventory["counts"]["missing"], "composant de la maquette introuvable dans les bibliothèques importées : il est affiché tel que dans la maquette, sans ses autres états.",
+                              "composants de la maquette introuvables dans les bibliothèques importées : ils sont affichés tels que dans la maquette, sans leurs autres états."),
         })
     return result
 
@@ -341,7 +343,7 @@ def _coherence(result: Assembly) -> None:
     for zone in result.report.absolute_zones:
         by_screen[zone["screen"]] = by_screen.get(zone["screen"], 0) + 1
     for screen_name, count in by_screen.items():
-        result.warnings.append({"level": "warning", "message": f"« {screen_name} » : {count} zone(s) sans auto-layout, affichée(s) à taille fixe."})
+        result.warnings.append({"level": "warning", "message": f"« {screen_name} » : {plural(count, 'zone sans auto-layout, affichée', 'zones sans auto-layout, affichées')} à taille fixe."})
 
 
 def _texts(node: dict[str, Any]) -> str:

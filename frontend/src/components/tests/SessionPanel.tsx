@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, SkipForward, Square, Trash2, X } from "lucide-react";
 import { api } from "../../lib/api";
+import { plural } from "../../lib/files";
 import type { NoteKind, TaskResult, TestSession } from "../../lib/types";
 import type { Model } from "../../player/types";
 import { useToast } from "../Toasts";
-import { ConfirmDialog } from "../ConfirmDialog";
-import { NOTES, RESULTS, ScreenPreview, clock, describeEvent, duration } from "./common";
+import { ChoiceDialog, ConfirmDialog } from "../ConfirmDialog";
+import { ClickLegend, NOTES, RESULTS, ScreenPreview, clock, describeEvent, duration } from "./common";
 import { Text } from "./PreparePanel";
 
 /** Une séance : suivie en direct pendant que le participant utilise l'autre fenêtre, relue ensuite. */
@@ -16,6 +17,7 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
   const [now, setNow] = useState(Date.now());
   const [note, setNote] = useState("");
   const [removing, setRemoving] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [screen, setScreen] = useState<string | null>(null);
   const live = Boolean(session && !session.ended_at);
 
@@ -36,6 +38,11 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
     if (version) api.version(projectId, version).then(setModel).catch(() => setModel(null));
   }, [projectId, version]);
 
+  const currentTask = session?.runs.find((run) => run.id === session.now.task);
+  const finish = async (result?: TaskResult) => {
+    setEnding(false);
+    await act(api.updateSession(projectId, sessionId, { ...(result && currentTask ? { task: currentTask.id, result } : {}), ended: true }));
+  };
   const act = async (work: Promise<TestSession>) => {
     try {
       setSession(await work);
@@ -54,7 +61,6 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
 
   if (!session) return <p className="py-10 text-ink-muted">Chargement de la séance…</p>;
   const shown = live ? session.now.screen : screen ?? session.now.screen;
-  const currentTask = session.runs.find((run) => run.id === session.now.task);
   const connected = session.seen_at !== null && now - Date.parse(session.seen_at) < 120000;
   const link = `/?seance=${encodeURIComponent(`${projectId}.${session.id}`)}`;
   const addNote = async (kind: NoteKind) => {
@@ -69,14 +75,14 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-ghost btn-sm" onClick={onBack}><ArrowLeft className="h-4 w-4" aria-hidden />Séances</button>
         <Text className="input-area w-[180px] font-bold" label="Participant" value={session.participant} onSave={(participant) => act(api.updateSession(projectId, session.id, { participant }))} />
-        <span className={`chip ${live ? "chip-danger" : ""}`}>{live ? (session.started_at ? `En cours · ${clock(now - Date.parse(session.started_at))}` : "Pas commencée") : "Terminée"}</span>
+        <span className={`chip ${live && session.started_at ? "chip-accent" : ""}`}>{live ? (session.started_at ? `En cours · ${clock(now - Date.parse(session.started_at))}` : "Pas commencée") : "Terminée"}</span>
         <span className="chip">{session.version_label}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           {live && currentTask && (
             <button type="button" className="btn-secondary btn-sm" onClick={() => void act(api.updateSession(projectId, session.id, { command: "next" }))}><SkipForward className="h-4 w-4" aria-hidden />Arrêter cette tâche</button>
           )}
           {live && session.started_at && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => void act(api.updateSession(projectId, session.id, { ended: true }))}><Square className="h-4 w-4" aria-hidden />Terminer la séance</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => (currentTask && !currentTask.result_by ? setEnding(true) : void finish())}><Square className="h-4 w-4" aria-hidden />Terminer la séance</button>
           )}
           <button type="button" className="nn-icon-btn hover:text-danger-text" aria-label="Supprimer la séance" title="Supprimer la séance" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" aria-hidden /></button>
         </div>
@@ -104,7 +110,7 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
             {live && shown && <p className="text-sm font-medium text-ink">{session.screens[shown] ?? shown}</p>}
             {shown && model ? <div className="max-h-[560px] overflow-y-auto rounded-lg bg-surface-3 p-3"><ScreenPreview model={model} screen={shown} device={session.device} clicks={clicks} /></div>
               : <p className="text-sm text-ink-muted">{model || !session.started_at ? "Rien encore : le participant n’a pas commencé." : "La version testée a été supprimée : les écrans ne peuvent plus être montrés, les résultats restent."}</p>}
-            {clicks.length > 0 && <p className="hint">Bleu : un clic qui a agi. Rouge : un clic sans effet.</p>}
+            {clicks.length > 0 && <ClickLegend />}
           </div>
         </section>
 
@@ -115,7 +121,7 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="font-medium text-ink">{index + 1} · {run.title}</span>
                   {run.goal && <span className="chip chip-success">objectif atteint</span>}
-                  {run.started && <span className="text-[13px] text-ink-muted">{duration(run.duration)} · {run.clicks} clic(s), dont {run.misses} sans effet{run.ease ? ` · facilité ${run.ease}/7` : ""}</span>}
+                  {run.started && <span className="text-[13px] text-ink-muted">{duration(run.duration)} · {plural(run.clicks, "clic", "clics")}{run.clicks > 0 && `, dont ${run.misses} sans effet`}{run.ease ? ` · facilité ${run.ease}/7` : ""}</span>}
                 </div>
                 {run.detours.length > 0 && <p className="text-[13px] text-ink-muted">Hors du chemin attendu : {[...new Set(run.detours)].map((id) => session.screens[id] ?? id).join(", ")}</p>}
                 {run.started && (
@@ -156,7 +162,7 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
                     {row.text}
                     {row.note?.screen && <span className="text-ink-subtle"> · {session.screens[row.note.screen] ?? ""}</span>}
                   </span>
-                  {row.note && <button type="button" className="text-ink-subtle hover:text-danger-text" aria-label="Retirer la note" onClick={() => void act(api.deleteNote(projectId, session.id, row.note!.id))}><X className="h-3.5 w-3.5" aria-hidden /></button>}
+                  {row.note && <button type="button" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-subtle hover:text-danger-text" aria-label="Retirer la note" onClick={() => void act(api.deleteNote(projectId, session.id, row.note!.id))}><X className="h-3.5 w-3.5" aria-hidden /></button>}
                 </div>
               );
             })}
@@ -164,6 +170,15 @@ export function SessionPanel({ projectId, sessionId, onBack, onDeleted }: { proj
         </section>
       </div>
 
+      <ChoiceDialog
+        open={ending && Boolean(currentTask)}
+        title={`Comment s’est passée « ${currentTask?.title ?? ""} » ?`}
+        choices={RESULTS.map((result) => ({ id: result.id, label: result.label }))}
+        onChoose={(result) => void finish(result as TaskResult)}
+        onCancel={() => setEnding(false)}
+      >
+        <p>Cette tâche est encore en cours : son résultat compte dans la synthèse. La séance se termine ensuite.</p>
+      </ChoiceDialog>
       <ConfirmDialog open={removing} title="Supprimer cette séance ?" confirmLabel="Supprimer" onCancel={() => setRemoving(false)}
         onConfirm={async () => {
           try {

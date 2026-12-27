@@ -110,7 +110,7 @@ def test_leads_to_menu_is_undoable(client, mockup):
     send = next(node for node in iter_nodes(root) if node.get("role") == "button")
     url = f"/api/projects/{pid}/screens/ml_new/links"
     entry = client.post(url, json={"node": send["id"], "target": "ml_detail"}).json()
-    assert entry["changes"][0]["label"].endswith("mène à Détail d'une demande")
+    assert entry["changes"][0]["label"].endswith("relié à Détail d'une demande")
     assert model_screen(client, pid, "ml_new")["behaviors"]["actions"][send["id"]] == {"type": "navigate", "target": "ml_detail", "entity": None}
     assert client.post(url, json={"node": send["id"], "target": "ml_detail"}).status_code == 422  # already
     back = client.post(url, json={"node": send["id"], "target": "back"}).json()

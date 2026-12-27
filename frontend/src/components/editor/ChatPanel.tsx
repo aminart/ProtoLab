@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ArrowUp, Loader2, Undo2, X } from "lucide-react";
 import type { PNode } from "../../player/types";
+import { plural } from "../../lib/files";
 import type { ChatEntry } from "../../lib/types";
 import { nodeKind, nodeLabel } from "./describe";
 
@@ -9,12 +10,12 @@ const SUGGESTIONS_SCREEN = [
   "Génère 12 éléments de données réalistes pour cet écran",
   "Remplis la liste avec les données",
 ];
-const SUGGESTIONS_SELECTION = ["mène à l’écran…", "est obligatoire", "ouvre le détail de l’élément cliqué", "revient à l’écran précédent"];
+const SUGGESTIONS_SELECTION = ["est relié à l’écran…", "est obligatoire", "ouvre le détail de l’élément cliqué", "revient à l’écran précédent"];
 
 export function ChatPanel({ history, selection, selectionTools, onClearSelection, onSend, onUndo, busy, llmReady, onSettings, hasScreen }: {
   history: ChatEntry[];
   selection: PNode | null;
-  /** Shown under the selection: the « Mène à… » menu. */
+  /** Shown under the selection: the menu that links to a screen. */
   selectionTools?: ReactNode;
   onClearSelection: () => void;
   onSend: (message: string) => Promise<boolean>;
@@ -81,7 +82,7 @@ export function ChatPanel({ history, selection, selectionTools, onClearSelection
                   ))}
                 </ul>
               )}
-              {entry.dropped.length > 0 && <p className="mt-2 text-xs text-ink-subtle">{entry.dropped.length} proposition(s) écartée(s) : élément ou écran inconnu.</p>}
+              {entry.dropped.length > 0 && <p className="mt-2 text-xs text-ink-subtle">{plural(entry.dropped.length, "proposition écartée", "propositions écartées")} : élément ou écran inconnu.</p>}
               {entry.changes.length > 0 && (
                 <div className="mt-2">
                   {entry.undone ? (
@@ -108,7 +109,7 @@ export function ChatPanel({ history, selection, selectionTools, onClearSelection
       <div className="flex flex-col gap-2 border-t border-line p-3">
         {!llmReady && (
           <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-text">
-            Le chat a besoin du modèle IA ; le menu « Mène à » marche sans.{" "}
+            Le chat a besoin du modèle IA ; le menu « Relier à » marche sans.{" "}
             <button type="button" className="font-medium underline" onClick={onSettings}>
               Configurer la connexion
             </button>

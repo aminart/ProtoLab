@@ -71,13 +71,36 @@ export function ScreenPreview({ model, screen, device = "auto", clicks = [] }: {
         </ErrorBoundary>
       </div>
       {clicks.map((click, index) => (
-        <span
-          key={index}
-          title={click.label ? `${click.miss ? "Sans effet" : "Clic"} : ${click.label}` : undefined}
-          className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#FFFFFF] shadow"
-          style={{ left: `${click.x * 100}%`, top: `${click.y * 100}%`, background: click.miss ? "rgba(180,35,24,.75)" : "rgba(47,84,235,.65)" }}
-        />
+        <span key={index} title={click.label ? `${click.miss ? "Sans effet" : "Clic"} : ${click.label}` : undefined}
+          className="absolute -translate-x-1/2 -translate-y-1/2 leading-none" style={{ left: `${click.x * 100}%`, top: `${click.y * 100}%` }}>
+          <ClickMark miss={click.miss} />
+        </span>
       ))}
     </div>
+  );
+}
+
+/** A click on a screen: a blue dot when it did something, a red cross otherwise (never the colour alone). */
+export function ClickMark({ miss }: { miss: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden className="inline-block shrink-0">
+      {miss ? (
+        <>
+          <path d="M4 4l10 10M14 4L4 14" stroke="#FFFFFF" strokeWidth="6" strokeLinecap="round" />
+          <path d="M4 4l10 10M14 4L4 14" stroke="#B42318" strokeWidth="3" strokeLinecap="round" />
+        </>
+      ) : (
+        <circle cx="9" cy="9" r="7" fill="rgba(47,84,235,.7)" stroke="#FFFFFF" strokeWidth="2" />
+      )}
+    </svg>
+  );
+}
+
+export function ClickLegend() {
+  return (
+    <p className="hint flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="inline-flex items-center gap-1.5"><ClickMark miss={false} />Clic qui a agi</span>
+      <span className="inline-flex items-center gap-1.5"><ClickMark miss />Clic sans effet</span>
+    </p>
   );
 }

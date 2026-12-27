@@ -301,7 +301,7 @@ export function ComposePanel({ projectId, freeId, model, onChanged, onDeleted, o
           )}
           {blocks.length > 0 && (
             <section className="flex flex-col gap-1 border-t border-line pt-3">
-              <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Blocs de l’écran</h3>
+              <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Blocs de l’écran</h2>
               <Layers blocks={blocks} view={view} selected={selected} onSelect={(id) => { setSelected(id); setTab("settings"); }} />
               {selected && <button type="button" className="self-start pt-1 text-[13px] font-medium text-accent hover:underline" onClick={() => { setSelected(null); setTab("settings"); }}>Régler l’écran lui-même</button>}
             </section>
@@ -345,7 +345,7 @@ export function startProps(item: ReactComponentInfo): Record<string, string | nu
 function PaletteList<Item extends { key: string; name: string }>({ title, icon, items, empty, action, onAdd }: { title: string; icon: ReactNode; items: Item[]; empty: string; action?: ReactNode; onAdd: (item: Item) => void }) {
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h3>
+      <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h2>
       {items.length === 0 && <p className="hint">{empty}</p>}
       <ul className="flex flex-col">
         {items.map((item) => (

@@ -53,7 +53,7 @@ type Side = "look" | "react";
  * toutes ses instances : son apparence (variante de chaque état, animation, retouches) ou le composant
  * React qui le remplace. Rien n'est relié sans validation.
  */
-export function ComponentsPanel({ projectId, model, onChanged }: { projectId: string; model: Model; onChanged: () => Promise<void> | void }) {
+export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { projectId: string; model: Model; onChanged: () => Promise<void> | void; onRemoved: (message: string) => Promise<void> | void }) {
   const toast = useToast();
   const [view, setView] = useState<ComponentsView | null>(null);
   const [react, setReact] = useState<ReactView | null>(null);
@@ -249,7 +249,7 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
                   {react.files.map((file) => (
                     <li key={file.path} className="flex items-center gap-2">
                       <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" title={file.path} onClick={() => pick({ type: "write", path: file.path })}>{file.path}</button>
-                      <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label={`Retirer ${file.path}`} disabled={busy} onClick={() => void changeReact(() => api.deleteReactFile(projectId, file.path))}>
+                      <button type="button" className="nn-icon-btn h-6 w-6 hover:text-danger-text" aria-label={`Retirer ${file.path}`} disabled={busy} onClick={() => void changeReact(() => api.deleteReactFile(projectId, file.path)).then((done) => done && onRemoved(`« ${file.path} » retiré.`))}>
                         <Trash2 className="h-3 w-3" aria-hidden />
                       </button>
                     </li>
@@ -264,7 +264,7 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
       {item && shownSide === "look" ? (
         <ComponentSheet key={item.key} item={item} view={view} model={model} busy={busy} sides={sides} linkedTo={linkedTo?.name} onChange={async (update) => void (await changeLook(item.key, update))} onOpen={(key) => pick({ type: "figma", key })} />
       ) : (
-        <section className="min-h-0 min-w-0 flex-1 bg-surface-2 lg:overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 bg-surface-2 lg:overflow-y-auto">
           {item && (
             <header className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-6 py-4">
               <h2 className="min-w-0 truncate text-lg font-bold text-ink">{item.name}</h2>
@@ -307,7 +307,7 @@ export function ComponentsPanel({ projectId, model, onChanged }: { projectId: st
               </div>
             )}
           </div>
-        </section>
+        </main>
       )}
     </div>
   );
@@ -371,7 +371,7 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
   const variantLabel = (props: Record<string, string>) => Object.entries(props).map(([key, value]) => `${key}=${value}`).join(", ");
 
   return (
-    <section className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface-2">
+    <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface-2">
       <header className="border-b border-line bg-surface px-6 py-4">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -418,7 +418,8 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-6" role="tablist" aria-label="États">
+      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-6">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="États">
         {item.states.map((row) => (
           <button key={row.id} type="button" role="tab" aria-selected={row.id === state.id} onClick={() => setStateId(row.id)}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${row.id === state.id ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}>
@@ -427,6 +428,7 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
             {row.custom && <span className="text-[11px] text-ink-subtle">({row.trigger === "hover" ? "survol" : "clic"})</span>}
           </button>
         ))}
+        </div>
         {item.kind !== "none" && (newState ? (
           <form className="ml-2 flex items-center gap-1 py-1.5" onSubmit={(event) => {
             event.preventDefault();
@@ -558,7 +560,7 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
       >
         <p>Les retouches d’apparence et les variantes choisies à la main sont retirées : chaque état reprend la variante trouvée par son nom. Le type, l’animation et les états personnalisés restent.</p>
       </ConfirmDialog>
-    </section>
+    </main>
   );
 }
 

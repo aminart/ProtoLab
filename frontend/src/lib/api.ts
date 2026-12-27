@@ -148,7 +148,7 @@ export const api = {
   autowire: (id: string) => request<AutowireView>(`${project(id)}/autowire`),
   setAutowire: (id: string, rules: Partial<AutowireView["rules"]>) => request<AutowireView>(`${project(id)}/autowire`, rules, "PUT"),
   history: (id: string) => request<HistoryView>(`${project(id)}/history`),
-  undoChange: (id: string) => request<HistoryView & { label: string }>(`${project(id)}/undo`, {}),
+  undoChange: (id: string, expected?: string) => request<HistoryView & { label: string }>(`${project(id)}/undo`, expected ? { expected } : {}),
   redoChange: (id: string) => request<HistoryView & { label: string }>(`${project(id)}/redo`, {}),
   components: (id: string) => request<ComponentsView>(`${project(id)}/components`),
   updateComponent: (id: string, key: string, change: ComponentChange) => request<ComponentsView>(`${project(id)}/components/${encodeURIComponent(key)}`, change, "PATCH"),
@@ -182,6 +182,7 @@ export const api = {
   synthesis: (id: string, testId: string) => request<Synthesis>(`${project(id)}/tests/${testId}/synthesis`),
   createSession: (id: string, testId: string, participant: string) => request<TestSession>(`${project(id)}/tests/${testId}/sessions`, { participant }),
   session: (id: string, sessionId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}`),
+  freshness: (id: string, testId: string) => request<{ changed: boolean }>(`${project(id)}/tests/${testId}/freshness`),
   updateSession: (id: string, sessionId: string, change: { participant?: string; task?: string; result?: string; ease?: number; command?: "next"; ended?: boolean }) =>
     request<TestSession>(`${project(id)}/sessions/${sessionId}`, change, "PATCH"),
   deleteSession: (id: string, sessionId: string) => request<{ ok: boolean }>(`${project(id)}/sessions/${sessionId}`, undefined, "DELETE"),

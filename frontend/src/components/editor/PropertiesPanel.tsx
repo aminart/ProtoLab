@@ -3,7 +3,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, MousePointerClick, RotateCcw } from "lucide-react";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
-import { LeadsTo } from "./LeadsTo";
 import { QuickActions } from "./QuickActions";
 
 /** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
@@ -36,7 +35,7 @@ const OPERATORS: [string, string][] = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <h3 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h3>
+      <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h2>
       {children}
     </section>
   );
@@ -74,13 +73,12 @@ function LazyInput({ value, onCommit, placeholder, type = "text" }: { value: str
  * Propriétés de l'élément sélectionné : ce qu'il fait, réglé avec des menus plutôt qu'en écrivant
  * au chat. Chaque réglage est vérifié, s'inscrit dans l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, onLayout, onResetLayout }: {
+export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLayout, onResetLayout }: {
   model: Model;
   screen: Screen;
   node: PNode | null;
   onSelect: (node: PNode) => void;
   onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
-  onLink: (target: string | null) => Promise<void>;
   onLayout: (node: string, op: "up" | "down" | "hide" | "show" | "duplicate" | "unduplicate") => Promise<void>;
   onResetLayout: () => Promise<void>;
 }) {
@@ -131,7 +129,6 @@ export function PropertiesPanel({ model, screen, node, onSelect, onSet, onLink, 
       {node.type !== "text" && !group && (
         <Section title="Au clic">
           <QuickActions model={model} screen={screen} node={node} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
-          <LeadsTo model={model} screen={screen} node={node} onSet={onLink} />
           <VariantClick node={node} model={model} action={behaviors.actions?.[node.id]} onSet={(value) => onSet("actions", node.id, value)} />
         </Section>
       )}
