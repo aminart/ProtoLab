@@ -22,6 +22,8 @@ from tree import scenario_of, state_screen_id
 from components import catalog as component_catalog
 from components import model_components
 import figma_data
+import free_screens
+import react_components
 import layout as layout_ops
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
@@ -99,14 +101,16 @@ class Assembly:
     # Where the structure comes from: "tree" (cards placed by the user), "mapline" (sitemap),
     # "mermaid" (context document) or None.
     source: str | None = None
+    # The React components of the project (react.json), for the layers they draw.
+    react_files: dict[str, dict[str, str]] = field(default_factory=dict)
     # Modals and messages of the sitemap that no frame of the mockup matches.
     missing_extras: list[dict[str, Any]] = field(default_factory=list)
 
 
 def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str],
              figma_files: list[tuple[dict[str, Any], Any]], global_library: dict[str, Any] | None,
-             mapline: dict[str, Any] | None = None) -> Assembly:
-    result = Assembly()
+             mapline: dict[str, Any] | None = None, react_files: dict[str, dict[str, str]] | None = None) -> Assembly:
+    result = Assembly(react_files=react_files or {})
     overrides = (project.get("overrides") or {}).get("screens") or {}
 
     # Structure: the Mapline sitemap when there is one, else the Mermaid flow of the context document.
@@ -156,6 +160,16 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
             summary["error"] = str(exc)
             result.figma_error = str(exc)
         result.files.append(summary)
+
+    # Screens composed in ProtoLab: frames like the others.
+    if project.get("free_screens"):
+        libraries = [project.get("library"), global_library]
+        theme, sources = theme_from(libraries), free_screens.sources(libraries, dict(result.roots))
+        react = {item["id"]: item["name"] for item in (project.get("react") or {}).get("components") or []}
+        for screen in project["free_screens"]:
+            frame_id = free_screens.frame_id(screen["id"])
+            result.frames[frame_id] = {"id": frame_id, "name": screen["name"], "width": screen["width"], "height": screen["height"], "file": None, "free": screen["id"]}
+            result.roots[frame_id] = free_screens.build(screen, theme, sources, react)
 
     # The tree, when the user built one, is the structure: its cards say which mockup is which screen.
     tree_data = project.get("tree") or {}
@@ -478,6 +492,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "status": (screen.get("mapline") or {}).get("status"),
             "states": [state for state in screen.get("states") or [] if state["id"] in active_ids],
             **({"state_of": screen["state_of"]} if screen.get("state_of") else {}),
+            **({"free": frame["free"]} if frame.get("free") else {}),
             "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
         })
     # Data and fields read in the Figma layers ({{…}}, lists, labels): the base the behaviours set in ProtoLab refine.
@@ -539,6 +554,9 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}
                        for group in repeat_groups(resolved) if not _is_control_row(resolved, group)],
         }
+    react = react_components.apply(model["screens"], project.get("react"), result.react_files, project.get("react_links"))
+    if react:
+        model["react"] = react
     return model
 
 
@@ -635,7 +653,7 @@ def figma_summary(result: Assembly) -> dict[str, Any]:
     report = result.report.as_dict()
     return {
         "files": result.files,
-        "frames": len(result.frames),
+        "frames": sum(1 for frame in result.frames.values() if not frame.get("free")),
         "interactions": report["interactions"],
         "instances": sum(item["count"] for item in report["instances"]),
         "images": report["images"],

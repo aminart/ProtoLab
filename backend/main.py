@@ -32,6 +32,7 @@ import components as component_ops
 import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
+from compose_api import router as compose_router
 from user_tests_api import router as user_tests_router
 
 FRONTEND_DIST = frontend_dist_dir()
@@ -39,6 +40,7 @@ FRONTEND_DIST = frontend_dist_dir()
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
 app.include_router(user_tests_router)
+app.include_router(compose_router)
 
 # The changes « Annuler » can take back, named for the user.
 UNDOABLE = [
@@ -52,6 +54,8 @@ UNDOABLE = [
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
     ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
+    ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
+    ("PUT", r"/react/links/[^/]+$", "Composant relié à React"), ("DELETE", r"/react/links/[^/]+$", "Lien avec React retiré"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
 ]
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
@@ -141,7 +145,7 @@ def _read_json_upload(file: UploadFile) -> Any:
 def _assembly(project: dict[str, Any]) -> Assembly:
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     return assemble(project, context, store.read_specs(project), store.read_figma_files(project), store.load_global_library(),
-                    store.read_mapline(project))
+                    store.read_mapline(project), store.read_react(project))
 
 
 def _require_llm() -> None:
@@ -397,7 +401,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     global_library = store.load_global_library()
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     before_result = _assembly(project)
-    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project))
+    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project), store.read_react(project))
     diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library),
                    reimport_choice.current_frames(current), reimport_choice.current_frames(after))
     if project.get("tree"):

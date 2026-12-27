@@ -5,6 +5,7 @@
     <config>/projects/<id>/specs/<id>.md    specifications (SpecGen)
     <config>/projects/<id>/figma/<id>.json  maquette (JSON de l'API Figma), un fichier par export
     <config>/projects/<id>/mapline.json     arborescence et flows du projet Mapline
+    <config>/projects/<id>/react.json       composants React importés (source et code compilé)
     <config>/projects/<id>/versions/<id>.json   prototype figé
     <config>/projects/<id>/tests/<id>.json      test utilisateur (version figée et tâches)
     <config>/projects/<id>/sessions/<id>.json   séance d'un participant (clics, écrans, notes)
@@ -109,7 +110,7 @@ def load_project(project_id: str) -> dict[str, Any]:
 # ProtoLab come back: the imported files (Figma, Mapline, images, specs) stay as they are.
 
 HISTORY_SIZE = 40
-FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "figma_refused", "figma_previous", "name", "id", "created_at")
+FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "figma_refused", "figma_previous", "react", "name", "id", "created_at")
 CHANGE: ContextVar[dict[str, Any] | None] = ContextVar("protolab_change", default=None)
 
 
@@ -300,6 +301,20 @@ def image_path(project_id: str, name: str) -> Path:
 
 def delete_images(project_id: str) -> None:
     shutil.rmtree(_project_dir(project_id) / "images", ignore_errors=True)
+
+
+def write_react(project_id: str, files: dict[str, dict[str, str]]) -> None:
+    """The React components of the project: source and compiled code of each file."""
+    _write_json(_project_dir(project_id) / "react.json", files)
+
+
+def read_react(project: dict[str, Any]) -> dict[str, dict[str, str]]:
+    if not project.get("react"):
+        return {}
+    try:
+        return _read_json(_project_dir(project["id"]) / "react.json")
+    except (OSError, ValueError):
+        return {}
 
 
 def read_specs(project: dict[str, Any]) -> dict[str, str]:

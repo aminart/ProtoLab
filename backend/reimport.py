@@ -55,6 +55,8 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
     modified, added, removed = [], [], []
     kept = to_check = 0
     for frame_id, frame in after.frames.items():
+        if frame.get("free"):
+            continue
         if frame_id not in before.frames:
             added.append({"frame": frame_id, "name": frame["name"]})
             continue
@@ -117,5 +119,5 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
     return {
         "modified": modified, "added": added, "removed": removed, "conflicts": conflicts,
         "kept": kept, "to_check": to_check,
-        "unchanged": sum(1 for frame_id in after.frames if frame_id in before.frames) - len(modified),
+        "unchanged": sum(1 for frame_id, frame in after.frames.items() if frame_id in before.frames and not frame.get("free")) - len(modified),
     }

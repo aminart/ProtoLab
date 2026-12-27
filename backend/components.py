@@ -132,7 +132,7 @@ def auto_states(variants: list[dict[str, Any]], rest: dict[str, str], states: li
     return found
 
 
-def _paths(tree: dict[str, Any] | None) -> list[dict[str, Any]]:
+def layers_of(tree: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The layers of a component that can be restyled: path, name, kind, current style."""
     layers: list[dict[str, Any]] = []
 
@@ -153,7 +153,7 @@ def _paths(tree: dict[str, Any] | None) -> list[dict[str, Any]]:
     return layers
 
 
-def _rest_variant(variants: list[dict[str, Any]]) -> dict[str, Any]:
+def rest_variant(variants: list[dict[str, Any]]) -> dict[str, Any]:
     """The variant shown at rest: « State=Default », else the first one."""
     for variant in variants:
         props = variant.get("props") or {}
@@ -207,7 +207,7 @@ def catalog(model: dict[str, Any], saved: dict[str, Any] | None, library: dict[s
     for key, set_variants in (library or {}).items():
         if key in found:
             continue
-        rest = _rest_variant(set_variants)
+        rest = rest_variant(set_variants)
         tree = rest["tree"]
         unused.add(key)
         variants.setdefault(key, [{k: v for k, v in item.items() if k != "set"} for item in set_variants])
@@ -257,11 +257,11 @@ def catalog(model: dict[str, Any], saved: dict[str, Any] | None, library: dict[s
             "variants": [variant["props"] for variant in set_variants],
             "has_library": bool(set_variants),
             "instance": entry["instance"],
-            "layers": _paths(entry["instance"]),
+            "layers": layers_of(entry["instance"]),
             "animation": fiche.get("animation") or ("soft" if kind not in ("none",) and set_variants else "none"),
             "states": state_rows,
             # The look of each layer in the variant of each state, as drawn in Figma.
-            "state_layers": {row["id"]: {layer["path"]: layer["style"] for layer in _paths(variant["tree"])}
+            "state_layers": {row["id"]: {layer["path"]: layer["style"] for layer in layers_of(variant["tree"])}
                              for row in state_rows if row["props"]
                              for variant in set_variants if variant["props"] == row["props"]},
             "custom_states": fiche.get("custom_states") or [],
