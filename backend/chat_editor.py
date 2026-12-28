@@ -149,13 +149,6 @@ def chat_prompt(message: str, screen: dict[str, Any], root: dict[str, Any], beha
             + ". Sers-t’en pour comprendre les désignations visuelles (« le bouton bleu en bas », « la deuxième carte »), "
             "mais réponds toujours avec les identifiants des calques.\n"
         )
-    if has_image:
-        spec_block += (
-            "\nUne capture de l’écran tel qu’il s’affiche est jointe"
-            + (" ; l’élément sélectionné y est entouré en bleu" if selected else "")
-            + ". Sers-t’en pour comprendre les désignations visuelles (« le bouton bleu en bas », « la deuxième carte »), "
-            "mais réponds toujours avec les identifiants des calques.\n"
-        )
     return f"""Écran courant : {screen['name']} (id {screen['id']})
 
 Écrans du prototype :
@@ -200,6 +193,7 @@ Règles :
 - "visibility" n’affiche un calque que si une condition est vraie : sur un champ de l’élément choisi (ou de l’élément de la liste), et/ou pour certains profils de test (identifiants listés ci-dessus).
 - N’importe quel calque peut recevoir une action (bouton, carte, icône, lien texte) ; un clic sur un élément d’une liste ouvre "target" de la liste avec cet élément.
 - "entities" et "seed" seulement pour créer ou modifier des données : au plus {MAX_RECORDS} éléments, réalistes et en français, chacun avec un "id".
+- N’écris dans "reply" que ce que contiennent les tableaux de ta réponse : sans changement dedans, ne dis jamais que c’est fait.
 - Si la demande est ambiguë ou impossible, ne change rien et pose une question dans "reply".
 - N’utilise que les identifiants listés ci-dessus."""
 
@@ -286,17 +280,45 @@ def record(project: dict[str, Any], screen_id: str, message: str, selection: str
     return entry
 
 
+NOTHING_DONE = (
+    "Rien n’a changé : le modèle n’a proposé aucune modification utilisable. Ici, l’IA règle les clics, les champs, les listes "
+    "et les données ; elle ne modifie ni l’apparence, ni le code des composants React. Sinon, sélectionnez l’élément et "
+    "reformulez la demande."
+)
+
+
+def _is_question(reply: str) -> bool:
+    return reply.rstrip(" »\"").endswith("?")
+
+
+def _nothing_changed(dropped: list[str]) -> str:
+    why = " Éléments refusés : " + " ; ".join(dropped[:8]) + "." if dropped else ""
+    return ("\n\nTa réponse précédente ne changeait rien sur l’écran." + why + " Réponds de nouveau avec le même JSON : mets les changements "
+            "dans les tableaux, avec les identifiants listés. Si la demande est impossible, laisse-les vides et pose une question dans \"reply\".")
+
+
 def ask(project: dict[str, Any], message: str, screen: dict[str, Any], root: dict[str, Any], selection: str | None,
         screens: list[dict[str, Any]], spec: str | None, image: str | None = None) -> dict[str, Any]:
     analysis = project.get("analysis") or {}
     behaviors = (project.get("behaviors") or {}).get(screen["id"]) or {}
-    raw = complete_json(SYSTEM, chat_prompt(message, screen, root, behaviors, selection, analysis.get("entities") or [],
-                                            analysis.get("seed") or {}, screens, spec, has_image=bool(image), profiles=project.get("profiles") or []),
-                        images=[image] if image else None)
+    prompt = chat_prompt(message, screen, root, behaviors, selection, analysis.get("entities") or [],
+                         analysis.get("seed") or {}, screens, spec, has_image=bool(image), profiles=project.get("profiles") or [])
+    images = [image] if image else None
+    raw = complete_json(SYSTEM, prompt, images=images)
     changes, dropped = apply_answer(project, screen, root, raw, screens)
     reply = str(raw.get("reply") or "").strip()[:600]
-    if not reply:
-        reply = "C’est fait." if changes else "Je n’ai rien changé : pouvez-vous préciser la demande ?"
+    if not changes and not _is_question(reply):
+        # The answer changes nothing, whatever it says: asked once more, with the reason.
+        raw = complete_json(SYSTEM, prompt + _nothing_changed(dropped), images=images)
+        changes, dropped = apply_answer(project, screen, root, raw, screens)
+        reply = str(raw.get("reply") or "").strip()[:600]
+    if changes:
+        reply = reply or "C’est fait."
+    elif not _is_question(reply):
+        # Never the word of the model here: small ones say « c’est fait » without any change.
+        reply = NOTHING_DONE
+    else:
+        reply = "Rien n’a changé pour l’instant. " + reply
     return record(project, screen["id"], message, selection, reply, changes, dropped)
 
 

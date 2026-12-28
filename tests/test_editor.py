@@ -148,3 +148,26 @@ def test_data_routes(client):
     assert body["analysis"]["entities"] == [{"name": "demandes", "label": "Demandes", "fields": 2, "records": 2}]
     assert client.get(f"/api/projects/{pid}/prototype").json()["seed"]["demandes"][1]["montant"] == 2
     assert client.delete(f"/api/projects/{pid}/data/demandes").json()["analysis"]["entities"] == []
+
+
+def _ask(client, pid):
+    return client.post(f"/api/projects/{pid}/screens/figma_1_1/chat", json={"message": "Mets ce bouton en vert"}).json()
+
+
+def test_chat_never_says_done_when_nothing_changed(client, fake_llm, mockup):
+    pid = make_project(client, mockup)
+    done = {"reply": "C’est fait, le bouton est vert.", "actions": [{"node": "bouton", "type": "navigate", "target": "figma_1_2"}]}
+    fake_llm.queue(done, done)
+    entry = _ask(client, pid)
+    assert entry["changes"] == [] and entry["reply"].startswith("Rien n’a changé")
+    assert len(fake_llm.calls) == 2 and "ne changeait rien" in fake_llm.calls[1]["messages"][-1]["content"]
+
+
+def test_chat_second_answer_is_applied_and_a_question_is_kept(client, fake_llm, mockup):
+    pid = make_project(client, mockup)
+    button = next(n["id"] for n in iter_nodes(screen_root(client, pid, "figma_1_1")) if n.get("role") == "button")
+    fake_llm.queue({"reply": "C’est fait."}, {"reply": "Le bouton revient en arrière.", "actions": [{"node": button, "type": "back"}]})
+    entry = _ask(client, pid)
+    assert len(entry["changes"]) == 1 and entry["reply"] == "Le bouton revient en arrière."
+    fake_llm.queue({"reply": "Quel écran faut-il ouvrir ?"})
+    assert _ask(client, pid)["reply"] == "Rien n’a changé pour l’instant. Quel écran faut-il ouvrir ?" and len(fake_llm.calls) == 3

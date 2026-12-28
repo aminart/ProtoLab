@@ -20,6 +20,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Des mots courants** : « Plan des écrans » (l’arbre), « Fenêtre » (la modale), « Nom du champ » et « Texte d’exemple » (Label, Placeholder), « Modifier partout où il est utilisé » (le composant), « Nouvel écran » (écran libre).
 
 ### Corrigé
+- **L’IA ne dit plus « c’est fait » quand rien n’a changé** : sans modification utilisable, la demande est refaite une fois, puis l’app dit que rien n’a changé et ce que l’IA sait régler.
 - Un écran ou une zone de formulaire nommés « Saisie » ou « Recherche » n’étaient plus qu’un seul champ : leurs champs et leurs boutons marchent.
 - Un champ vide dans la maquette (sans texte d’exemple) et un champ dupliqué se remplissent.
 - Le message d’erreur d’un champ sans libellé s’affiche sous le champ, plus à l’intérieur.
