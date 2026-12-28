@@ -22,6 +22,10 @@ from dotenv import load_dotenv
 from app_paths import config_dir, env_file
 
 DEFAULT_MODEL = "mistral"
+# "local": a model running on this computer (Ollama, LM Studio), called without key, certificate
+# nor proxy. "enterprise": any other OpenAI-compatible service, key and certificate if it asks for them.
+KINDS = ("local", "enterprise")
+DEFAULT_KIND = "enterprise"
 DEFAULT_TIMEOUT_SECONDS = 300.0
 CERTIFICATE_FILENAME = "ca.crt"
 KEYCHAIN_SERVICE = "ProtoLab"
@@ -29,6 +33,7 @@ KEYCHAIN_ACCOUNT = "api_key"
 
 # Field name -> environment variable that overrides it.
 ENV_VARIABLES = {
+    "kind": "CUSTOM_AI_KIND",
     "api_base": "CUSTOM_API_BASE",
     "api_key": "CUSTOM_API_KEY",
     "ca_bundle": "CUSTOM_CA_BUNDLE",
@@ -36,7 +41,7 @@ ENV_VARIABLES = {
     "timeout": "CUSTOM_TIMEOUT_SECONDS",
     "vision": "CUSTOM_VISION",
 }
-REQUIRED_FIELDS = {"api_base": "URL du service", "api_key": "Clé API", "ca_bundle": "Certificat de l’entreprise"}
+REQUIRED_FIELDS = {"api_base": "URL du service"}
 
 load_dotenv(env_file())
 
@@ -51,6 +56,11 @@ class EffectiveSettings:
     env_fields: list[str]
     # The model reads images: the chat receives a capture of the screen.
     vision: bool = False
+    kind: str = DEFAULT_KIND
+
+    @property
+    def is_local(self) -> bool:
+        return self.kind == "local"
 
     @property
     def missing(self) -> list[str]:
@@ -174,8 +184,13 @@ def saved_api_key() -> str:
         return ""
 
 
-def save_settings(api_base: str, api_key: str | None, model: str, timeout: float, vision: bool | None = None) -> None:
+def save_settings(api_base: str, api_key: str | None, model: str, timeout: float, vision: bool | None = None, kind: str | None = None) -> None:
     data = load_saved()
+    if kind is not None:
+        data["kind"] = kind
+        # A test made with the other kind of service says nothing about this one.
+        if (data.get("last_test") or {}).get("kind", DEFAULT_KIND) != kind:
+            data.pop("last_test", None)
     data.update(
         {
             "api_base": api_base.strip(),
@@ -202,6 +217,14 @@ def clear_settings() -> None:
     _forget_keychain()
     for path in (_config_file(), certificate_path()):
         path.unlink(missing_ok=True)
+
+
+def remove_certificate() -> None:
+    certificate_path().unlink(missing_ok=True)
+    data = load_saved()
+    data.pop("certificate", None)
+    data.pop("last_test", None)
+    _write_saved(data)
 
 
 def store_certificate(filename: str, content: bytes) -> dict[str, Any]:
@@ -234,6 +257,14 @@ def store_certificate(filename: str, content: bytes) -> dict[str, Any]:
 def get_effective_settings() -> EffectiveSettings:
     saved = load_saved()
     env_fields = [field for field, variable in ENV_VARIABLES.items() if os.getenv(variable)]
+    kind = _kind(os.getenv(ENV_VARIABLES["kind"]))
+    if kind is None and ("api_key" in env_fields or "ca_bundle" in env_fields):
+        # A .env that gives a key or a certificate describes a service that needs them.
+        kind = "enterprise"
+        env_fields = sorted({*env_fields, "kind"})
+    elif kind is None:
+        env_fields = [field for field in env_fields if field != "kind"]
+        kind = _kind(saved.get("kind")) or DEFAULT_KIND
 
     def pick(field: str, saved_value: Any) -> Any:
         return os.getenv(ENV_VARIABLES[field]) or saved_value
@@ -253,7 +284,13 @@ def get_effective_settings() -> EffectiveSettings:
         timeout=timeout_seconds,
         env_fields=env_fields,
         vision=_flag(os.getenv(ENV_VARIABLES["vision"])) if os.getenv(ENV_VARIABLES["vision"]) else bool(saved.get("vision")),
+        kind=kind,
     )
+
+
+def _kind(value: str | None) -> str | None:
+    value = (value or "").strip().lower()
+    return "enterprise" if value == "entreprise" else value if value in KINDS else None
 
 
 def _flag(value: str | None) -> bool:
@@ -270,6 +307,7 @@ def public_settings() -> dict[str, Any]:
         "env_fields": effective.env_fields,
         "env_file": str(env_file()) if env_file().is_file() else None,
         "storage_dir": str(config_dir()),
+        "kind": effective.kind,
         "api_base": effective.api_base,
         "has_api_key": bool(effective.api_key),
         "api_key_hint": effective.api_key[-4:] if len(effective.api_key) >= 8 else "",

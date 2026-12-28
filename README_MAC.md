@@ -96,7 +96,7 @@ Options utiles :
 
 ## 5. Connecter le modèle IA
 
-Dans ProtoLab, roue crantée › Paramètres : URL du service, clé API, certificat de l’entreprise, modèle — comme dans SpecGen.
+Dans ProtoLab, roue crantée › Paramètres : choisir **IA locale** (URL et modèle, par exemple Ollama ou LM Studio) ou **IA d’entreprise** (URL, modèle, et la clé API et le certificat si le service les demande).
 
 Sur Mac, la clé API est rangée dans le **trousseau** de session (application Trousseau d’accès, élément « ProtoLab ») ; elle n’est jamais écrite en clair sur le disque.
 

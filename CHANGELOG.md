@@ -4,6 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.6.0] — 2026-12-28
+
+### Ajouté
+- **IA locale** : les Paramètres proposent « IA locale » (Ollama, LM Studio…) ou « IA d’entreprise ». Une IA locale ne demande que son adresse et le nom du modèle ; elle est appelée directement, sans clé, certificat ni proxy.
+- Un certificat enregistré peut être retiré sans effacer les autres paramètres.
+
+### Modifié
+- **Clé API et certificat facultatifs** : seule l’URL du service est obligatoire. Le test de connexion dit si le service demande une clé ou un certificat.
+
 ## [0.5.0] — 2026-12-28
 
 ### Ajouté

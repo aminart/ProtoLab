@@ -11,7 +11,8 @@ export interface Health {
 }
 
 // --- Paramètres de connexion (repris de SpecGen) -------------------------------------
-export type SettingsField = "api_base" | "api_key" | "ca_bundle" | "model" | "timeout" | "vision";
+export type ConnectionKind = "local" | "enterprise";
+export type SettingsField = "kind" | "api_base" | "api_key" | "ca_bundle" | "model" | "timeout" | "vision";
 
 export interface ConnectionTest {
   ok: boolean;
@@ -29,6 +30,7 @@ export interface ConnectionSettings {
   env_fields: SettingsField[];
   env_file: string | null;
   storage_dir: string;
+  kind: ConnectionKind;
   api_base: string;
   has_api_key: boolean;
   api_key_hint: string;
@@ -40,6 +42,7 @@ export interface ConnectionSettings {
 }
 
 export interface SettingsForm {
+  kind: ConnectionKind;
   api_base: string;
   api_key: string | null;
   model: string;

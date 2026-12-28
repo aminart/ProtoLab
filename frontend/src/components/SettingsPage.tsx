@@ -2,10 +2,20 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Info, Lock, Plus, ShieldAlert, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/files";
-import type { ConnectionSettings, ConnectionTest, SettingsField, SettingsForm } from "../lib/types";
+import type { ConnectionKind, ConnectionSettings, ConnectionTest, SettingsField, SettingsForm } from "../lib/types";
 import { useToast } from "./Toasts";
 
 const EXPIRY_WARNING_DAYS = 30;
+
+const KINDS: { value: ConnectionKind; label: string; description: string }[] = [
+  { value: "local", label: "IA locale", description: "Un modèle qui tourne sur ce poste, sans clé ni certificat." },
+  { value: "enterprise", label: "IA d’entreprise", description: "Un service en ligne, avec une clé et un certificat s’il en demande." },
+];
+
+const LOCAL_SERVICES = [
+  { name: "Ollama", url: "http://localhost:11434/v1" },
+  { name: "LM Studio", url: "http://localhost:1234/v1" },
+];
 
 function TextInput({
   id,
@@ -69,6 +79,7 @@ function expiryStatus(expiresAt: string | undefined): { label: string; tone: "mu
 export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: ConnectionSettings, firstSetup: boolean) => void; onLater: () => void }) {
   const toast = useToast();
   const [saved, setSaved] = useState<ConnectionSettings | null>(null);
+  const [kind, setKind] = useState<ConnectionKind>("enterprise");
   const [apiBase, setApiBase] = useState("");
   // null = keep the stored key.
   const [apiKey, setApiKey] = useState<string | null>(null);
@@ -84,6 +95,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
 
   const applySaved = (settings: ConnectionSettings) => {
     setSaved(settings);
+    setKind(settings.kind);
     setApiBase(settings.api_base);
     setApiKey(settings.has_api_key ? null : "");
     setModel(settings.model);
@@ -107,10 +119,10 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
   }
 
   const fromEnv = (field: SettingsField) => saved.env_fields.includes(field);
-  const form: SettingsForm = { api_base: apiBase, api_key: apiKey, model, timeout: Number(timeout) || 300, vision };
-  const hasKey = apiKey === null ? saved.has_api_key : apiKey.trim().length > 0;
-  const isComplete = Boolean(apiBase.trim()) && hasKey && Boolean(saved.certificate);
-  const isDirty = apiBase !== saved.api_base || apiKey !== null && (apiKey !== "" || saved.has_api_key) || model !== saved.model || Number(timeout) !== saved.timeout || vision !== saved.vision;
+  const form: SettingsForm = { kind, api_base: apiBase, api_key: apiKey, model, timeout: Number(timeout) || 300, vision };
+  const isLocal = kind === "local";
+  const isComplete = Boolean(apiBase.trim());
+  const isDirty = kind !== saved.kind || apiBase !== saved.api_base || apiKey !== null && (apiKey !== "" || saved.has_api_key) || model !== saved.model || Number(timeout) !== saved.timeout || vision !== saved.vision;
   const failedField = test && !test.ok ? test.field : null;
   const expiry = expiryStatus(saved.certificate?.expires_at);
 
@@ -131,6 +143,18 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
       setSaved(settings);
       setTest(null);
     });
+
+  const handleRemoveCertificate = () =>
+    run("certificate", async () => {
+      setSaved(await api.removeCertificate());
+      setTest(null);
+    });
+
+  const handleKind = (next: ConnectionKind) => {
+    if (next === kind) return;
+    setKind(next);
+    setTest(null);
+  };
 
   const handleTest = () => run("test", async () => setTest(await api.testSettings(form)));
 
@@ -154,6 +178,15 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
   };
 
   const envHint = "Défini par le fichier .env";
+  const modelField = (
+    <SettingsField
+      label="Modèle"
+      htmlFor="model"
+      hint={fromEnv("model") ? envHint : isLocal ? "Le nom exact du modèle dans Ollama ou LM Studio." : undefined}
+    >
+      <TextInput id="model" value={model} onChange={setModel} disabled={fromEnv("model")} />
+    </SettingsField>
+  );
 
   return (
     <main className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
@@ -186,11 +219,38 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
         <div className="px-6 pb-2 pt-8 sm:px-10">
           <h1 className="text-[30px] font-bold leading-tight text-ink">Paramètres de connexion</h1>
           <p className="mt-2 text-sm leading-normal text-ink-muted">
-            Ces informations sont fournies par votre service informatique. Elles restent enregistrées sur ce poste.
+            Choisissez où tourne le modèle IA. Ces informations restent enregistrées sur ce poste.
           </p>
         </div>
 
         <div className="flex flex-col gap-6 px-6 pb-8 pt-6 sm:px-10">
+          <fieldset className="flex flex-col gap-2" disabled={fromEnv("kind")}>
+            <legend className="mb-2 text-[15px] font-medium">Type d’IA</legend>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {KINDS.map((option) => (
+                <label
+                  key={option.value}
+                  className={`flex items-start gap-3 rounded-lg border px-4 py-3 focus-within:ring-[3px] focus-within:ring-navy-soft ${
+                    kind === option.value ? "border-accent bg-navy-softer" : "border-line-strong bg-surface"
+                  } ${fromEnv("kind") ? "" : "cursor-pointer hover:border-accent"}`}
+                >
+                  <input
+                    type="radio"
+                    name="kind"
+                    className="mt-1 h-4 w-4 focus:outline-none"
+                    checked={kind === option.value}
+                    onChange={() => handleKind(option.value)}
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[15px] font-medium text-ink">{option.label}</span>
+                    <span className="text-[13px] leading-snug text-ink-subtle">{option.description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {fromEnv("kind") && <p className="text-[13px] text-ink-subtle">{envHint}</p>}
+          </fieldset>
+
           {test?.ok && (
             <div role="status" className="flex items-center gap-3 rounded-lg border border-success-soft bg-success-soft px-4 py-3.5">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-success">
@@ -228,137 +288,161 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
               type="url"
               value={apiBase}
               onChange={setApiBase}
-              placeholder="https://llm.mon-entreprise.fr/v1"
+              placeholder={isLocal ? LOCAL_SERVICES[0].url : "https://llm.mon-entreprise.fr/v1"}
               disabled={fromEnv("api_base")}
               invalid={failedField === "api_base"}
             />
+            {isLocal && !fromEnv("api_base") && (
+              <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-subtle">
+                Adresse habituelle :
+                {LOCAL_SERVICES.map((service) => (
+                  <button key={service.name} type="button" className="font-medium text-accent underline" onClick={() => setApiBase(service.url)}>
+                    {service.name}
+                  </button>
+                ))}
+              </p>
+            )}
           </SettingsField>
 
-          {apiKey === null ? (
-            <SettingsField
-              label="Clé API"
-              hint={fromEnv("api_key") ? envHint : "Chiffrée avec votre compte Windows : elle n’est jamais réaffichée en clair."}
-            >
-              <div
-                className={`flex min-h-[48px] items-center gap-3 rounded-lg border bg-surface-2 pl-3.5 pr-2 ${
-                  failedField === "api_key" ? "border-[1.5px] border-danger" : "border-line-strong"
-                }`}
-              >
-                <Lock className="h-[18px] w-[18px] text-ink-muted" aria-hidden />
-                <span className="flex-1 text-[15px] tracking-[0.08em] text-ink-body">•••• •••• •••• {saved.api_key_hint}</span>
-                {!fromEnv("api_key") && (
-                  <button
-                    type="button"
-                    onClick={() => setApiKey("")}
-                    className="min-h-[36px] rounded-md border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink hover:bg-surface-3"
-                  >
-                    Modifier
-                  </button>
-                )}
-              </div>
-            </SettingsField>
-          ) : (
-            <SettingsField label="Clé API" htmlFor="api-key">
-              <div className="flex gap-2">
-                <TextInput
-                  id="api-key"
-                  type={showKey ? "text" : "password"}
-                  value={apiKey}
-                  onChange={setApiKey}
-                  placeholder="Collez votre clé API"
-                  invalid={failedField === "api_key"}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((current) => !current)}
-                  aria-label={showKey ? "Masquer la clé" : "Afficher la clé"}
-                  className="flex min-h-[44px] w-11 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface hover:bg-surface-3"
-                >
-                  {showKey ? <EyeOff className="h-[18px] w-[18px] text-ink-muted" /> : <Eye className="h-[18px] w-[18px] text-ink-muted" />}
-                </button>
-              </div>
-              {saved.has_api_key && (
-                <button type="button" className="self-start text-[13px] font-medium text-accent underline" onClick={() => setApiKey(null)}>
-                  Garder la clé enregistrée
-                </button>
-              )}
-            </SettingsField>
-          )}
+          {isLocal && modelField}
 
-          <SettingsField
-            label="Certificat de l’entreprise"
-            hint={
-              fromEnv("ca_bundle")
-                ? envHint
-                : saved.certificate
-                  ? undefined
-                  : "Le fichier est copié dans l’application : vous pouvez ensuite le déplacer ou le supprimer."
-            }
-          >
-            {saved.certificate ? (
-              <div
-                className={`flex items-center gap-3 rounded-lg bg-surface px-3.5 py-3 ${
-                  failedField === "certificate" ? "border-[1.5px] border-danger" : "border border-line-strong"
-                }`}
-              >
-                {failedField === "certificate" || expiry?.tone === "error" ? (
-                  <ShieldAlert className="h-[22px] w-[22px] shrink-0 text-danger-text" strokeWidth={1.8} aria-hidden />
-                ) : (
-                  <ShieldCheck className="h-[22px] w-[22px] shrink-0 text-accent" strokeWidth={1.8} aria-hidden />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{saved.certificate.name}</div>
-                  <div className={`text-xs ${failedField === "certificate" || expiry?.tone === "error" ? "text-danger-text" : expiry?.tone === "warning" ? "text-warning-text" : "text-ink-muted"}`}>
-                    {failedField === "certificate"
-                      ? "Non reconnu par le serveur"
-                      : [saved.certificate.imported_at && `Importé le ${new Date(saved.certificate.imported_at).toLocaleDateString("fr-FR")}`, expiry?.label]
-                          .filter(Boolean)
-                          .join(" · ")}
+          {!isLocal && (
+            <>
+              {apiKey === null ? (
+                <SettingsField
+                  label="Clé API"
+                  hint={fromEnv("api_key") ? envHint : "Chiffrée avec votre compte Windows : elle n’est jamais réaffichée en clair."}
+                >
+                  <div
+                    className={`flex min-h-[48px] items-center gap-3 rounded-lg border bg-surface-2 pl-3.5 pr-2 ${
+                      failedField === "api_key" ? "border-[1.5px] border-danger" : "border-line-strong"
+                    }`}
+                  >
+                    <Lock className="h-[18px] w-[18px] text-ink-muted" aria-hidden />
+                    <span className="flex-1 text-[15px] tracking-[0.08em] text-ink-body">•••• •••• •••• {saved.api_key_hint}</span>
+                    {!fromEnv("api_key") && (
+                      <button
+                        type="button"
+                        onClick={() => setApiKey("")}
+                        className="min-h-[36px] rounded-md border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink hover:bg-surface-3"
+                      >
+                        Modifier
+                      </button>
+                    )}
                   </div>
-                </div>
-                {!fromEnv("ca_bundle") && (
+                </SettingsField>
+              ) : (
+                <SettingsField label="Clé API (facultative)" htmlFor="api-key">
+                  <div className="flex gap-2">
+                    <TextInput
+                      id="api-key"
+                      type={showKey ? "text" : "password"}
+                      value={apiKey}
+                      onChange={setApiKey}
+                      placeholder="Collez votre clé API"
+                      invalid={failedField === "api_key"}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((current) => !current)}
+                      aria-label={showKey ? "Masquer la clé" : "Afficher la clé"}
+                      className="flex min-h-[44px] w-11 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface hover:bg-surface-3"
+                    >
+                      {showKey ? <EyeOff className="h-[18px] w-[18px] text-ink-muted" /> : <Eye className="h-[18px] w-[18px] text-ink-muted" />}
+                    </button>
+                  </div>
+                  {saved.has_api_key && (
+                    <button type="button" className="self-start text-[13px] font-medium text-accent underline" onClick={() => setApiKey(null)}>
+                      Garder la clé enregistrée
+                    </button>
+                  )}
+                </SettingsField>
+              )}
+
+              <SettingsField
+                label="Certificat de l’entreprise (facultatif)"
+                hint={
+                  fromEnv("ca_bundle")
+                    ? envHint
+                    : saved.certificate
+                      ? undefined
+                      : "Le fichier est copié dans l’application : vous pouvez ensuite le déplacer ou le supprimer."
+                }
+              >
+                {saved.certificate ? (
+                  <div
+                    className={`flex items-center gap-3 rounded-lg bg-surface px-3.5 py-3 ${
+                      failedField === "certificate" ? "border-[1.5px] border-danger" : "border border-line-strong"
+                    }`}
+                  >
+                    {failedField === "certificate" || expiry?.tone === "error" ? (
+                      <ShieldAlert className="h-[22px] w-[22px] shrink-0 text-danger-text" strokeWidth={1.8} aria-hidden />
+                    ) : (
+                      <ShieldCheck className="h-[22px] w-[22px] shrink-0 text-accent" strokeWidth={1.8} aria-hidden />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{saved.certificate.name}</div>
+                      <div className={`text-xs ${failedField === "certificate" || expiry?.tone === "error" ? "text-danger-text" : expiry?.tone === "warning" ? "text-warning-text" : "text-ink-muted"}`}>
+                        {failedField === "certificate"
+                          ? "Non reconnu par le serveur"
+                          : [saved.certificate.imported_at && `Importé le ${new Date(saved.certificate.imported_at).toLocaleDateString("fr-FR")}`, expiry?.label]
+                              .filter(Boolean)
+                              .join(" · ")}
+                      </div>
+                    </div>
+                    {!fromEnv("ca_bundle") && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy === "certificate"}
+                          onClick={() => certificateInput.current?.click()}
+                          className="min-h-[36px] rounded-md border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink hover:bg-surface-3"
+                        >
+                          {busy === "certificate" ? "Import…" : "Remplacer"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={handleRemoveCertificate}
+                          className="min-h-[36px] px-1 text-[13px] font-medium text-danger-text underline"
+                        >
+                          Retirer
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : (
                   <button
                     type="button"
                     disabled={busy === "certificate"}
                     onClick={() => certificateInput.current?.click()}
-                    className="min-h-[36px] rounded-md border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink hover:bg-surface-3"
+                    className="flex min-h-[52px] items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-line-dashed text-sm font-medium text-accent hover:border-accent hover:bg-navy-softer"
                   >
-                    {busy === "certificate" ? "Import…" : "Remplacer"}
+                    <Plus className="h-[18px] w-[18px]" aria-hidden />
+                    {busy === "certificate" ? "Import…" : "Choisir le fichier .crt"}
                   </button>
                 )}
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={busy === "certificate"}
-                onClick={() => certificateInput.current?.click()}
-                className="flex min-h-[52px] items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-line-dashed text-sm font-medium text-accent hover:border-accent hover:bg-navy-softer"
-              >
-                <Plus className="h-[18px] w-[18px]" aria-hidden />
-                {busy === "certificate" ? "Import…" : "Choisir le fichier .crt"}
-              </button>
-            )}
-            <input
-              ref={certificateInput}
-              type="file"
-              accept=".crt"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) handleCertificate(file);
-                event.target.value = "";
-              }}
-            />
-          </SettingsField>
+                <input
+                  ref={certificateInput}
+                  type="file"
+                  accept=".crt"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) handleCertificate(file);
+                    event.target.value = "";
+                  }}
+                />
+              </SettingsField>
+            </>
+          )}
 
           <details className="border-t border-line pt-4">
             <summary className="cursor-pointer text-sm font-medium text-ink-muted hover:text-ink">
-              Options avancées · modèle {model || "mistral"}, délai {timeout} s{vision ? ", images" : ""}
+              Options avancées · {isLocal ? "" : `modèle ${model || "mistral"}, `}délai {timeout} s{vision ? ", images" : ""}
             </summary>
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <SettingsField label="Modèle" htmlFor="model" hint={fromEnv("model") ? envHint : undefined}>
-                <TextInput id="model" value={model} onChange={setModel} disabled={fromEnv("model")} />
-              </SettingsField>
+              {!isLocal && modelField}
               <SettingsField label="Délai maximal (secondes)" htmlFor="timeout" hint={fromEnv("timeout") ? envHint : undefined}>
                 <TextInput id="timeout" type="number" value={timeout} onChange={setTimeoutValue} disabled={fromEnv("timeout")} />
               </SettingsField>
@@ -398,7 +482,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
           ) : (
             <p className="flex-[1_1_200px] text-[13px] text-ink-subtle">
               {!isComplete
-                ? "Renseignez les trois champs pour tester la connexion."
+                ? "Renseignez l’URL du service pour tester la connexion."
                 : test && !test.ok
                   ? "Vous pouvez enregistrer malgré l’échec, la génération risque de ne pas fonctionner."
                   : "Testez la connexion avant d’enregistrer."}

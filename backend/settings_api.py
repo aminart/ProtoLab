@@ -5,7 +5,7 @@ import json
 import ssl
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import openai
@@ -16,9 +16,11 @@ from openai_client import build_client, get_max_output_tokens
 from settings_store import (
     DEFAULT_MODEL,
     DEFAULT_TIMEOUT_SECONDS,
+    EffectiveSettings,
     clear_settings,
     get_effective_settings,
     public_settings,
+    remove_certificate,
     save_settings,
     save_test_result,
     store_certificate,
@@ -27,9 +29,13 @@ from settings_store import (
 router = APIRouter(prefix="/api/settings")
 
 TEST_TIMEOUT_SECONDS = 30.0
+# A local model is loaded in memory at the first request, which can take a few minutes.
+LOCAL_TEST_TIMEOUT_SECONDS = 180.0
 
 
 class SettingsPayload(BaseModel):
+    # None keeps the stored choice.
+    kind: Literal["local", "enterprise"] | None = None
     api_base: str = ""
     # None keeps the stored key.
     api_key: str | None = None
@@ -51,7 +57,7 @@ def update_settings(payload: SettingsPayload) -> dict[str, Any]:
     for label, value in (("La clé API", payload.api_key), ("L’URL du service", payload.api_base), ("Le modèle", payload.model)):
         if value and any(ord(char) < 32 or ord(char) == 127 for char in value.strip()):
             raise HTTPException(status_code=422, detail=f"{label} contient un caractère invalide (retour à la ligne, tabulation…).")
-    save_settings(payload.api_base, payload.api_key, payload.model, payload.timeout, payload.vision)
+    save_settings(payload.api_base, payload.api_key, payload.model, payload.timeout, payload.vision, payload.kind)
     return public_settings()
 
 
@@ -77,6 +83,12 @@ def upload_certificate(file: UploadFile = File(...)) -> dict[str, Any]:
     return public_settings()
 
 
+@router.delete("/certificate")
+def delete_certificate() -> dict[str, Any]:
+    remove_certificate()
+    return public_settings()
+
+
 def _is_certificate_error(exc: BaseException) -> bool:
     current: BaseException | None = exc
     while current is not None:
@@ -90,21 +102,36 @@ def _failure(field: str | None, title: str, message: str) -> dict[str, Any]:
     return {"ok": False, "field": field, "title": title, "message": message}
 
 
-def _diagnose(exc: Exception) -> dict[str, Any]:
+def _diagnose(exc: Exception, settings: EffectiveSettings) -> dict[str, Any]:
+    local = settings.is_local
     if _is_certificate_error(exc):
+        advice = (
+            "Une IA locale s’utilise en général avec une adresse en http://. Si votre serveur a son propre certificat, choisissez « IA d’entreprise » pour l’importer."
+            if local
+            else "Vérifiez que le fichier .crt est bien celui fourni par votre service informatique."
+            if settings.ca_bundle
+            else "Ce service a sans doute besoin d’un certificat : importez le fichier .crt fourni par votre service informatique."
+        )
         return _failure(
-            "certificate",
+            None if local else "certificate",
             "Échec de la connexion : certificat non reconnu",
-            "Le serveur a été joint, mais la connexion sécurisée a été refusée. Vérifiez que le fichier .crt est bien celui fourni par votre service informatique.",
+            f"Le serveur a été joint, mais la connexion sécurisée a été refusée. {advice}",
         )
     if isinstance(exc, openai.APITimeoutError):
-        return _failure("api_base", "Échec de la connexion : délai dépassé", "Le service n’a pas répondu à temps. Vérifiez l’URL et votre accès au réseau de l’entreprise.")
+        advice = "Le modèle est peut-être encore en cours de chargement : réessayez dans un instant." if local else "Vérifiez l’URL et votre accès au réseau de l’entreprise."
+        return _failure("api_base", "Échec de la connexion : délai dépassé", f"Le service n’a pas répondu à temps. {advice}")
     if isinstance(exc, openai.APIConnectionError):
-        return _failure("api_base", "Échec de la connexion : serveur injoignable", "Impossible de joindre le service. Vérifiez l’URL et votre accès au réseau de l’entreprise (VPN).")
+        advice = "Vérifiez que votre IA locale (Ollama, LM Studio…) est lancée, et son adresse." if local else "Vérifiez l’URL et votre accès au réseau de l’entreprise (VPN)."
+        return _failure("api_base", "Échec de la connexion : serveur injoignable", f"Impossible de joindre le service. {advice}")
     if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        if local:
+            return _failure(None, "Échec de la connexion : accès refusé", "Ce service demande une clé API. Choisissez « IA d’entreprise » pour la renseigner.")
+        if not settings.api_key:
+            return _failure("api_key", "Échec de la connexion : clé API demandée", "Ce service demande une clé API : renseignez-la.")
         return _failure("api_key", "Échec de la connexion : clé API refusée", "Le service a refusé la clé API. Vérifiez qu’elle a été copiée en entier et qu’elle est toujours valide.")
     if isinstance(exc, openai.NotFoundError):
-        return _failure("api_base", "Échec de la connexion : adresse ou modèle introuvable", "Le service répond, mais l’URL ou le modèle demandé n’existe pas. Vérifiez l’URL (elle se termine souvent par /v1) et le modèle.")
+        advice = "Vérifiez que le modèle est téléchargé, que son nom est exact, et que l’URL se termine par /v1." if local else "Vérifiez l’URL (elle se termine souvent par /v1) et le modèle."
+        return _failure("api_base", "Échec de la connexion : adresse ou modèle introuvable", f"Le service répond, mais l’URL ou le modèle demandé n’existe pas. {advice}")
     if isinstance(exc, openai.APIStatusError):
         return _failure(None, f"Échec de la connexion : erreur {exc.status_code}", str(exc.message))
     return _failure(None, "Échec de la connexion", str(exc))
@@ -227,7 +254,7 @@ def run_capability_checks(candidate: Any) -> list[dict[str, Any]]:
             checks.append(probe(client, candidate.model))
         except (openai.OpenAIError, httpx.HTTPError, ssl.SSLError, OSError) as exc:
             name = {"_probe_output_length": "Longueur de réponse", "_probe_json_mode": "Mode JSON", "_probe_vision": "Images"}.get(probe.__name__, "Taille de prompt")
-            checks.append(_check(name, False, f"Test impossible : {_diagnose(exc)['title']}"))
+            checks.append(_check(name, False, f"Test impossible : {_diagnose(exc, candidate)['title']}"))
     return checks
 
 
@@ -237,6 +264,7 @@ def test_connection(payload: SettingsPayload) -> dict[str, Any]:
     settings = get_effective_settings()
     candidate = replace(
         settings,
+        kind=settings.kind if payload.kind is None or "kind" in settings.env_fields else payload.kind,
         api_base=settings.api_base if "api_base" in settings.env_fields else payload.api_base.strip(),
         api_key=settings.api_key if payload.api_key is None or "api_key" in settings.env_fields else payload.api_key.strip(),
         model=settings.model if "model" in settings.env_fields else (payload.model.strip() or DEFAULT_MODEL),
@@ -248,13 +276,13 @@ def test_connection(payload: SettingsPayload) -> dict[str, Any]:
         return {**_failure(None, "Paramètres incomplets", f"À renseigner : {', '.join(candidate.missing)}."), "at": tested_at}
 
     try:
-        client = build_client(candidate, timeout_seconds=TEST_TIMEOUT_SECONDS)
+        client = build_client(candidate, timeout_seconds=LOCAL_TEST_TIMEOUT_SECONDS if candidate.is_local else TEST_TIMEOUT_SECONDS)
         client.chat.completions.create(model=candidate.model, max_tokens=1, messages=[{"role": "user", "content": "ping"}])
         result: dict[str, Any] = {"ok": True, "field": None, "title": "Connexion opérationnelle", "message": f"modèle {candidate.model}"}
         result["checks"] = run_capability_checks(candidate)
     except (openai.OpenAIError, httpx.HTTPError, ssl.SSLError, OSError) as exc:
-        result = _diagnose(exc)
+        result = _diagnose(exc, candidate)
 
-    result.update({"at": tested_at, "model": candidate.model})
+    result.update({"at": tested_at, "model": candidate.model, "kind": candidate.kind})
     save_test_result(result)
     return result
