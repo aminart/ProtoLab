@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FolderOpen, Loader2, Plus, Upload } from "lucide-react";
 
 export function PageHead({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -182,8 +182,87 @@ export interface AddEntry {
   files?: { accept: string; multiple?: boolean; folder?: boolean; onFiles: (files: File[]) => void };
 }
 
+/** Closes what is open on a click elsewhere, or on Escape (then the button that opened it has the focus again). */
+function useDismiss(open: boolean, close: () => void, box: RefObject<HTMLElement | null>, button: RefObject<HTMLElement | null>) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => !box.current?.contains(event.target as Node) && latest.current();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Only what is open: the element selected behind it stays.
+      event.stopPropagation();
+      latest.current();
+      button.current?.focus();
+    };
+    window.addEventListener("mousedown", outside);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("mousedown", outside);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [open, box, button]);
+}
+
+/** Un bouton et ce qu'il déplie : une liste d'actions (`MenuEntry`), ou un petit panneau. */
+export function Menu({ trigger, label, className = "nn-icon-btn", align = "right", width = 260, onClosed, children }: {
+  trigger: ReactNode;
+  /** Said by a screen reader, and on hover, when the button is only an icon. */
+  label?: string;
+  className?: string;
+  align?: "left" | "right";
+  width?: number;
+  onClosed?: () => void;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    onClosed?.();
+  };
+  useDismiss(open, close, box, button);
+  return (
+    <div className="relative" ref={box}>
+      <button ref={button} type="button" className={className} aria-expanded={open} aria-label={label} title={label} onClick={() => (open ? close() : setOpen(true))}>{trigger}</button>
+      {open && (
+        <div className={`absolute top-full z-50 mt-1 max-h-[calc(100vh-96px)] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-lg ${align === "left" ? "left-0" : "right-0"}`} style={{ width }}>
+          {children(close)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MenuEntry({ icon, hint, note, current, disabled, onClick, children }: {
+  icon?: ReactNode;
+  hint?: string;
+  /** A count, at the end of the line. */
+  note?: ReactNode;
+  current?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" aria-current={current ? "page" : undefined} disabled={disabled} onClick={onClick}
+      className={`flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm disabled:opacity-50 ${current ? "bg-accent-soft text-accent-ink" : "text-ink-body hover:bg-surface-3"}`}>
+      {icon && <span className="shrink-0 text-ink-subtle" aria-hidden>{icon}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{children}</span>
+        {hint && <span className="block text-xs leading-snug text-ink-subtle">{hint}</span>}
+      </span>
+      {note}
+    </button>
+  );
+}
+
+export const MenuLine = () => <div className="my-1.5 border-t border-line" />;
+
 /** Le bouton « Ajouter » d'une colonne : tout ce qu'on peut y créer ou importer, en groupes. */
-export function AddMenu({ groups, busy, note }: { groups: AddEntry[][]; busy?: boolean; note?: string }) {
+export function AddMenu({ groups, busy, note, compact }: { groups: AddEntry[][]; busy?: boolean; note?: string; /** Only a « + ». */ compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -194,21 +273,7 @@ export function AddMenu({ groups, busy, note }: { groups: AddEntry[][]; busy?: b
   useEffect(() => {
     folderInput.current?.setAttribute("webkitdirectory", "");
   }, []);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", escape);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [open]);
+  useDismiss(open, () => setOpen(false), box, button);
 
   const ask = (files: NonNullable<AddEntry["files"]>, folder: boolean) => {
     wanted.current = files;
@@ -230,13 +295,13 @@ export function AddMenu({ groups, busy, note }: { groups: AddEntry[][]; busy?: b
 
   return (
     <div className="relative" ref={box}>
-      <button ref={button} type="button" className="btn-soft btn-sm" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={compact ? "nn-icon-btn text-accent" : "btn-soft btn-sm"} aria-expanded={open} aria-label={compact ? "Ajouter" : undefined} title={compact ? "Ajouter" : undefined} disabled={busy} onClick={() => setOpen(!open)}>
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-        Ajouter
+        {!compact && "Ajouter"}
       </button>
       {open && (
         // As wide as the column on a large screen: the column scrolls, so it would cut a wider menu.
-        <div className="absolute right-0 top-11 z-30 flex w-[min(320px,calc(100vw-24px))] flex-col rounded-xl border border-line bg-surface p-1.5 shadow-lg lg:w-[236px]">
+        <div className={`absolute right-0 top-11 z-30 flex w-[min(320px,calc(100vw-24px))] flex-col rounded-xl border border-line bg-surface p-1.5 shadow-lg ${compact ? "lg:w-[214px]" : "lg:w-[236px]"}`}>
           {groups.map((entries, index) => (
             <div key={index} className={index ? "mt-1.5 border-t border-line pt-1.5" : ""}>
               {entries.map((entry) => (

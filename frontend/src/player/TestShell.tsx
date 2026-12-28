@@ -32,9 +32,9 @@ const control: CSSProperties = {
   font: `500 13px ${FONT}`, cursor: "pointer", boxShadow: "0 1px 2px rgba(16,24,40,.08)",
 };
 
-export function TestShell({ model, onExit }: { model: Model; onExit?: () => void }) {
+export function TestShell({ model, start = null, onExit }: { model: Model; /** Where to begin, instead of the first screen. */ start?: string | null; onExit?: () => void }) {
   const player = useRef<PlayerHandle>(null);
-  const [screen, setScreen] = useState(model.start ?? model.screens[0]?.id ?? "");
+  const [screen, setScreen] = useState(start ?? model.start ?? model.screens[0]?.id ?? "");
   const [confirmReset, setConfirmReset] = useState(false);
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(() => fromAddress(model));
@@ -72,7 +72,7 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
       <div style={{ width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
         boxShadow: width < 900 ? "0 0 0 1px rgba(16,24,40,.06), 0 12px 40px rgba(16,24,40,.12)" : undefined }}>
         <ScaledFrame width={width}>
-          <Player key={`${session.profile}`} ref={player} model={model} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} />
+          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} />
         </ScaledFrame>
       </div>
 
@@ -156,7 +156,7 @@ export function TestShell({ model, onExit }: { model: Model; onExit?: () => void
           </button>
           {onExit && (
             <button type="button" style={control} onClick={onExit}>
-              Quitter le test
+              Quitter
             </button>
           )}
         </div>

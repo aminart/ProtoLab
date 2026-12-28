@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Atom, Boxes, Check, ClipboardCopy, Code2, Component, Library, Loader2, MousePointerClick, Pencil, Plus, RotateCcw, Search, Shapes, Trash2, Undo2, X } from "lucide-react";
+import { Check, ChevronRight, ClipboardCopy, Code2, Component, Library, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import { compileFiles, compileSource } from "../../lib/reactFiles";
@@ -14,13 +14,9 @@ import { importMessage } from "../LibraryFiles";
 import { useToast } from "../Toasts";
 import { AddMenu } from "../ui";
 import { LinkSheet, ReactComponentSheet, SourceEditor, propsOf, statusOf } from "./ReactSheets";
+import { Fold } from "./Palette";
 import { previewModel, standalone } from "./componentPreview";
 
-const LEVELS = [
-  ["organism", "Organismes", Boxes],
-  ["molecule", "Molécules", Shapes],
-  ["atom", "Atomes", Atom],
-] as const;
 const LEVEL_LABEL = { atom: "Atome", molecule: "Molécule", organism: "Organisme" } as const;
 const ANIMATIONS = [
   ["none", "Aucune"],
@@ -41,6 +37,8 @@ const PROPERTIES: { key: string; label: string; kind: "color" | "px" | "text" | 
   { key: "boxShadow", label: "Ombre", kind: "text" },
 ];
 
+/** Shown first; the others are folded. */
+const MAIN_PROPERTIES = ["backgroundColor", "color", "borderColor", "borderRadius", "fontSize", "fontWeight"];
 const TEXT_PROPERTIES = ["color", "fontSize", "fontWeight", "opacity"];
 
 type Styles = Record<string, Record<string, string>>;
@@ -53,12 +51,12 @@ type Side = "look" | "react";
  * toutes ses instances : son apparence (variante de chaque état, animation, retouches) ou le composant
  * React qui le remplace. Rien n'est relié sans validation.
  */
-export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { projectId: string; model: Model; onChanged: () => Promise<void> | void; onRemoved: (message: string) => Promise<void> | void }) {
+export function ComponentsPanel({ projectId, model, back, initial, onChanged, onRemoved }: { projectId: string; /** The button back to the screens. */ back: ReactNode; /** The component of Figma to open first. */ initial: string | null; model: Model; onChanged: () => Promise<void> | void; onRemoved: (message: string) => Promise<void> | void }) {
   const toast = useToast();
   const [view, setView] = useState<ComponentsView | null>(null);
   const [react, setReact] = useState<ReactView | null>(null);
   const [bundle, setBundle] = useState<ReactBundle | null>(null);
-  const [choice, setChoice] = useState<Choice | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(initial ? { type: "figma", key: initial } : null);
   // null: what suits the component, React once linked, its look otherwise.
   const [side, setSide] = useState<Side | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,10 +128,8 @@ export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { pr
 
   const words = query.trim().toLowerCase();
   const matching = (entry: ComponentItem) => !words || entry.name.toLowerCase().includes(words) || entry.kind_label.toLowerCase().includes(words);
-  const groups = [
-    ...LEVELS.map(([level, label, Icon]) => ({ id: level as string, label: label as string, Icon, items: view.items.filter((entry) => entry.used && entry.level === level && matching(entry)) })),
-    { id: "library", label: "Bibliothèque · pas encore utilisés", Icon: Library, items: view.items.filter((entry) => !entry.used && matching(entry)) },
-  ];
+  const used = view.items.filter((entry) => entry.used && matching(entry));
+  const unused = view.items.filter((entry) => !entry.used && matching(entry));
   const reacts = react.components.filter((entry) => !words || entry.name.toLowerCase().includes(words));
 
   const known = choice?.type === "figma" ? view.items.some((entry) => entry.key === choice.key) : choice?.type === "react" ? react.components.some((entry) => entry.id === choice.id) : choice !== null;
@@ -150,7 +146,30 @@ export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { pr
     setSide(null);
   };
   const row = (on: boolean) => `flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left ${on ? "bg-accent-soft" : "hover:bg-surface-3"}`;
-  const heading = "flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle";
+  const heading = "flex items-center gap-1.5 px-2 py-1 text-[13px] font-medium text-ink-muted";
+
+  const figmaRow = (entry: ComponentItem) => {
+    const ok = entry.reviewed || !entry.missing_states.length;
+    const on = entry.key === item?.key;
+    const source = react.figma.find((other) => other.key === entry.key);
+    const state = source && react.components.length ? statusOf(source, react) : null;
+    return (
+      <li key={entry.key}>
+        <button type="button" aria-current={on ? "true" : undefined} onClick={() => pick({ type: "figma", key: entry.key })} className={row(on)}>
+          <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-warning"}`} role="img" aria-label={ok ? "Réglé" : "À vérifier"} title={ok ? "Réglé" : "Des états manquent : à vérifier"} />
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate text-sm font-medium ${on ? "text-accent-ink" : "text-ink"}`}>{entry.name}</span>
+            <span className="block truncate text-[12px] text-ink-muted">
+              {entry.kind_label}{entry.used ? ` · ×${entry.count}` : ""}
+              {entry.overrides > 0 && ` · ${plural(entry.overrides, "retouche", "retouches")}`}
+            </span>
+          </span>
+          {state?.label === "Relié" && <span className="chip chip-success shrink-0 px-2 py-0 text-[11px]">React</span>}
+          {state?.label === "À confirmer" && <span className="chip chip-warning shrink-0 px-2 py-0 text-[11px]" title="Un composant React est proposé">React ?</span>}
+        </button>
+      </li>
+    );
+  };
 
   const sides = (
     <div className="inline-flex h-9 shrink-0 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Ce que l’on règle">
@@ -168,6 +187,7 @@ export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { pr
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <nav className="border-b border-line bg-surface lg:w-[280px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r" aria-label="Composants">
         <div className="border-b border-line px-4 py-3">
+          {back}
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-base font-bold text-ink">Composants</h1>
             <AddMenu busy={busy} groups={[[
@@ -185,45 +205,24 @@ export function ComponentsPanel({ projectId, model, onChanged, onRemoved }: { pr
             </label>
           )}
         </div>
-        {groups.map(({ id: level, label, Icon, items }) => {
-          if (!items.length) return null;
-          return (
-            <section key={level} className="px-2 py-2">
-              <h2 className={heading}>
-                <Icon className="h-3.5 w-3.5" aria-hidden />
-                {label}
-              </h2>
-              <ul>
-                {items.map((entry) => {
-                  const ok = entry.reviewed || !entry.missing_states.length;
-                  const on = entry.key === item?.key;
-                  const source = react.figma.find((other) => other.key === entry.key);
-                  const state = source && react.components.length ? statusOf(source, react) : null;
-                  return (
-                    <li key={entry.key}>
-                      <button type="button" aria-current={on ? "true" : undefined} onClick={() => pick({ type: "figma", key: entry.key })} className={row(on)}>
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-warning"}`} role="img" aria-label={ok ? "Réglé" : "À vérifier"} title={ok ? "Réglé" : "Des états manquent : à vérifier"} />
-                        <span className="min-w-0 flex-1">
-                          <span className={`block truncate text-sm font-medium ${on ? "text-accent-ink" : "text-ink"}`}>{entry.name}</span>
-                          <span className="block truncate text-[12px] text-ink-muted">
-                            {entry.kind_label}{entry.used ? ` · ×${entry.count}` : ""}
-                            {entry.overrides > 0 && ` · ${plural(entry.overrides, "retouche", "retouches")}`}
-                          </span>
-                        </span>
-                        {state?.label === "Relié" && <span className="chip chip-success shrink-0 px-2 py-0 text-[11px]">React</span>}
-                        {state?.label === "À confirmer" && <span className="chip chip-warning shrink-0 px-2 py-0 text-[11px]" title="Un composant React est proposé">React ?</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          );
-        })}
+        {used.length > 0 && (
+          <section className="px-2 py-2">
+            <h2 className={heading}>Dans vos écrans</h2>
+            <ul>{used.map(figmaRow)}</ul>
+          </section>
+        )}
+        {unused.length > 0 && (
+          <details className="group px-2 py-2" open={Boolean(words) || !used.length || undefined}>
+            <summary className={`${heading} min-h-[32px] cursor-pointer list-none rounded-lg hover:bg-surface-3 [&::-webkit-details-marker]:hidden`}>
+              <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" aria-hidden />
+              Pas encore utilisés · {unused.length}
+            </summary>
+            <ul>{unused.map(figmaRow)}</ul>
+          </details>
+        )}
         {(reacts.length > 0 || react.files.length > 0) && (
           <section className="px-2 py-2">
             <h2 className={heading}>
-              <Code2 className="h-3.5 w-3.5" aria-hidden />
               Composants React
             </h2>
             <ul>
@@ -331,6 +330,7 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
   const [layer, setLayer] = useState("");
   const [styles, setStyles] = useState<Record<string, Styles>>(() => Object.fromEntries(item.states.map((row) => [row.id, row.style])));
   const [confirmReset, setConfirmReset] = useState(false);
+  const [live, setLive] = useState(false);
   const [newState, setNewState] = useState<{ name: string; trigger: "click" | "hover" } | null>(null);
   const timer = useRef<number | null>(null);
   const state = item.states.find((row) => row.id === stateId) ?? item.states[0];
@@ -370,39 +370,82 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
   const kinds = Object.entries(view.kinds);
   const variantLabel = (props: Record<string, string>) => Object.entries(props).map(([key, value]) => `${key}=${value}`).join(", ");
 
+  const shownProperties = PROPERTIES.filter((property) => (layerInfo?.type === "text" ? TEXT_PROPERTIES.includes(property.key) : !["color", "fontSize", "fontWeight"].includes(property.key)));
+  const rare = (key: string) => !MAIN_PROPERTIES.includes(key);
+  const properties = (list: typeof shownProperties) => (
+    <div className="space-y-2.5">
+      {list.map((property) => (
+        <PropertyRow
+            key={`${state.id}:${layer}:${property.key}`}
+            property={property}
+            figma={(state.id === "rest" ? undefined : item.state_layers[state.id]?.[layer]?.[property.key]) ?? layerInfo?.style[property.key]}
+            inherited={inherited[property.key]}
+            value={own[property.key]}
+            onChange={(value) => setValue(property.key, value)}
+          />
+      ))}
+    </div>
+  );
+  const toCheck = !item.reviewed && item.missing_states.length > 0;
+
   return (
     <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface-2">
-      <header className="border-b border-line bg-surface px-6 py-4">
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-ink">{item.name}</h2>
-            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted">
-              <span className="chip">{LEVEL_LABEL[item.level]}</span>
-              {item.used ? (
-                <span>Utilisé {plural(item.count, "fois", "fois")} sur {plural(item.screens.length, "écran", "écrans")}</span>
-              ) : (
-                <span className="chip chip-accent">Pas encore utilisé : réglé d’avance, il sera reconnu dès qu’un écran importé le contiendra</span>
-              )}
-              {!item.has_library && <span className="chip chip-warning">Sans bibliothèque : un seul aspect</span>}
-            </p>
-            {(item.parts.length > 0 || item.inside.length > 0) && (
-              <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted">
+      <header className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-6 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg font-bold text-ink">{item.name}</h2>
+          <p className="hint">{item.used ? `Utilisé ${plural(item.count, "fois", "fois")} sur ${plural(item.screens.length, "écran", "écrans")}` : "Pas encore utilisé"}</p>
+        </div>
+        {sides}
+      </header>
+
+      <div className="mx-auto grid max-w-[1080px] gap-5 p-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-4">
+          {linkedTo && <p className="rounded-lg bg-surface-3 px-3 py-2 text-[13px] text-ink-muted">Le composant React « {linkedTo} » est dessiné à la place des calques. L’apparence réglée ici sert de secours, ou si vous retirez le lien.</p>}
+          {toCheck && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text">
+              <p className="min-w-0 flex-1">Sans aspect propre : {item.missing_states.join(", ")}.</p>
+              <button type="button" className="font-medium underline" onClick={() => void onChange({ reviewed: true })}>C’est voulu</button>
+            </div>
+          )}
+          <div className="card overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-3">
+              <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="États">
+              {item.states.map((row) => (
+                <button key={row.id} type="button" role="tab" aria-selected={row.id === state.id} onClick={() => setStateId(row.id)}
+                  className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${row.id === state.id ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${row.props || Object.keys(styles[row.id] ?? {}).length || row.id === "rest" ? "bg-success" : "bg-line-strong"}`} aria-hidden />
+                  {row.name}
+                  {row.custom && <span className="text-[11px] text-ink-subtle">({row.trigger === "hover" ? "survol" : "clic"})</span>}
+                </button>
+              ))}
+              </div>
+              <label className="ml-auto flex items-center gap-2 py-2 text-[13px] text-ink-muted" title="Survolez et cliquez le composant : ses états et son animation">
+                <input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} />
+                Essayer
+              </label>
+            </div>
+            <div className="flex min-h-[200px] items-center justify-center bg-[#FFFFFF] p-4"><div className="w-full"><ErrorBoundary fallback={<p className="p-4 text-center text-[13px] text-[#475467]">Aperçu indisponible pour ce composant.</p>}>
+              {live ? <LivePreview item={item} model={model} setting={setting} /> : <StaticPreview item={item} model={model} setting={setting} state={state} />}
+            </ErrorBoundary></div></div>
+          </div>
+
+          <div className="card p-4">
+            <Fold plain title="Plus de réglages" note={differences.length ? `· ${plural(differences.length, "écart", "écarts")} avec Figma` : undefined}>
+              <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted"><span className="chip">{LEVEL_LABEL[item.level]}</span></p>
+              {(item.parts.length > 0 || item.inside.length > 0) && (
+              <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted">
                 {item.parts.length > 0 && <>Contient :{item.part_keys.map((key, index) => <button key={key} type="button" className="chip chip-accent" onClick={() => onOpen(key)}>{item.parts[index]}</button>)}</>}
                 {item.inside.length > 0 && <span className="ml-2">Utilisé dans : {item.inside.join(", ")}</span>}
               </p>
             )}
-            {item.parts.length > 0 && <p className="hint mt-1">Les états de {item.name} pilotent ceux de ses composants ; un clic sur un composant intérieur agit d’abord sur lui.</p>}
-          </div>
-          {sides}
-        </div>
-        {linkedTo && <p className="mt-3 rounded-lg bg-surface-3 px-3 py-2 text-[13px] text-ink-muted">Le composant React « {linkedTo} » est dessiné à la place des calques. L’apparence réglée ici sert de secours, ou si vous retirez le lien.</p>}
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-[13px] text-ink-muted">
             Type
             <select className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={item.kind} onChange={(event) => void onChange({ kind: event.target.value })}>
               {kinds.map(([value, label]) => <option key={value} value={value}>{label}{item.kind_auto && value === item.kind ? " (détecté)" : ""}</option>)}
             </select>
           </label>
+          <span className="text-[13px] text-ink-muted">Animation</span>
           <div className="inline-flex h-9 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Animation entre états">
             {ANIMATIONS.map(([value, label]) => (
               <button key={value} type="button" aria-pressed={item.animation === value} onClick={() => void onChange({ animation: value })}
@@ -411,24 +454,8 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
               </button>
             ))}
           </div>
-          <button type="button" className={`btn-sm ${item.reviewed ? "btn-soft" : "btn-secondary"}`} aria-pressed={item.reviewed} onClick={() => void onChange({ reviewed: !item.reviewed })}>
-            <Check className="h-4 w-4" aria-hidden />
-            {item.reviewed ? "Vérifié" : "Marquer vérifié"}
-          </button>
-        </div>
-      </header>
-
-      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-6">
-        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="États">
-        {item.states.map((row) => (
-          <button key={row.id} type="button" role="tab" aria-selected={row.id === state.id} onClick={() => setStateId(row.id)}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${row.id === state.id ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${row.props || Object.keys(styles[row.id] ?? {}).length || row.id === "rest" ? "bg-success" : "bg-line-strong"}`} aria-hidden />
-            {row.name}
-            {row.custom && <span className="text-[11px] text-ink-subtle">({row.trigger === "hover" ? "survol" : "clic"})</span>}
-          </button>
-        ))}
-        </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
         {item.kind !== "none" && (newState ? (
           <form className="ml-2 flex items-center gap-1 py-1.5" onSubmit={(event) => {
             event.preventDefault();
@@ -450,20 +477,8 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
             État
           </button>
         ))}
-      </div>
-
-      <div className="grid gap-5 p-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-5">
-          <div className="grid gap-4 md:grid-cols-2">
-            <Preview title={`Aperçu · ${state.name}`} hint="L’état tel qu’il s’affichera dans toutes les instances.">
-              <StaticPreview item={item} model={model} setting={setting} state={state} />
-            </Preview>
-            <Preview title="Essayez-moi" hint="Survolez, cliquez : les états et l’animation réglés ici." icon={<MousePointerClick className="h-4 w-4" aria-hidden />}>
-              <LivePreview item={item} model={model} setting={setting} />
-            </Preview>
-          </div>
-
-          <div className="card p-4">
+              </div>
+          <div className="border-t border-line pt-4">
             <h3 className="text-sm font-bold text-ink">Variante de l’état « {state.name} »</h3>
             {item.has_library ? (
               <>
@@ -478,14 +493,14 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
                 >
                   <option value="auto">Trouvée par son nom{state.auto && state.props ? ` : ${variantLabel(state.props)}` : state.auto ? " : aucune" : ""}</option>
                   {item.variants.map((props) => <option key={JSON.stringify(props)} value={JSON.stringify(props)}>{variantLabel(props)}</option>)}
-                  <option value="none">Aucune variante (seulement l’apparence ci-contre)</option>
+                  <option value="none">Aucune variante (seulement « Apparence »)</option>
                 </select>
                 <p className="hint mt-2">
                   {state.id === "rest" ? "L’aspect de départ des instances." : state.custom ? `S’active ${state.trigger === "hover" ? "au survol" : "au clic, et se désactive au clic suivant"}.` : "Choisie une fois, elle s’applique à toutes les instances."}
                 </p>
               </>
             ) : (
-              <p className="hint mt-2">Importez la bibliothèque qui contient ce composant pour retrouver ses variantes. En attendant, réglez l’apparence de chaque état ci-contre.</p>
+              <p className="hint mt-2">Importez la bibliothèque qui contient ce composant pour retrouver ses variantes. En attendant, réglez l’apparence de chaque état dans « Apparence ».</p>
             )}
             {state.custom && (
               <button type="button" className="btn-ghost btn-sm mt-2 text-danger-text" onClick={() => void onChange({ custom_states: item.custom_states.filter((entry) => entry.id !== state.id) })}>
@@ -495,7 +510,7 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
             )}
           </div>
 
-          <div className="card p-4">
+          <div className="border-t border-line pt-4">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="flex-1 text-sm font-bold text-ink">Écarts avec Figma {differences.length > 0 && <span className="font-normal text-ink-muted">({differences.length})</span>}</h3>
               <button type="button" className="btn-ghost btn-sm" disabled={!differences.length} onClick={() => {
@@ -517,12 +532,17 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
               <p className="hint mt-2">Aucune retouche : le composant est tel que dans Figma.</p>
             )}
           </div>
+            </Fold>
+          </div>
         </div>
 
-        <aside className="card h-fit p-4" aria-label="Apparence">
-          <h3 className="text-sm font-bold text-ink">Apparence · {state.name}</h3>
-          <p className="hint mt-0.5">{state.id === "rest" ? "S’applique à tous les états" : "S’ajoute à l’apparence du repos pour cet état"}, sans réimporter Figma.</p>
-          <label className="mt-3 block text-[13px] font-medium text-ink">
+        <aside className="card flex h-fit flex-col gap-3 p-4" aria-label="Apparence">
+          <div>
+            <h3 className="text-sm font-bold text-ink">Apparence · {state.name}</h3>
+            {state.id !== "rest" && <p className="hint mt-0.5">S’ajoute à l’apparence du repos.</p>}
+          </div>
+          {item.layers.length > 1 && (
+          <label className="block text-[13px] font-medium text-ink">
             Calque
             <select className="input-area mt-1 text-[13px]" value={layer} onChange={(event) => setLayer(event.target.value)}>
               {item.layers.map((entry) => (
@@ -532,18 +552,9 @@ function ComponentSheet({ item, view, model, busy, sides, linkedTo, onChange, on
               ))}
             </select>
           </label>
-          <div className="mt-3 space-y-2.5">
-            {PROPERTIES.filter((property) => (layerInfo?.type === "text" ? TEXT_PROPERTIES.includes(property.key) : !["color", "fontSize", "fontWeight"].includes(property.key))).map((property) => (
-              <PropertyRow
-                key={`${state.id}:${layer}:${property.key}`}
-                property={property}
-                figma={(state.id === "rest" ? undefined : item.state_layers[state.id]?.[layer]?.[property.key]) ?? layerInfo?.style[property.key]}
-                inherited={inherited[property.key]}
-                value={own[property.key]}
-                onChange={(value) => setValue(property.key, value)}
-              />
-            ))}
-          </div>
+          )}
+          {properties(shownProperties.filter((property) => !rare(property.key)))}
+          <Fold title="Autres réglages">{properties(shownProperties.filter((property) => rare(property.key)))}</Fold>
           {busy && <p className="hint mt-3 flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Enregistrement…</p>}
         </aside>
       </div>
@@ -623,18 +634,6 @@ function PropertyRow({ property, figma, inherited, value, onChange }: {
         )}
       </div>
       <div className="mt-1">{control}</div>
-    </div>
-  );
-}
-
-function Preview({ title, hint, icon, children }: { title: string; hint: string; icon?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="card overflow-hidden">
-      <div className="border-b border-line px-4 py-2.5">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">{icon}{title}</h3>
-        <p className="hint">{hint}</p>
-      </div>
-      <div className="flex min-h-[160px] items-center justify-center bg-[#FFFFFF] p-2"><div className="w-full"><ErrorBoundary fallback={<p className="p-4 text-center text-[13px] text-[#475467]">Aperçu indisponible pour ce composant.</p>}>{children}</ErrorBoundary></div></div>
     </div>
   );
 }

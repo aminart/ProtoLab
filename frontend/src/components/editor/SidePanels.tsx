@@ -48,7 +48,7 @@ export function InteractionsPanel({ screen, names, profiles, selected, onSelect,
           </ul>
         </section>
       )}
-      {!rows.length && <p className="text-sm leading-normal text-ink-muted">Rien n’est encore interactif sur cet écran. Décrivez-le dans le chat, par exemple : « Rends cet écran interactif ».</p>}
+      {!rows.length && <p className="text-sm leading-normal text-ink-muted">Rien n’est encore interactif sur cet écran. Demandez-le à l’IA sous l’écran, par exemple : « Rends cet écran interactif ».</p>}
       {GROUPS.map((group) => {
         const items = rows.filter((row) => row.kind === group.kind);
         if (!items.length) return null;

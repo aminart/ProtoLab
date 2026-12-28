@@ -120,7 +120,7 @@ export function ReactComponentSheet({ component, bundle, model, busy, onSource, 
             )}
           </div>
         ))}
-        {hidden.length > 0 && <p className="hint">Non réglables ici : {hidden.map((prop) => prop.name).join(", ")}. Ce que fait un clic se règle dans la vue Écrans.</p>}
+        {hidden.length > 0 && <p className="hint">Non réglables ici : {hidden.map((prop) => prop.name).join(", ")}. Ce que fait un clic se règle sur l’écran.</p>}
         {added ? (
           <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
             event.preventDefault();

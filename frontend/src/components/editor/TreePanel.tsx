@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowUpRight, Check, Flag, Globe, GripVertical, Layers, Loader2, Minus, MonitorSmartphone, MoreHorizontal, Network, Plus, Sparkles, Trash2, TriangleAlert, Undo2, Wand2, X } from "lucide-react";
+import { ArrowUpRight, Check, Flag, Globe, GripVertical, Layers, Loader2, Minus, MonitorSmartphone, MoreHorizontal, Network, Plus, RotateCcw, Sparkles, Trash2, TriangleAlert, Undo2, Wand2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import { usePersistentState } from "../../lib/usePersistentState";
@@ -7,6 +7,7 @@ import type { Structure, TreeCard, TreeCardKind, TreeTrayItem, TreeView } from "
 import type { Model, Screen } from "../../player/types";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useToast } from "../Toasts";
+import { Menu, MenuEntry, MenuLine } from "../ui";
 import { readiness } from "./readiness";
 import { Proposals, ScreenBoard, ScreenLinks, Thumbnail, buildGraph, useMatching } from "./ScreenBoard";
 import { BatchPanel, ReadinessPanel } from "./ToolsPanels";
@@ -27,7 +28,7 @@ export type TreeTool = "readiness" | "batch" | null;
  * dépose les maquettes Figma — l'écran de la carte, puis ses états (vide, erreur, filtre ouvert…).
  * Sans arbre, les écrans comme Mapline ou Figma les donnent, et de quoi construire l'arbre.
  */
-export function TreePanel({ projectId, model, structure, direct, llmReady, vision, missingImages, tool, onTool, onOpen, onOpenNode, onRemoved, onChanged }: {
+export function TreePanel({ projectId, model, structure, direct, llmReady, vision, missingImages, tool, onTool, back, onOpen, onOpenNode, onRemoved, onChanged }: {
   projectId: string;
   model: Model;
   structure: Structure;
@@ -38,6 +39,8 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
   missingImages: number;
   tool: TreeTool;
   onTool: (tool: TreeTool) => void;
+  /** The button back to the screens. */
+  back: ReactNode;
   onOpen: (screenId: string) => void;
   onOpenNode: (screenId: string, nodeId?: string) => void;
   onRemoved: (message: string) => Promise<void> | void;
@@ -103,19 +106,36 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
     (count, screen) => count + (screen.root ? new Set(screen.links.filter((link) => link.source !== "global" && !graph.wired.get(screen.id)?.has(link.target)).map((link) => link.target)).size : 0),
     0,
   );
-  const linkChip = toLink > 0 && <span className="chip">{plural(toLink, "lien prévu à relier", "liens prévus à relier")}</span>;
-  const tools = (
-    <>
-      <button type="button" aria-pressed={tool === "readiness"} className={`btn-sm ${tool === "readiness" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "readiness" ? null : "readiness")}>
-        {warnings ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <Check className="h-4 w-4 text-success-text" aria-hidden />}
-        Prêt pour un test ?{warnings ? ` (${warnings})` : ""}
-      </button>
-      <button type="button" aria-pressed={tool === "batch"} className={`btn-sm ${tool === "batch" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "batch" ? null : "batch")}>
-        <Wand2 className="h-4 w-4" aria-hidden />
-        Tout rendre interactif
-      </button>
-    </>
-  );
+  /** The one bar of the tree: back, what is left to fix, what each kind of tree adds, and the rest in « … ». */
+  const head = (notes: (string | false)[], actions: ReactNode, more?: (close: () => void) => ReactNode) => ({
+    bar: (
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 sm:px-6">
+        {back}
+        <h1 className="mr-auto text-base font-bold text-ink">Arbre</h1>
+        {actions}
+        <button type="button" aria-pressed={tool === "readiness"} className={`btn-sm ${tool === "readiness" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "readiness" ? null : "readiness")}>
+          {warnings ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <Check className="h-4 w-4 text-success-text" aria-hidden />}
+          {warnings ? `À corriger (${warnings})` : "Prêt pour un test"}
+        </button>
+        <Menu label="Autres actions de l’arbre" trigger={<MoreHorizontal className="h-4 w-4" aria-hidden />}>
+          {(close) => (
+            <>
+              <MenuEntry icon={<Wand2 className="h-4 w-4" />} hint="L’IA passe sur chaque écran" onClick={() => { close(); onTool("batch"); }}>Tout rendre interactif</MenuEntry>
+              {more?.(close)}
+              <MenuLine />
+              <div className="flex items-center justify-between pl-2.5 text-sm text-ink-body">Zoom{zoomer}</div>
+            </>
+          )}
+        </Menu>
+      </div>
+    ),
+    panel: tool && (
+      <div className="mb-6 flex flex-col">
+        {tool === "readiness" && <ReadinessPanel issues={issues} notes={[...notes, toLink > 0 && plural(toLink, "lien prévu à relier", "liens prévus à relier")].filter((note): note is string => Boolean(note))} onOpen={onOpenNode} onClose={() => onTool(null)} />}
+        {tool === "batch" && <BatchPanel projectId={projectId} model={model} vision={vision} llmReady={llmReady} onDone={async () => void (await onChanged())} onOpen={onOpen} onClose={() => onTool(null)} />}
+      </div>
+    ),
+  });
   const zoomer = (
     <div className="flex items-center gap-1" role="group" aria-label="Zoom">
       <button type="button" className="nn-icon-btn h-8 w-8" aria-label="Dézoomer" onClick={() => setZoom((value) => Math.max(0.4, +(value - 0.15).toFixed(2)))}>
@@ -129,49 +149,33 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
       </button>
     </div>
   );
-  const openTool = tool && (
-    <div className="mb-6 flex flex-col">
-      {tool === "readiness" && <ReadinessPanel issues={issues} onOpen={onOpenNode} />}
-      {tool === "batch" && <BatchPanel projectId={projectId} model={model} vision={vision} llmReady={llmReady} onDone={async () => void (await onChanged())} onOpen={onOpen} />}
-    </div>
-  );
-
   if (!view.exists) {
-    const missing = structure.screens.filter((screen) => screen.kind === "deduced" && !screen.excluded).length;
-    return (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
-          <h1 className="text-base font-bold text-ink">Arbre</h1>
-          <p className="flex flex-wrap gap-1.5 text-xs">
-            <span className="chip">{plural(model.screens.length, "écran", "écrans")}</span>
-            {missing > 0 && <span className="chip chip-warning">{missing} sans maquette</span>}
-            {structure.missing_extras.length > 0 && <span className="chip chip-warning">{plural(structure.missing_extras.length, "modale ou message manquant", "modales ou messages manquants")}</span>}
-            {linkChip}
-          </p>
-          {tools}
-          {matching.possible && (
-            <button
-              type="button"
-              className="btn-soft btn-sm"
-              disabled={!llmReady || matching.matching !== null}
-              title={llmReady ? (vision ? "Le modèle regarde les maquettes et lit leurs textes" : "Le modèle lit les textes des maquettes") : "Configurez d’abord la connexion au modèle IA"}
-              onClick={() => void matching.propose()}
-            >
-              {matching.matching ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}
-              {matching.matching ?? "Proposer des rapprochements"}
-            </button>
-          )}
-          <span className="ml-auto">{zoomer}</span>
-        </div>
-        <div className="min-h-[480px] flex-1 overflow-auto bg-surface-2 p-6">
-          {openTool}
-          {!direct && (
-            <StartTree view={view} busy={busy} onCreate={(origin) => void act("create", async () => {
+    const { bar, panel } = head([
+      structure.missing_extras.length > 0 && plural(structure.missing_extras.length, "modale ou message sans maquette", "modales ou messages sans maquette"),
+    ], !direct && (
+      <Menu className="btn-soft btn-sm" width={320} trigger={<>{busy === "create" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Network className="h-4 w-4" aria-hidden />}Construire l’arbre</>}>
+        {(close) => (
+          <StartTree view={view} busy={busy} onCreate={(origin) => {
+            close();
+            void act("create", async () => {
               const created = await api.createTree(projectId, origin);
               if (created.auto_placed) toast("success", `${plural(created.auto_placed, "maquette rangée", "maquettes rangées")} d’office : même nom que la carte.`);
               return created;
-            })} />
-          )}
+            });
+          }} />
+        )}
+      </Menu>
+    ), matching.possible ? (close) => (
+      <MenuEntry icon={<Sparkles className="h-4 w-4" />} disabled={!llmReady || matching.matching !== null}
+        hint={llmReady ? "Quelle maquette est quel écran prévu" : "Connectez d’abord une IA (Paramètres)"}
+        onClick={() => { close(); void matching.propose(); }}>Proposer des rapprochements</MenuEntry>
+    ) : undefined);
+    return (
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {bar}
+        <div className="min-h-[480px] flex-1 overflow-auto bg-surface-2 p-6">
+          {panel}
+          {matching.matching && <p className="mb-6 flex items-center gap-2 text-sm text-ink-muted" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{matching.matching}</p>}
           <div className="flex w-max min-w-full flex-col gap-8" style={{ zoom }}>
             {matching.proposals && (
               <Proposals items={matching.proposals} onChange={matching.setProposals} onAccept={async (item) => {
@@ -292,48 +296,36 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
     );
   };
 
+  const { bar, panel } = head([
+    withoutScreen > 0 && plural(withoutScreen, "carte sans maquette", "cartes sans maquette"),
+    view.placed < view.frames && plural(view.frames - view.placed, "maquette à ranger", "maquettes à ranger"),
+  ], (
+    <Menu className="btn-soft btn-sm" width={280} trigger={<><Plus className="h-4 w-4" aria-hidden />Carte</>}>
+      {(close) => (
+        <form className="flex items-center gap-2 p-1" onSubmit={(event) => {
+          event.preventDefault();
+          if (!newName.trim()) return;
+          close();
+          void act("add", () => api.addCard(projectId, { name: newName.trim() })).then(() => setNewName(""));
+        }}>
+          <input autoFocus aria-label="Nom de la nouvelle carte" className="input-area h-9 min-w-0 flex-1 py-0 text-[13px]" placeholder="Nom de la carte" value={newName} onChange={(event) => setNewName(event.target.value)} />
+          <button type="submit" className="btn-primary btn-sm" disabled={!newName.trim() || busy === "add"}>Créer</button>
+        </form>
+      )}
+    </Menu>
+  ), (close) => (
+    <>
+      <MenuLine />
+      {([["mapline", "Recommencer depuis Mapline"], ["frames", "Recommencer par maquette"], ["empty", "Recommencer un arbre vide"]] as const).filter(([origin]) => origin !== "mapline" || view.has_mapline).map(([origin, label]) => (
+        <MenuEntry key={origin} icon={<RotateCcw className="h-4 w-4" />} onClick={() => { close(); setRestart(origin); }}>{label}</MenuEntry>
+      ))}
+    </>
+  ));
+
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
-          <h1 className="text-base font-bold text-ink">Arbre</h1>
-          <p className="flex flex-wrap gap-1.5 text-xs">
-            <span className="chip">{view.source === "mapline" ? "Depuis Mapline" : "Cartes créées à la main"}</span>
-            <span className={`chip ${withoutScreen ? "chip-warning" : "chip-success"}`}>
-              {withoutScreen ? plural(withoutScreen, "carte sans maquette", "cartes sans maquette") : "Chaque carte a sa maquette"}
-            </span>
-            <span className="chip">{plural(view.placed, "maquette rangée", "maquettes rangées")} sur {view.frames}</span>
-            {linkChip}
-          </p>
-          {tools}
-          <form
-            className="ml-auto flex items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!newName.trim()) return;
-              void act("add", () => api.addCard(projectId, { name: newName.trim() })).then(() => setNewName(""));
-            }}
-          >
-            <label className="sr-only" htmlFor="tree-new-card">Nom de la nouvelle carte</label>
-            <input id="tree-new-card" className="input-area h-9 w-40 py-0 text-[13px]" placeholder="Nouvelle carte…" value={newName} onChange={(event) => setNewName(event.target.value)} />
-            <button type="submit" className="btn-soft btn-sm" disabled={!newName.trim() || busy === "add"}>
-              <Plus className="h-4 w-4" aria-hidden />
-              Carte
-            </button>
-          </form>
-          <select
-            aria-label="Recommencer l’arbre"
-            className="input-area h-9 min-h-0 w-auto py-0 text-[13px]"
-            value=""
-            onChange={(event) => setRestart((event.target.value || null) as typeof restart)}
-          >
-            <option value="">Recommencer…</option>
-            {view.has_mapline && <option value="mapline">Depuis Mapline</option>}
-            <option value="frames">Une carte par maquette</option>
-            <option value="empty">Arbre vide</option>
-          </select>
-          {zoomer}
-        </div>
+        {bar}
 
         <div
           className="min-h-0 flex-1 overflow-auto bg-surface-2 p-6"
@@ -344,12 +336,12 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
             if (item?.kind === "card") void act("move", () => api.updateCard(projectId, item.id, { parent: "" }));
           }}
         >
-          {openTool}
+          {panel}
           {view.cards.length === 0 ? (
             <div className="mx-auto max-w-md rounded-xl border-[1.5px] border-dashed border-line-strong p-8 text-center">
               <Network className="mx-auto h-8 w-8 text-ink-subtle" aria-hidden />
               <p className="mt-3 font-semibold text-ink">Créez la première carte</p>
-              <p className="hint mt-1">Une carte = un écran du parcours. Nommez-la en haut (« Connexion »), puis glissez-y sa maquette depuis le tiroir.</p>
+              <p className="hint mt-1">Une carte = un écran du parcours. Bouton « + Carte » en haut, puis glissez-y sa maquette depuis le tiroir.</p>
             </div>
           ) : (
             <div className="inline-flex min-w-full flex-col items-center gap-10" style={{ zoom }}>
@@ -408,31 +400,16 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
 
 function StartTree({ view, busy, onCreate }: { view: TreeView; busy: string | null; onCreate: (origin: "mapline" | "frames" | "empty") => void }) {
   const choices = [
-    { origin: "mapline" as const, title: "Depuis l’arborescence Mapline", text: view.has_mapline ? "Une carte par écran prévu, ses modales et messages. Les maquettes de même nom sont rangées d’office." : "Importez d’abord l’arborescence Mapline (panneau de gauche).", disabled: !view.has_mapline },
+    { origin: "mapline" as const, title: "Depuis l’arborescence Mapline", text: view.has_mapline ? "Une carte par écran prévu, ses modales et messages. Les maquettes de même nom sont rangées d’office." : "Importez d’abord le projet Mapline : bouton « + » de la liste des écrans.", disabled: !view.has_mapline },
     { origin: "frames" as const, title: "Une carte par maquette", text: "Chaque maquette Figma devient une carte ; « Panier – vide » devient un état de « Panier ».", disabled: !view.has_figma },
     { origin: "empty" as const, title: "Partir de zéro", text: "Créez les cartes à la main, puis glissez-y les maquettes.", disabled: false },
   ];
   return (
-    <section className="mb-8 max-w-4xl rounded-xl border border-line bg-surface p-4" aria-labelledby="start-tree">
-        <h2 id="start-tree" className="text-sm font-bold text-ink">Construire l’arbre du prototype</h2>
-        <p className="mt-1 text-[13px] text-ink-muted">
-          L’arbre range vos maquettes par écran, avec leurs états (liste vide, erreur, filtre ouvert…). Les liens entre écrans s’en déduisent.
-        </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          {choices.map((choice) => (
-            <button
-              key={choice.origin}
-              type="button"
-              disabled={choice.disabled || busy !== null}
-              onClick={() => onCreate(choice.origin)}
-              className="card flex flex-col items-start gap-2 p-4 text-left transition hover:border-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-line"
-            >
-              <span className="font-semibold text-ink">{choice.title}</span>
-              <span className="text-[13px] leading-snug text-ink-muted">{choice.text}</span>
-            </button>
-          ))}
-        </div>
-    </section>
+    <>
+      {choices.map((choice) => (
+        <MenuEntry key={choice.origin} hint={choice.text} disabled={choice.disabled || busy !== null} onClick={() => onCreate(choice.origin)}>{choice.title}</MenuEntry>
+      ))}
+    </>
   );
 }
 

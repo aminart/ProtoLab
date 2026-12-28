@@ -5,7 +5,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
-- **Champ à remplir** : dans Propriétés, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
+- **Champ à remplir** : dans les réglages d’un élément, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
+
+### Modifié
+- **Interface plus simple, une seule barre** : le nom du projet ouvre le menu de l’app (projets, design system, paramètres, mode sombre) ; Prototype et Tests au centre ; Annuler, Rétablir, « Essayer » et le menu « … » à droite.
+- **Un panneau de droite sans onglets** : les blocs à ajouter ou, dès qu’un élément est sélectionné, ses réglages. « Modifier le composant » ouvre le composant de l’élément.
+- **L’IA en une ligne sous l’écran**, à la place de l’onglet Chat ; les demandes s’ouvrent au-dessus.
+- **« Essayer » ouvre le plein écran**, à partir de l’écran ouvert ; profil, scénario, format et variables sont dans « Session ». Le mode Essayer à l’intérieur de l’éditeur disparaît.
+- **Arbre** : ouvert depuis la liste des écrans, avec un seul bouton « À corriger » à la place des compteurs ; construire ou recommencer l’arbre, rendre tout interactif et le zoom sont dans des menus.
+- **Composants** : un seul aperçu, les réglages courants d’abord ; type, animation, états ajoutés, variantes et écarts avec Figma sont repliés. La liste n’est plus découpée en atomes, molécules et organismes.
+- Les fichiers importés et les profils de test sont dans le menu « … ».
 
 ### Corrigé
 - Un écran ou une zone de formulaire nommés « Saisie » ou « Recherche » n’étaient plus qu’un seul champ : leurs champs et leurs boutons marchent.

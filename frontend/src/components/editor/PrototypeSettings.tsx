@@ -95,7 +95,7 @@ export function PrototypeSettings({ projectId, onChanged }: { projectId: string;
 
           <section className="flex flex-col gap-2 border-t border-line pt-3">
             <h3 className="text-sm font-bold text-ink">Variables</h3>
-            <p className="hint">Connecté, rôle, panier… Un bouton les change (Propriétés › Changer une variable), un élément s’affiche selon elles (Visible). En test, on les change à la main.</p>
+            <p className="hint">Connecté, rôle, panier… Un bouton les change (Au clic › Changer une variable), un élément s’affiche selon elles (Visible). En test, on les change à la main.</p>
             {drafts.map((item, index) => (
               <div key={index} className="flex flex-col gap-1.5 rounded-lg border border-line p-2.5">
                 <div className="flex gap-1.5">

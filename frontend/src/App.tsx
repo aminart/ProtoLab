@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, FolderOpen, Settings } from "lucide-react";
+import { AlertTriangle, ChevronDown, FolderOpen, Moon, Palette, Settings, Sun } from "lucide-react";
 import logoApp from "./assets/protolab.svg";
 import { EditorPage } from "./components/EditorPage";
 import { LibrariesPage } from "./components/LibrariesPage";
@@ -7,7 +7,8 @@ import { ProjectsPage } from "./components/ProjectsPage";
 import { ParticipantPage } from "./components/tests/ParticipantPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { TestsPage } from "./components/TestsPage";
-import { ThemeToggle } from "./components/ThemeToggle";
+import { useTheme } from "./components/useTheme";
+import { Menu, MenuEntry, MenuLine } from "./components/ui";
 import { ToastProvider, useToast } from "./components/Toasts";
 import { api } from "./lib/api";
 import type { Health, Page, ProjectOverview } from "./lib/types";
@@ -70,6 +71,11 @@ function Workspace() {
   const [healthError, setHealthError] = useState(false);
   const [settingsDismissed, setSettingsDismissed] = usePersistentState("settingsDismissed", false);
   const [test, setTest] = useState<Model | null>(null);
+  // « Essayer » starts on the screen one was editing.
+  const [tryFrom, setTryFrom] = useState<string | null>(null);
+  // Where the editor puts its buttons: one bar for the whole app.
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const { theme, toggleTheme } = useTheme();
 
   const refreshHealth = useCallback(() => api.health().then(setHealth), []);
 
@@ -85,7 +91,7 @@ function Workspace() {
     api.health()
       .then((loaded) => {
         setHealth(loaded);
-        // The very first time only: then the light in the bar is enough.
+        // The very first time only: then the line under the screen is enough.
         if (!loaded.configured && !settingsDismissed && !asked) {
           setSettingsDismissed(true);
           setPage("settings");
@@ -133,72 +139,57 @@ function Workspace() {
 
   if (playing) {
     if (!test) return <main className="px-7 py-12 text-ink-muted">Chargement du prototype…</main>;
-    return <TestShell model={test} onExit={() => leave({ page: "editor", project: projectId })} />;
+    return <TestShell model={test} start={played ? null : tryFrom} onExit={() => leave({ page: "editor", project: projectId })} />;
   }
 
   const llmReady = Boolean(health?.configured);
+  const inProject = project && page !== "projects";
 
   return (
     <div className="min-h-screen">
-      <header className="nn-appbar z-40 lg:sticky lg:top-0">
-        <a
-          href="#"
-          className="nn-appbar-brand"
-          onClick={(event) => {
-            event.preventDefault();
-            setPage(projectId ? "editor" : "projects");
-          }}
-        >
-          <img className="nn-appbar-icon" src={logoApp} alt="" />
-          ProtoLab
-        </a>
-        <nav aria-label="Navigation principale" className="nn-appbar-nav">
-          <button type="button" onClick={() => setPage("projects")} aria-current={page === "projects" ? "page" : undefined} className={`nn-appbar-tab gap-2 ${page === "projects" ? "is-active" : ""}`}>
-            <FolderOpen className="h-4 w-4" aria-hidden />
-            Projets
-          </button>
-          {project && <span className="ml-1 hidden max-w-[220px] self-center truncate border-l border-line-strong pl-4 pr-1 text-sm font-bold text-ink md:block" title={project.name}>{project.name}</span>}
-          {project && (
-            <button type="button" onClick={() => setPage("editor")} aria-current={page === "editor" ? "page" : undefined} className={`nn-appbar-tab ${page === "editor" ? "is-active" : ""}`}>
-              Prototype
-            </button>
-          )}
-          {project && (
-            <button type="button" onClick={() => setPage("tests")} aria-current={page === "tests" ? "page" : undefined} className={`nn-appbar-tab ${page === "tests" ? "is-active" : ""}`}>
-              Tests
-            </button>
-          )}
-          <button type="button" onClick={() => setPage("libraries")} aria-current={page === "libraries" ? "page" : undefined} className={`nn-appbar-tab ${page === "libraries" ? "is-active" : ""}`}>
-            Design system
-          </button>
-        </nav>
-        <div className="nn-appbar-tools">
-          {health && (
-            <button
-              type="button"
-              onClick={() => setPage("settings")}
-              aria-label={`${llmReady ? "Modèle IA connecté" : "IA non configurée"} : paramètres de connexion`}
-              title={llmReady ? `Modèle : ${health.model}` : "Sans connexion au modèle IA, le chat et la génération sont indisponibles ; le reste fonctionne. Cliquez pour la configurer."}
-              className={`flex min-h-[32px] items-center gap-2 rounded-full px-3 text-[13px] font-medium transition hover:opacity-90 ${
-                llmReady ? "bg-success-soft text-success-text" : "bg-warning-soft text-warning-text"
-              }`}
-            >
-              <span className={`h-2 w-2 rounded-full ${llmReady ? "bg-success" : "bg-warning"}`} />
-              <span className="hidden sm:inline">{llmReady ? "Modèle IA connecté" : "IA non configurée"}</span>
-            </button>
-          )}
-          <ThemeToggle />
-          <button
-            type="button"
-            onClick={() => setPage("settings")}
-            aria-label="Paramètres"
-            aria-current={page === "settings" ? "page" : undefined}
-            title="Paramètres"
-            className={`nn-icon-btn ${page === "settings" ? "bg-accent-soft text-accent-ink" : ""}`}
+      <header className="z-40 flex flex-wrap items-center gap-x-4 border-b border-line bg-surface px-4 sm:px-5 lg:sticky lg:top-0">
+        <div className="flex min-h-[60px] min-w-0 flex-1 items-center gap-1.5">
+          <a
+            href="#"
+            className="shrink-0 rounded-lg"
+            aria-label="ProtoLab, tous les projets"
+            title="Tous les projets"
+            onClick={(event) => {
+              event.preventDefault();
+              setPage("projects");
+            }}
           >
-            <Settings className="h-[19px] w-[19px]" aria-hidden />
-          </button>
+            <img className="nn-appbar-icon" src={logoApp} alt="" />
+          </a>
+          <Menu align="left" width={280} className="flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-[15px] font-bold text-ink hover:bg-surface-3"
+            trigger={<><span className="max-w-[240px] truncate">{inProject ? project.name : "ProtoLab"}</span><ChevronDown className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden /></>}>
+            {(close) => {
+              const go = (next: Page) => () => {
+                close();
+                setPage(next);
+              };
+              return (
+                <>
+                  <MenuEntry icon={<FolderOpen className="h-4 w-4" />} current={page === "projects"} onClick={go("projects")}>Tous les projets</MenuEntry>
+                  <MenuEntry icon={<Palette className="h-4 w-4" />} current={page === "libraries"} onClick={go("libraries")}>Design system</MenuEntry>
+                  <MenuLine />
+                  <MenuEntry icon={<Settings className="h-4 w-4" />} current={page === "settings"} onClick={go("settings")}
+                    hint={health ? (llmReady ? `IA connectée : ${health.model}` : "IA non configurée") : undefined}>Paramètres</MenuEntry>
+                  <MenuEntry icon={theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />} onClick={toggleTheme}>{theme === "dark" ? "Mode clair" : "Mode sombre"}</MenuEntry>
+                </>
+              );
+            }}
+          </Menu>
         </div>
+        {inProject && (
+          <nav aria-label="Projet" className="inline-flex h-10 shrink-0 rounded-[10px] bg-surface-3 p-[3px]">
+            {([["editor", "Prototype"], ["tests", "Tests"]] as const).map(([value, label]) => (
+              <button key={value} type="button" aria-current={page === value ? "page" : undefined} onClick={() => setPage(value)}
+                className={`rounded-lg px-4 text-sm font-medium sm:px-5 ${page === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted hover:text-ink"}`}>{label}</button>
+            ))}
+          </nav>
+        )}
+        <div ref={setBar} className={`flex items-center justify-end gap-1.5 md:min-h-[60px] md:flex-1 ${page === "editor" ? "min-h-[52px] basis-full md:basis-0" : ""}`} />
       </header>
 
       {healthError && (
@@ -232,7 +223,7 @@ function Workspace() {
       )}
       {page === "tests" && project && projectId && <TestsPage key={projectId} projectId={projectId} onTest={(version) => navigate({ page: "play", project: projectId, version })} />}
       {page === "editor" && project && projectId && (
-        <EditorPage key={projectId} projectId={projectId} llmReady={llmReady} vision={Boolean(health?.vision)} onTest={(version) => navigate({ page: "play", project: projectId, version })} onSettings={() => setPage("settings")} />
+        <EditorPage key={projectId} projectId={projectId} bar={bar} llmReady={llmReady} vision={Boolean(health?.vision)} onTry={(screen) => { setTryFrom(screen); navigate({ page: "play", project: projectId }); }} onSettings={() => setPage("settings")} />
       )}
     </div>
   );

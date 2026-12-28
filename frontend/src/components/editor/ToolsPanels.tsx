@@ -1,19 +1,21 @@
 import { useState } from "react";
-import { CircleCheck, Info, Loader2, TriangleAlert, Wand2 } from "lucide-react";
+import { CircleCheck, Info, Loader2, TriangleAlert, Wand2, X } from "lucide-react";
 import type { Model } from "../../player/types";
 import { api } from "../../lib/api";
 import { captureScreens } from "../../lib/capture";
 import type { Issue } from "./readiness";
 
 /** La liste « Prêt pour un test ? », chaque point avec un bouton pour aller le corriger. */
-export function ReadinessPanel({ issues, onOpen }: { issues: Issue[]; onOpen: (screen: string, node?: string) => void }) {
+export function ReadinessPanel({ issues, notes, onOpen, onClose }: { issues: Issue[]; /** What the tree still misses, without a place to go. */ notes: string[]; onOpen: (screen: string, node?: string) => void; onClose: () => void }) {
   const warnings = issues.filter((issue) => issue.level === "warning");
   return (
     <section className="flex max-w-[760px] flex-col gap-2 rounded-xl border border-line bg-surface p-4" aria-label="Prêt pour un test ?">
       <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
         {warnings.length ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <CircleCheck className="h-4 w-4 text-success-text" aria-hidden />}
         {warnings.length ? `${warnings.length} point${warnings.length > 1 ? "s" : ""} à corriger avant le test` : "Prêt pour un test"}
+        <Close onClose={onClose} />
       </h2>
+      {notes.length > 0 && <p className="text-[13px] text-ink-muted">Dans l’arbre : {notes.join(", ")}.</p>}
       {!issues.length && <p className="text-[13px] text-ink-muted">Tous les écrans sont atteignables, chaque bouton fait quelque chose.</p>}
       <ul className="flex flex-col gap-1.5">
         {issues.map((issue, index) => (
@@ -35,16 +37,21 @@ export function ReadinessPanel({ issues, onOpen }: { issues: Issue[]; onOpen: (s
   );
 }
 
+const Close = ({ onClose }: { onClose: () => void }) => (
+  <button type="button" className="nn-icon-btn -my-1.5 ml-auto" aria-label="Fermer" title="Fermer" onClick={onClose}><X className="h-4 w-4" aria-hidden /></button>
+);
+
 const MESSAGE = "Rends cet écran interactif d’après la maquette : où mènent les boutons et les éléments cliquables, les règles des champs, les listes remplies par les données.";
 
 /** « Tout rendre interactif » : le chat passe sur chaque écran, un par un ; chaque écran reste annulable. */
-export function BatchPanel({ projectId, model, vision, llmReady, onDone, onOpen }: {
+export function BatchPanel({ projectId, model, vision, llmReady, onDone, onOpen, onClose }: {
   projectId: string;
   model: Model;
   vision: boolean;
   llmReady: boolean;
   onDone: () => Promise<void>;
   onOpen: (screen: string) => void;
+  onClose: () => void;
 }) {
   const candidates = model.screens.filter((screen) => screen.root);
   const untouched = candidates.filter((screen) => !Object.values(screen.behaviors).some((value) => value && Object.keys(value).length));
@@ -76,9 +83,10 @@ export function BatchPanel({ projectId, model, vision, llmReady, onDone, onOpen 
       <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
         <Wand2 className="h-4 w-4 text-ia" aria-hidden />
         Tout rendre interactif
+        <Close onClose={onClose} />
       </h2>
       <p className="text-[13px] text-ink-muted">
-        Le modèle passe sur chaque écran comme si vous le lui demandiez dans le chat. Chaque écran garde sa demande dans son historique : vous pouvez l’annuler écran par écran.
+        Le modèle passe sur chaque écran comme si vous le lui demandiez sous l’écran. Chaque écran garde sa demande dans son historique : vous pouvez l’annuler écran par écran.
       </p>
       <label className="flex items-center gap-2 text-[13px] text-ink">
         <input type="checkbox" checked={onlyNew} onChange={(event) => setOnlyNew(event.target.checked)} disabled={progress !== null} />
