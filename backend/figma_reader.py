@@ -641,8 +641,23 @@ class Converter:
             if any(pattern.search(normalize(name)) for name in names if name):
                 if not any(child.get("type") == "TEXT" for child in iter_nodes(node)) and kind not in ("checkbox", "slider"):
                     return None
+                if kind == "input" and self._holds_controls(node):
+                    return None
                 return kind
         return None
+
+    def _holds_controls(self, node: dict[str, Any]) -> bool:
+        """A tall frame around several fields and buttons (« Zone de saisie ») is a form, not a field."""
+        if node.get("type") != "FRAME" or _box(node)["height"] <= 200:
+            return False
+        count, stack = 0, list(node.get("children") or [])
+        while stack:
+            child = stack.pop()
+            if self._role(child, self.component_info(child) if child.get("type") == "INSTANCE" else None):
+                count += 1
+            else:
+                stack.extend(child.get("children") or [])
+        return count >= 2
 
     def _change(self, node: dict[str, Any]) -> dict[str, dict[str, str]] | None:
         """Interactive components: « on click / on hover, change to » another variant of the set."""
@@ -915,7 +930,9 @@ class Converter:
                 {"key": component["key"], "id": component["id"], "name": component["set"] or component["name"], "remote": component["remote"], "count": 0},
             )
             entry["count"] += 1
-        role = None if in_control else self._role(node, component)
+        # A screen named « Recherche » or « Saisie » is not itself a field.
+        screen = parent is None and self.root_box is not None
+        role = None if in_control or screen else self._role(node, component)
         if role:
             out["role"] = role
             if role == "input":
@@ -946,6 +963,12 @@ class Converter:
                     if scroll == "horizontal":
                         child["style"]["scrollSnapAlign"] = "start"
         out["children"] = [child for child in converted if child]
+        if role == "input" and not out["input"]["valueText"]:
+            # An empty box beside its label: nothing to replace, but one types in it all the same.
+            from editable import add_value
+
+            holder = next((child for child in iter_nodes(out) if child["id"] == out["input"]["box"]), out)
+            out["input"]["valueText"] = add_value(holder, out["id"])["id"]
         return out
 
 

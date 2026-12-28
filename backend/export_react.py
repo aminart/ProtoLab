@@ -582,7 +582,11 @@ class ScreenWriter:
         if role == "input" and not ctx.control and not ctx.item:
             inner = inner.with_(field=node, control=True)
             error = self.form(f"error({self.named(node['id'])})")
-            if style.get("height"):
+            if (node.get("input") or {}).get("box") == node["id"]:
+                # Only a box: the message goes under it.
+                style.setdefault("position", "relative")
+                style.pop("overflow", None)
+            elif style.get("height"):
                 # The message makes the field taller.
                 style["minHeight"] = style.pop("height")
         if calls:
@@ -592,6 +596,10 @@ class ScreenWriter:
             if drawn:
                 return drawn
         raw, conditions = [], []
+        alone = bool(error) and (node.get("input") or {}).get("box") == node["id"]
+        if alone:
+            raw.append("proto-field")
+            conditions.append(f'{error} ? "proto-wrong" : ""')
         if ctx.field and (ctx.field.get("input") or {}).get("box") == node["id"]:
             raw.append("proto-field")
             wrong = self.form(f"error({self.named(ctx.field['id'])})")
@@ -628,7 +636,7 @@ class ScreenWriter:
             file = self.form(f"text({self.named(node['id'])})")
             children.append(f'{{{file} && <div className="proto-note">{{{file}}}</div>}}')
         if error:
-            children.append(f'{{{error} && <div role="alert" className="proto-error">{{{error}}}</div>}}')
+            children.append(f'{{{error} && <div role="alert" className="proto-error{" proto-under" if alone else ""}">{{{error}}}</div>}}')
         if calls:
             attributes.append(self.handler(calls, ctx, invalid))
         return self.tag(name, [keyed, self.anchor(node), self.class_name([self.css(node, style)], raw, conditions), *attributes], children)

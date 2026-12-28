@@ -106,7 +106,7 @@ export interface BlockEditing {
  * des données, visibilité, taille) est replié. Chaque réglage est vérifié, s'inscrit dans
  * l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onStep, onDuplicate, onRemove, onResetLayout }: {
+export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout }: {
   model: Model;
   screen: Screen;
   node: PNode;
@@ -115,6 +115,8 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
   /** The text of a layer of Figma, or of a component. */
   onText: (id: string, text: string) => Promise<void>;
+  /** The element becomes a field one types in, or a plain element again. */
+  onEditable: (id: string, on: boolean) => Promise<void>;
   onStep: (by: -1 | 1) => void;
   onDuplicate: () => void;
   /** Removes a block; hides a layer of Figma, or shows it again. */
@@ -146,6 +148,17 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   );
   // Fields and lists have something of their own to set first; a click on a text is rare.
   const clickFirst = Boolean(action || node.nav) || (node.type !== "text" && !group && node.role !== "input" && (node.role !== undefined || Boolean(node.component || node.react) || !(node.children?.length)));
+  const editable = !isRoot && !group && canBeField(screen, node);
+  // A field with a link of Figma, or an action: a click leaves the screen before one can type.
+  const typing = node.role === "input" && !node.nav && !action && !node.reactions?.some((reaction) => reaction.trigger === "click");
+  const typeIn = (
+    <label className="flex items-center gap-2 text-[13px] text-ink">
+      <input type="checkbox" checked={typing} onChange={(event) => void onEditable(node.id, event.target.checked)} />
+      Champ à remplir
+    </label>
+  );
+  // On a button, a field is rare: with the other settings.
+  const rare = node.role === "button" || Boolean(action);
   const more = [behaviors.visibility?.[node.id], behaviors.bindings?.[node.id]].filter(Boolean).length;
 
   return (
@@ -180,6 +193,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
         </div>
       )}
 
+      {editable && !rare && typeIn}
       {clickFirst && click}
       {node.role === "input" && (
         <FieldSection rule={behaviors.fields?.[node.id]} entities={entities} onSet={(value) => onSet("fields", node.id, value)} />
@@ -196,6 +210,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       )}
 
       <Fold title="Plus de réglages" note={more ? `· ${more} en place` : undefined}>
+        {editable && rare && typeIn}
         {!clickFirst && !isRoot && click}
         <VariantClick node={node} model={model} action={action} onSet={(value) => onSet("actions", node.id, value)} />
         {node.type === "text" && (
@@ -211,6 +226,20 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       </Fold>
     </div>
   );
+}
+
+/** A text, or a box with a text or two: what a field looks like in a mockup. */
+function canBeField(screen: Screen, node: PNode): boolean {
+  if (node.type === "svg" || node.role === "checkbox" || node.role === "upload" || node.role === "slider") return false;
+  for (let around = findParent(screen.root, node.id); around; around = findParent(screen.root, around.id)) {
+    // An item of a list shows its data; a layer of a field is the field's.
+    if (screen.behaviors.lists?.[around.id] && !screen.behaviors.lists[around.id].auto) return false;
+    if (around.role === "input") return false;
+  }
+  let texts = 0;
+  let fields = 0;
+  walk(node, (item) => { if (item.type === "text") texts++; if (item.role === "input" && item !== node) fields++; });
+  return texts <= 3 && !fields;
 }
 
 function VariantClick({ node, model, action, onSet }: { node: PNode; model: Model; action?: Action; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {

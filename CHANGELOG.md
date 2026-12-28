@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Champ à remplir** : dans Propriétés, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
+
+### Corrigé
+- Un écran ou une zone de formulaire nommés « Saisie » ou « Recherche » n’étaient plus qu’un seul champ : leurs champs et leurs boutons marchent.
+- Un champ vide dans la maquette (sans texte d’exemple) et un champ dupliqué se remplissent.
+- Le message d’erreur d’un champ sans libellé s’affiche sous le champ, plus à l’intérieur.
+
 ## [0.6.0] — 2026-12-28
 
 ### Ajouté

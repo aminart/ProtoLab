@@ -21,6 +21,7 @@ from mermaid_reader import MermaidError, read_mermaid
 from tree import scenario_of, state_screen_id
 from components import catalog as component_catalog
 from components import model_components
+import editable
 import figma_data
 import free_screens
 import react_components
@@ -294,7 +295,7 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
 
 def _complete_mockups(project: dict[str, Any], result: Assembly, global_library: dict[str, Any] | None) -> None:
     """The texts changed and the blocks added to the mockups in ProtoLab: from here on, layers like the others."""
-    changed = {screen_id: layout for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added") or layout.get("texts")}
+    changed = {screen_id: layout for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added") or layout.get("texts") or layout.get("editable")}
     frames = {screen["id"]: screen["frame"] for screen in result.screens if screen["id"] in changed and screen["frame"] in result.roots}
     if not frames:
         return
@@ -564,6 +565,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         frame = result.frames[source["alt"]]
         resolved = _resolve_navigation(alt_root, {**source, "links": screen["links"]}, frame_to_screen, places.get(screen["id"]), rules)
         mapping = _same_layers(screen["root"], resolved)
+        marks = ((project.get("layout") or {}).get(source["id"]) or {}).get("editable") or {}
+        resolved = editable.apply(resolved, {mapping[node_id]: on for node_id, on in marks.items() if node_id in mapping})
         screen["alt"] = {
             "width": frame.get("width") or 1440, "height": frame.get("height") or 900, "root": resolved,
             "behaviors": _remap(screen["behaviors"], mapping),
@@ -628,8 +631,9 @@ def _remap(value: Any, mapping: dict[str, str]) -> Any:
 
 def _is_control_row(root: dict[str, Any], group: dict[str, Any]) -> bool:
     """Fields, buttons or checkboxes one after the other are a form, not a list of data."""
-    template = next((node for node in iter_nodes(root) if node["id"] == group["template"]), {})
-    return template.get("role") in ("input", "checkbox", "button")
+    items = [node for node in iter_nodes(root) if node["id"] in group["items"]]
+    template = next((node for node in items if node["id"] == group["template"]), {})
+    return template.get("role") in ("input", "checkbox", "button") or any(node.get("typed") for item in items for node in iter_nodes(item))
 
 
 def _overlay(root: dict[str, Any] | None, place: dict[str, Any]) -> dict[str, Any] | None:

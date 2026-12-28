@@ -1562,13 +1562,23 @@ export const Player = forwardRef<PlayerHandle, {
     if (node.role === "input" && !ctx.inControl && !ctx.record) {
       childCtx = { ...childCtx, input: node, inputVariant: variantUsed, inControl: true };
       const error = usedMessage ? null : errors[node.id];
+      // A field that is only its box: the message goes under it, not beside what is typed.
+      const alone = node.input?.box === node.id;
+      if (alone) {
+        className = "pl-field";
+        if (error) {
+          if (!variantUsed) style.boxShadow = `inset 0 0 0 1.5px ${theme.danger}`;
+          if (!style.position) style.position = "relative";
+          delete style.overflow;
+        }
+      }
       if (error) {
-        if (style.height) {
+        if (style.height && !alone) {
           style.minHeight = style.height;
           delete style.height;
         }
         extra.push(
-          <div key={key + ":error"} role="alert" style={{ color: theme.danger, fontSize: 13, lineHeight: "18px", fontFamily: theme.font, alignSelf: "stretch", marginTop: 2 }}>
+          <div key={key + ":error"} role="alert" style={{ color: theme.danger, fontSize: 13, lineHeight: "18px", fontFamily: theme.font, alignSelf: "stretch", marginTop: 2, ...(alone ? { position: "absolute", left: 0, top: "100%", whiteSpace: "nowrap", zIndex: 1 } : {}) }}>
             {error}
           </div>,
         );

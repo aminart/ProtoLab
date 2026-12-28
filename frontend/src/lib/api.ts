@@ -133,6 +133,7 @@ export const api = {
   saveFreeScreen: (id: string, screen: FreeScreen) => request<FreeScreen>(`${project(id)}/free-screens/${screen.id}`, screen, "PUT"),
   saveAdded: (id: string, screenId: string, blocks: FreeBlock[]) => request<{ blocks: FreeBlock[] }>(`${project(id)}/added/${screenId}`, { blocks }, "PUT"),
   changeText: (id: string, screenId: string, node: string, text: string) => request<{ text: string }>(`${project(id)}/texts/${screenId}`, { node, text }, "PUT"),
+  setEditable: (id: string, screenId: string, node: string, on: boolean) => request<{ node: string }>(`${project(id)}/editable/${screenId}`, { node, on }, "PUT"),
   describeBlocks: (id: string, screenId: string, text: string) => request<{ blocks: FreeBlock[]; left_out: string[] }>(`${project(id)}/screens/${screenId}/describe`, { text }),
   deleteFreeScreen: (id: string, screenId: string) => request<FreeScreensView>(`${project(id)}/free-screens/${screenId}`, undefined, "DELETE"),
   react: (id: string) => request<ReactView>(`${project(id)}/react`),

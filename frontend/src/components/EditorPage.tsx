@@ -284,6 +284,18 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       toast("error", (error as Error).message);
     }
   };
+  const setEditable = async (node: string, on: boolean) => {
+    if (!screenId) return;
+    try {
+      await blocks.flush();
+      // The field can be the box around the text that was selected.
+      const field = (await api.setEditable(projectId, screenId, node, on)).node;
+      await reload();
+      setSelected(field);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
   const putBlock = (item: FreeBlock, spot: Spot, created = false) => {
     // The palette stays: one often adds several blocks.
     if (created) setTab("add");
@@ -850,6 +862,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
             }}
             onSet={(kind, key, value) => setBehavior(kind, key, value)}
             onText={write}
+            onEditable={setEditable}
             onStep={step}
             onDuplicate={duplicate}
             onRemove={discard}

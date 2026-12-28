@@ -26,6 +26,8 @@ export interface PNode {
   component?: { key: string; name: string; set: string; setKey?: string; props: Record<string, string> };
   /** Drawn by an imported React component: by the rules of a link with Figma, or with its own properties. */
   react?: { component: string; link?: string; props?: Record<string, string | number | boolean> };
+  /** A field chosen in ProtoLab, not recognised by its name in Figma. */
+  typed?: boolean;
   role?: "input" | "button" | "checkbox" | "upload" | "slider";
   /** A row that scrolls sideways (carousel): it snaps, and a mouse can drag it. */
   hscroll?: boolean;
@@ -155,6 +157,8 @@ export interface ListBinding {
   swaps?: Record<string, string[]>;
   /** The values of each item of the mockup, to find the one a record resembles most. */
   originals?: Record<string, unknown>[];
+  /** Found by ProtoLab in the mockup, not set by hand. */
+  auto?: boolean;
   /** Items reordered by drag and drop, and moved to another list of the screen (kanban). */
   sortable?: boolean;
 }

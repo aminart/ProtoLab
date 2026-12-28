@@ -124,6 +124,8 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 
 Chaque réglage est vérifié, s’inscrit dans l’historique du chat et s’annule comme une demande.
 
+**Taper dans un champ** : ProtoLab reconnaît un champ au nom de son calque (« Input », « Champ », « Recherche »…). Pour tout autre cadre, rectangle ou texte, sélectionnez-le et cochez **Champ à remplir** : on tape dedans dans Essayer, dans les tests et dans les exports. Le texte de la maquette sert d’exemple tant que rien n’est saisi. Décochez la case si ProtoLab a pris un simple cadre pour un champ. Le réglage reste après un réimport Figma. Un champ placé dans une liste reliée aux données ne se remplit pas.
+
 **Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
 
 **Vue Arbre** : tous les écrans en miniatures fidèles, rangés comme l’arborescence Mapline (sinon par module). Chaque écran montre où il mène (liens faits en plein, liens prévus à relier en pointillé), les modales et messages prévus qui manquent, et « Aucun lien n’y mène encore ». Un écran sans maquette se rattache à une frame d’un clic ; un rapprochement par le nom incertain est à confirmer ; une maquette hors arborescence se rattache à un écran prévu ou se masque. Un clic sur une miniature ouvre l’écran. Deux outils en haut :

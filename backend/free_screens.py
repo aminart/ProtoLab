@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import editable
 from components import component_key, library_sets, rest_variant
 from figma_reader import iter_nodes
 from library_reader import merged_components
@@ -172,7 +173,7 @@ def complete(root: dict[str, Any], layout: dict[str, Any], theme: dict[str, str]
         at = next((index + 1 for index, child in enumerate(children) if child["id"] == block["after"]), 0 if block["after"] is None and parent["id"] == block["in"] else len(children))
         children.insert(at, built)
         places[built["id"]] = built
-    return root
+    return editable.apply(root, layout.get("editable"))
 
 
 def set_text(block: dict[str, Any], built: dict[str, Any], node_id: str, text: str) -> bool:
