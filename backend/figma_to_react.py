@@ -190,10 +190,12 @@ def convert(name: str, instance: dict[str, Any], variants: list[dict[str, Any]],
         inner = [line for child in layer.children for line in draw(child, depth + 1)]
         return [opening, *inner, f"{pad}</{tag}>"] if inner else [f"{pad}<{tag} {style} />"]
 
+    if not re.fullmatch(r"[#\w(), .%]+", hint):
+        hint = "#98A2B3"
     imports = [*(["useState"] if hover else []), "type CSSProperties"]
     css = f".{component}, .{component} * {{ box-sizing: border-box; }}"
     if field:
-        css += f" .{component} ::placeholder {{ color: {hint if re.fullmatch(r'[#\w(), .%]+', hint) else '#98A2B3'}; opacity: 1; }}"
+        css += f" .{component} ::placeholder {{ color: {hint}; opacity: 1; }}"
     lines = [f'import {{ {", ".join(imports)} }} from "react";', "", "const styles: Record<string, CSSProperties> = {", *base, "};", ""]
     if many:
         rows = []
