@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Corrigé
+- **Test de connexion avec un modèle qui réfléchit** (gemma4, par exemple) : il a la place de répondre, et n’est plus signalé à tort comme incapable de lire les images ou d’écrire du JSON.
+- **Taille de prompt** : le test signale un service qui coupe les longues requêtes sans le dire, comme Ollama quand sa longueur de contexte est trop courte.
+
 ## [0.6.0] — 2026-12-28
 
 ### Ajouté

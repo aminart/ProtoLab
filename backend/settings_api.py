@@ -139,6 +139,11 @@ def _diagnose(exc: Exception, settings: EffectiveSettings) -> dict[str, Any]:
 
 PROBE_TIMEOUT_SECONDS = 180.0
 MAX_PROMPT_CHARS = 60_000
+# Room for a model that reasons before it answers: its reasoning counts in max_tokens. A model
+# that answers directly stops long before.
+PROBE_ANSWER_TOKENS = 2000
+# French text takes 4 to 5 characters per token: far above, the service did not read everything.
+MAX_CHARS_PER_TOKEN = 8
 _FILLER = (
     "Ce paragraphe sert uniquement à mesurer la taille de texte que le service accepte en une seule requête. "
 )
@@ -150,6 +155,22 @@ def _chars(value: int) -> str:
 
 def _check(name: str, ok: bool, message: str) -> dict[str, Any]:
     return {"name": name, "ok": ok, "message": message}
+
+
+def _answer(response: Any) -> tuple[str, bool]:
+    """Text of the answer, and whether the model used all its tokens before giving one."""
+    choice = response.choices[0]
+    text = (choice.message.content or "").strip()
+    return text, not text and getattr(choice, "finish_reason", None) == "length"
+
+
+def _still_thinking(name: str) -> dict[str, Any]:
+    return _check(
+        name,
+        False,
+        f"Non vérifié : le modèle réfléchit longtemps et n’a pas répondu en {_chars(PROBE_ANSWER_TOKENS)} tokens. "
+        "Les réponses risquent d’être lentes.",
+    )
 
 
 def _probe_output_length(client: Any, model: str) -> dict[str, Any]:
@@ -170,13 +191,15 @@ def _probe_json_mode(client: Any, model: str) -> dict[str, Any]:
     try:
         response = client.chat.completions.create(
             model=model,
-            max_tokens=50,
+            max_tokens=PROBE_ANSWER_TOKENS,
             response_format={"type": "json_object"},
             messages=[{"role": "user", "content": 'Réponds uniquement avec ce JSON : {"ok": true}'}],
         )
     except openai.BadRequestError:
         return _check("Mode JSON", False, "Non pris en charge : les réponses du modèle seront vérifiées et redemandées si besoin.")
-    content = response.choices[0].message.content or ""
+    content, thinking = _answer(response)
+    if thinking:
+        return _still_thinking("Mode JSON")
     try:
         json.loads(content[content.find("{") : content.rfind("}") + 1])
     except ValueError:
@@ -190,9 +213,19 @@ def _probe_prompt_size(client: Any, model: str) -> dict[str, Any]:
     for size in (target, target // 2, target // 4):
         prompt = (_FILLER * (size // len(_FILLER) + 1))[:size] + "\nRéponds OK."
         try:
-            client.chat.completions.create(model=model, max_tokens=1, messages=[{"role": "user", "content": prompt}])
+            response = client.chat.completions.create(model=model, max_tokens=1, messages=[{"role": "user", "content": prompt}])
         except openai.BadRequestError:
             continue
+        # Ollama cuts a prompt longer than its context without any error; only the count shows it.
+        read = getattr(getattr(response, "usage", None), "prompt_tokens", None)
+        if read and size / read > MAX_CHARS_PER_TOKEN:
+            return _check(
+                "Taille de prompt",
+                False,
+                f"{_chars(size)} caractères acceptés, mais le service n’en a lu qu’une partie ({_chars(read)} tokens) : le modèle ignorerait "
+                "une partie des écrans chargés. Augmentez sa longueur de contexte, à 32 000 tokens ou plus si la mémoire du poste le permet "
+                "(dans Ollama : Settings › Context length).",
+            )
         if size == target:
             return _check("Taille de prompt", True, f"{_chars(size)} caractères acceptés : les budgets actuels conviennent.")
         return _check(
@@ -213,7 +246,7 @@ def _probe_vision(client: Any, model: str) -> dict[str, Any]:
     try:
         response = client.chat.completions.create(
             model=model,
-            max_tokens=20,
+            max_tokens=PROBE_ANSWER_TOKENS,
             messages=[{"role": "user", "content": [
                 {"type": "text", "text": "De quelle couleur est cette image ? Réponds en un mot."},
                 {"type": "image_url", "image_url": {"url": RED_SQUARE}},
@@ -221,7 +254,10 @@ def _probe_vision(client: Any, model: str) -> dict[str, Any]:
         )
     except openai.BadRequestError as exc:
         return _check("Images", False, f"Refusées par le service ({exc.message}) : décochez « Le modèle lit les images ».")
-    answer = (response.choices[0].message.content or "").lower()
+    answer, thinking = _answer(response)
+    if thinking:
+        return _still_thinking("Images")
+    answer = answer.lower()
     if "rouge" in answer or "red" in answer:
         return _check("Images", True, "Lues : le chat recevra une capture de l’écran.")
     return _check("Images", False, f"Acceptées, mais mal lues (réponse : « {answer[:40]} ») : ce modèle ne semble pas voir les images.")
