@@ -23,13 +23,20 @@ def get_model_name() -> str:
     return get_effective_settings().model
 
 
+# The OpenAI client refuses to start without a key; a service that asks for none ignores this one.
+NO_KEY = "aucune-cle"
+
+
 def build_client(settings: EffectiveSettings, timeout_seconds: float | None = None) -> OpenAI:
     timeout = timeout_seconds if timeout_seconds is not None else settings.timeout
     http_client = httpx.Client(
-        verify=settings.ca_bundle or True,
+        verify=True if settings.is_local else settings.ca_bundle or True,
+        # A local model is reached directly: the company proxy does not know this computer's addresses.
+        trust_env=not settings.is_local,
         timeout=httpx.Timeout(timeout, connect=min(30.0, timeout)),
     )
-    return OpenAI(base_url=settings.api_base, api_key=settings.api_key, http_client=http_client)
+    api_key = NO_KEY if settings.is_local else settings.api_key or NO_KEY
+    return OpenAI(base_url=settings.api_base, api_key=api_key, http_client=http_client)
 
 
 def get_openai_client() -> OpenAI:

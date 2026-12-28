@@ -72,6 +72,7 @@ export const api = {
   saveSettings: (form: SettingsForm) => request<ConnectionSettings>("/api/settings", form, "PUT"),
   clearSettings: () => request<ConnectionSettings>("/api/settings", undefined, "DELETE"),
   testSettings: (form: SettingsForm) => request<ConnectionTest>("/api/settings/test", form),
+  removeCertificate: () => request<ConnectionSettings>("/api/settings/certificate", undefined, "DELETE"),
   uploadCertificate: (file: File) => upload<ConnectionSettings>("/api/settings/certificate", file),
 
   projects: () => request<ProjectListItem[]>("/api/projects"),
