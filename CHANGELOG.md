@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.5.0] — 2026-12-28
+
 ### Ajouté
 - **Exporter le projet React** (menu « … ») : un ZIP avec un projet Vite qui se lance, un fichier par écran, vos composants React, les données fictives, la navigation et les formulaires.
 - **Modifier un écran Figma comme un écran libre** : ajouter des blocs et des composants, changer un texte. Tout reste après un réimport ; « Revenir à Figma » le retire.
