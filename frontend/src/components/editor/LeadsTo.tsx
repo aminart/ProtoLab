@@ -25,7 +25,7 @@ export function ScreenChoices({ model, screen, pages }: { model: Model; screen: 
 /** D'où vient un lien que l'on n'a pas choisi soi-même. */
 export function linkOrigin(node: PNode): string {
   const origin = node.nav?.source === "auto"
-    ? node.nav.rule === "back" ? "Relié par l’arbre : « Retour » revient à la carte parente." : "Relié par l’arbre : « Valider » passe à la carte suivante."
+    ? node.nav.rule === "back" ? "Relié par le plan : « Retour » revient à la carte parente." : "Relié par le plan : « Valider » passe à la carte suivante."
     : node.nav?.from_flow ? "Lien prévu par la structure, repris d’office." : "Lien venu de Figma.";
   return `${origin} Choisir un autre écran le remplace.`;
 }

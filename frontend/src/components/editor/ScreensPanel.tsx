@@ -119,11 +119,11 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
   };
   const adding: AddEntry[][] = [
     [
-      { label: "Écran libre", hint: "À composer, à la taille voulue", icon: <SquarePlus className="h-4 w-4" />, onPick: () => setCreating(true) },
+      { label: "Nouvel écran", hint: "Vide, à la taille voulue", icon: <SquarePlus className="h-4 w-4" />, onPick: () => setCreating(true) },
       { label: "Maquettes Figma", hint: "Export .json ; un réimport se choisit", icon: <LayoutGrid className="h-4 w-4" />, files: { accept: FIGMA, multiple: true, folder: true, onFiles: (files) => void importFigma(files) } },
     ],
     [
-      { label: mapline ? "Remplacer le projet Mapline" : "Projet Mapline", hint: "Les écrans prévus et les flows", icon: <ListTree className="h-4 w-4" />, files: { accept: MAPLINE, onFiles: (files) => void importMapline(files) } },
+      { label: mapline ? "Remplacer le projet Mapline" : "Projet Mapline", hint: "Les écrans prévus et leurs liens", icon: <ListTree className="h-4 w-4" />, files: { accept: MAPLINE, onFiles: (files) => void importMapline(files) } },
       { label: "Données fictives", hint: "Tableau .csv ou .json", icon: <Database className="h-4 w-4" />, files: { accept: DATA, multiple: true, onFiles: (files) => void importData(files) } },
       { label: "Images et rendus Figma", hint: ".png, .jpg, .svg, .zip", icon: <Image className="h-4 w-4" />, files: { accept: IMAGES, multiple: true, folder: true, onFiles: (files) => void importImages(files) } },
       { label: "Bibliothèque de composants", hint: "Leurs variantes et états (.json, .zip)", icon: <Component className="h-4 w-4" />, files: { accept: ".json,.zip,application/json,application/zip", multiple: true, folder: true, onFiles: (files) => void run("library", () => api.uploadLibrary(project.id, files), files.length) } },
@@ -246,7 +246,7 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
 
       <button type="button" className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onTree}>
         <Network className="h-4 w-4" aria-hidden />
-        Voir l’arbre
+        Plan des écrans
         {todo > 0 && <span className="chip chip-warning px-2 py-0" title={plural(todo, "point à corriger", "points à corriger")}>{todo}<span className="sr-only"> à corriger</span></span>}
       </button>
     </nav>

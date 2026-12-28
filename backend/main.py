@@ -51,7 +51,7 @@ app.include_router(compose_api.router)
 UNDOABLE = [
     ("PUT", r"/tree/place$", "Maquette rangée"), ("POST", r"/tree/suggestions$", "Maquettes rangées selon les suggestions"),
     ("POST", r"/tree/cards$", "Carte ajoutée"), ("PATCH", r"/tree/cards/[^/]+$", "Carte modifiée"), ("DELETE", r"/tree/cards/[^/]+$", "Carte supprimée"),
-    ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Arbre créé"), ("DELETE", r"/tree$", "Arbre supprimé"),
+    ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Plan créé"), ("DELETE", r"/tree$", "Plan supprimé"),
     ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Liens automatiques modifiés"),
     ("PUT", r"/screens/[^/]+$", "Écran modifié"), ("PUT", r"/start$", "Écran de départ changé"),
     ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
@@ -1050,7 +1050,7 @@ def _tree_view(project: dict[str, Any], result: Assembly | None = None) -> dict[
 
 def _tree(project: dict[str, Any]) -> dict[str, Any]:
     if not project.get("tree"):
-        raise HTTPException(status_code=404, detail="Créez d’abord l’arbre du prototype.")
+        raise HTTPException(status_code=404, detail="Créez d’abord le plan du prototype.")
     return project["tree"]
 
 
@@ -1078,7 +1078,7 @@ class TreeInit(BaseModel):
 def create_tree(project_id: str, payload: TreeInit) -> dict[str, Any]:
     project = _project(project_id)
     if project.get("tree") and not payload.replace:
-        raise HTTPException(status_code=409, detail="Le prototype a déjà un arbre.")
+        raise HTTPException(status_code=409, detail="Le prototype a déjà un plan.")
     result = _assembly(project)
     if payload.origin == "mapline":
         sitemap, _ = _chosen_mapline(project, store.read_mapline(project))
@@ -1316,7 +1316,7 @@ def update_screen(project_id: str, screen_id: str, payload: ScreenPayload) -> di
         try:
             card = tree_ops.find(current_tree, screen_id)
         except tree_ops.TreeError as exc:
-            raise HTTPException(status_code=422, detail="Rangez cette maquette depuis l’arbre.") from exc
+            raise HTTPException(status_code=422, detail="Rangez cette maquette depuis le plan.") from exc
         if payload.frame in ("none", "auto"):
             if card.get("screen"):
                 tree_ops.unplace(current_tree, card["screen"])
@@ -1628,7 +1628,7 @@ def match_screens(project_id: str, payload: MatchPayload) -> dict[str, Any]:
          "note": (screen.get("mapline") or {}).get("note", "")}
         for screen in result.screens if screen["kind"] == "deduced" and not screen["excluded"]
     ] + [
-        {"id": extra["id"], "name": extra["name"], "kind": screen_match.KIND_LABELS.get(extra.get("extra_kind") or "", "modale"),
+        {"id": extra["id"], "name": extra["name"], "kind": screen_match.KIND_LABELS.get(extra.get("extra_kind") or "", "fenêtre"),
          "parent": names.get(extra.get("parent") or ""), "note": ""}
         for extra in result.missing_extras
     ]

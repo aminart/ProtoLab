@@ -1,33 +1,19 @@
 import { useState } from "react";
-import { SquarePlus } from "lucide-react";
+import { Monitor, Smartphone, Tablet } from "lucide-react";
 import { api } from "../../lib/api";
 import { useToast } from "../Toasts";
 import { BusyButton } from "../ui";
 import { SIZES } from "./blocks";
 
-/** « Nouvel écran libre » : son nom et sa taille, puis il s'ouvre pour être composé. Avec `onClose`, le formulaire seul, sans son bouton. */
-export function NewFreeScreen({ projectId, llmReady, onCreated, onClose }: { projectId: string; llmReady: boolean; onCreated: (screenId: string) => Promise<void> | void; onClose?: () => void }) {
+/** Un nouvel écran : son nom et sa taille, puis il s'ouvre pour être composé. */
+export function NewFreeScreen({ projectId, llmReady, onCreated, onClose }: { projectId: string; llmReady: boolean; onCreated: (screenId: string) => Promise<void> | void; onClose: () => void }) {
   const toast = useToast();
-  const [opened, setOpened] = useState(false);
-  const open = opened || Boolean(onClose);
-  const close = () => {
-    setOpened(false);
-    onClose?.();
-  };
   const [name, setName] = useState("");
   const [preset, setPreset] = useState(SIZES[0][0]);
   const [size, setSize] = useState({ width: "390", height: "844" });
   const [busy, setBusy] = useState(false);
   const [wish, setWish] = useState("");
 
-  if (!open) {
-    return (
-      <button type="button" className="btn-secondary self-start" onClick={() => setOpened(true)}>
-        <SquarePlus className="h-4 w-4" aria-hidden />
-        Nouvel écran libre
-      </button>
-    );
-  }
   const valid = [size.width, size.height].every((value) => Number(value) >= 200 && Number(value) <= 10000) && Number(size.width) <= 4000;
   return (
     <form
@@ -48,9 +34,7 @@ export function NewFreeScreen({ projectId, llmReady, onCreated, onClose }: { pro
               toast("error", `L’écran est créé, mais vide : ${(error as Error).message}`);
             }
           }
-          close();
-          setName("");
-          setWish("");
+          onClose();
           if (created?.screen) await onCreated(created.screen);
         } catch (error) {
           toast("error", (error as Error).message);
@@ -79,8 +63,40 @@ export function NewFreeScreen({ projectId, llmReady, onCreated, onClose }: { pro
       {!valid && <p className="text-xs text-danger-text">Entre 200 et 4000 de large, 200 et 10000 de haut.</p>}
       <div className="flex gap-2">
         <BusyButton type="submit" className="btn-primary btn-sm" busy={busy} disabled={!valid || busy}>Créer</BusyButton>
-        <button type="button" className="btn-ghost btn-sm" onClick={close}>Annuler</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={onClose}>Annuler</button>
       </div>
     </form>
+  );
+}
+
+const FIRST: [string, string, typeof Monitor][] = [["Téléphone", "iPhone", Smartphone], ["Tablette", "Tablette", Tablet], ["Ordinateur", "Ordinateur", Monitor]];
+
+/** Le premier écran d'un projet : un clic sur sa taille le crée et l'ouvre. */
+export function FirstScreen({ projectId, onCreated }: { projectId: string; onCreated: (screenId: string) => Promise<void> | void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const create = async (preset: string) => {
+    const [, width, height] = SIZES.find(([name]) => name === preset)!;
+    setBusy(true);
+    try {
+      const view = await api.createFreeScreen(projectId, { name: "Écran 1", width, height });
+      const screen = view.screens.find((item) => item.id === view.created)?.screen;
+      if (screen) await onCreated(screen);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {FIRST.map(([label, preset, Icon]) => (
+        <button key={label} type="button" disabled={busy} onClick={() => void create(preset)}
+          className="card flex min-h-[128px] flex-col items-center justify-center gap-3 p-4 text-[15px] font-medium text-ink hover:border-accent hover:bg-accent-soft disabled:opacity-60">
+          <Icon className="h-7 w-7 text-accent" aria-hidden />
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }

@@ -9,6 +9,7 @@
  */
 import { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
+import { afterPress } from "./press";
 import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
 import { adaptVariant, findVariant, layerIndex, norm, sameProps, targetProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
@@ -1178,13 +1179,15 @@ export const Player = forwardRef<PlayerHandle, {
     });
   };
 
-  const checkOnBlur = (nodeId: string) => {
+  const checkOnBlur = (nodeId: string) => afterPress(() => {
     const rule = screen.behaviors.fields?.[nodeId];
-    const value = String(stateRef.current.forms[screen.id]?.[nodeId] ?? "");
-    if (!rule || !value.trim()) return;
+    const shown = stateRef.current;
+    const value = String(shown.forms[screen.id]?.[nodeId] ?? "");
+    // The click may have left the screen, or already shown the message.
+    if (!rule || !value.trim() || (shown.screen !== screen.id && shown.overlay !== screen.id)) return;
     const message = validate(value, rule);
-    if (message) setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: { ...(current.errors[screen.id] ?? {}), [nodeId]: message } } }));
-  };
+    if (message && shown.errors[screen.id]?.[nodeId] !== message) setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: { ...(current.errors[screen.id] ?? {}), [nodeId]: message } } }));
+  });
 
   // --- Rendering ---------------------------------------------------------------------------------
 

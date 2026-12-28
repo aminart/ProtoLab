@@ -106,7 +106,7 @@ export function ReimportDialog({ diff, keep, onKeep, onApply, onCancel, busy }: 
           {diff.added.length > 0 && (
             <section className="rounded-lg border border-line p-3">
               <h3 className="text-sm font-semibold text-ink">Nouveaux écrans</h3>
-              {diff.added.map((item) => <Choice key={item.frame} checked={!choice.whole.has(item.frame)} onChange={(value) => setWhole(item.frame, !value)} title={item.name} detail={item.suggestion ? `suggestion dans l’arbre : ${item.suggestion}` : "ira dans le tiroir de l’arbre"} />)}
+              {diff.added.map((item) => <Choice key={item.frame} checked={!choice.whole.has(item.frame)} onChange={(value) => setWhole(item.frame, !value)} title={item.name} detail={item.suggestion ? `suggestion dans le plan : ${item.suggestion}` : "ira dans le tiroir du plan"} />)}
             </section>
           )}
           {diff.removed.length > 0 && (

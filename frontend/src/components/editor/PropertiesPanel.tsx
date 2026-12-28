@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import type { FreeBlock, FreeScreensView } from "../../lib/types";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
-import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
+import { findNode, findParent, layerLabel, nodeKind, nodeLabel, walk } from "./describe";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
@@ -191,7 +191,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       {block && !inner && editing && <BlockLook block={block} view={editing.view} onChange={editing.onChange} />}
       {texts.length > 0 && texts.length <= 4 && !isRoot && !group && (
         <div className="flex flex-col gap-2">
-          {texts.map((text) => <Row key={text.id} label={texts.length > 1 ? text.name : "Texte"}><LazyInput value={text.text ?? ""} onCommit={(value) => void onText(text.id, value)} /></Row>)}
+          {texts.map((text) => <Row key={text.id} label={texts.length > 1 ? layerLabel(text.name, node.role === "input") : "Texte"}><LazyInput value={text.text ?? ""} onCommit={(value) => void onText(text.id, value)} /></Row>)}
         </div>
       )}
 
@@ -234,8 +234,8 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
         <LayoutChanges screen={screen} onReset={onResetLayout} />
       </Fold>
       {component?.component && (
-        <button type="button" className="self-start text-left text-[13px] font-medium text-accent hover:underline" onClick={() => onComponent(component.component!.setKey || component.component!.key)}>
-          Modifier le composant « {component.component.set || component.component.name} »
+        <button type="button" className="self-start text-left text-[13px] font-medium text-accent hover:underline" title={`Composant « ${component.component.set || component.component.name} »`} onClick={() => onComponent(component.component!.setKey || component.component!.key)}>
+          Modifier partout où il est utilisé
         </button>
       )}
     </div>

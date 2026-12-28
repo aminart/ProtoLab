@@ -961,7 +961,7 @@ def build_files(model: dict[str, Any], name: str, react: dict[str, dict[str, str
     files["src/main.tsx"] = "\n".join(['import { StrictMode } from "react";', 'import { createRoot } from "react-dom/client";', *(f'import "@fontsource/roboto/{weight}.css";' for weight in (400, 500, 700) if roboto),
                                        'import "./theme.css";', 'import "./base.css";', 'import App from "./App";', "", 'createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);', ""])
     files["src/base.css"] = (template / "base.css").read_text(encoding="utf-8")
-    for part in ("index.tsx", "engine.ts", "types.ts"):
+    for part in ("index.tsx", "engine.ts", "press.ts", "types.ts"):
         files[f"src/proto/{part}"] = (template / "proto" / part).read_text(encoding="utf-8")
     files["src/vite-env.d.ts"] = '/// <reference types="vite/client" />\n'
     dependencies = {"react": "^18.3.1", "react-dom": "^18.3.1", **({"@fontsource/roboto": "^5.0.0"} if roboto else {}), **{item: "^2.0.0" if item in ("clsx", "classnames") else "*" for item in sorted(packages)}}

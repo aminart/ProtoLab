@@ -61,7 +61,7 @@ export function ProjectsPage({ currentId, onOpen, onDeleted }: { currentId: stri
     <main className="mx-auto flex max-w-[960px] flex-col gap-7 px-4 py-10 sm:px-7">
       <PageHead
         title="Projets"
-        subtitle="Un projet réunit le document de contexte et les specs de SpecGen, la maquette Figma et sa bibliothèque. Tout reste sur ce poste."
+        subtitle="Un projet contient vos écrans et les liens entre eux. Tout reste sur ce poste."
       />
 
       <section className="card flex flex-col gap-3 p-6">

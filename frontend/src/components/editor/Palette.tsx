@@ -9,7 +9,7 @@ import { KIND_LABEL, newBlock } from "./blocks";
 
 const BASICS: [BlockKind, string, typeof Type][] = [
   ["text", "Texte", Type], ["button", "Bouton", RectangleHorizontal], ["input", "Champ", TextCursorInput], ["checkbox", "Case", CheckSquare],
-  ["image", "Image", Image], ["box", "Groupe", Square], ["divider", "Séparateur", Minus], ["spacer", "Espace", AlignHorizontalSpaceAround],
+  ["image", "Image", Image], ["box", "Groupe", Square], ["divider", "Ligne", Minus], ["spacer", "Espace", AlignHorizontalSpaceAround],
 ];
 
 /** How many components show before « Tout voir ». */
@@ -67,12 +67,12 @@ export function Palette({ view, list, selected, onAdd, onDrag, onSelect, onCompo
         </label>
       )}
       <section className="flex flex-col gap-1">
-        <h3 className="text-[13px] font-medium text-ink-muted">Vos composants</h3>
+        {(found.length > 0 || words) && <h3 className="text-[13px] font-medium text-ink-muted">Vos composants</h3>}
         {found.length > 0 && <ul className="flex flex-col">{(all || words ? found : found.slice(0, FIRST)).map((item) => <Item key={item.id} name={item.name} icon={item.icon} {...source(item.create, item.name)} />)}</ul>}
         {words && !found.length && <p className="hint">Aucun composant de ce nom.</p>}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 px-2 pt-1">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
           {!all && !words && found.length > FIRST && <button type="button" className="min-h-[28px] text-[13px] font-medium text-accent hover:underline" onClick={() => setAll(true)}>Tout voir ({found.length})</button>}
-          <button type="button" className="min-h-[28px] text-[13px] font-medium text-accent hover:underline" onClick={onComponents}>{found.length || words ? "Gérer les composants" : "Importer ou écrire un composant"}</button>
+          <button type="button" className="min-h-[28px] text-[13px] font-medium text-accent hover:underline" onClick={onComponents}>{found.length || words ? "Gérer les composants" : "Importer un composant"}</button>
         </div>
       </section>
       {onDescribe && (

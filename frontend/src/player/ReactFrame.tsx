@@ -9,6 +9,7 @@ import domCode from "../../node_modules/react-dom/umd/react-dom.production.min.j
 import roboto400 from "@fontsource/roboto/files/roboto-latin-400-normal.woff2?inline";
 import roboto500 from "@fontsource/roboto/files/roboto-latin-500-normal.woff2?inline";
 import roboto700 from "@fontsource/roboto/files/roboto-latin-700-normal.woff2?inline";
+import { pressEnd, pressStart } from "./press";
 import type { ReactBundle } from "./types";
 
 export type PropValue = string | number | boolean;
@@ -145,6 +146,8 @@ const RUNTIME = `
     var typed = function(event){ if (event.isTrusted && event.target.matches && event.target.matches(fields)) { value = event.target.value; send({ type: "input", value: value }); } };
     window.addEventListener("input", typed, true);
     window.addEventListener("focusout", function(event){ if (event.target.matches && event.target.matches(fields)) send({ type: "blur" }); }, true);
+    window.addEventListener("pointerdown", function(){ send({ type: "press" }); }, true);
+    ["pointerup", "pointercancel", "contextmenu"].forEach(function(name){ window.addEventListener(name, function(){ send({ type: "release" }); }, true); });
     window.addEventListener("submit", function(event){ event.preventDefault(); }, true);
     send({ type: "ready" });
   };
@@ -246,6 +249,8 @@ export default function ReactFrame({ bundle, component, props, value, secret = f
         latest.current.onClick?.({ x: box.left + (Number(data.x) || 0) * box.width, y: box.top + (Number(data.y) || 0) * box.height, field: data.field === true, label: String(data.label ?? "") }, target.parentElement!);
       } else if (data.type === "input") latest.current.onInput?.(String(data.value ?? "").slice(0, 5000));
       else if (data.type === "blur") latest.current.onBlur?.();
+      else if (data.type === "press") pressStart();
+      else if (data.type === "release") pressEnd();
       else if (data.type === "error") {
         const text = String(data.message ?? "Erreur").slice(0, 300);
         setError(text);

@@ -15,7 +15,7 @@ export function ReadinessPanel({ issues, notes, onOpen, onClose }: { issues: Iss
         {warnings.length ? `${warnings.length} point${warnings.length > 1 ? "s" : ""} à corriger avant le test` : "Prêt pour un test"}
         <Close onClose={onClose} />
       </h2>
-      {notes.length > 0 && <p className="text-[13px] text-ink-muted">Dans l’arbre : {notes.join(", ")}.</p>}
+      {notes.length > 0 && <p className="text-[13px] text-ink-muted">Dans le plan : {notes.join(", ")}.</p>}
       {!issues.length && <p className="text-[13px] text-ink-muted">Tous les écrans sont atteignables, chaque bouton fait quelque chose.</p>}
       <ul className="flex flex-col gap-1.5">
         {issues.map((issue, index) => (

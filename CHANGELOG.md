@@ -15,11 +15,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Arbre** : ouvert depuis la liste des écrans, avec un seul bouton « À corriger » à la place des compteurs ; construire ou recommencer l’arbre, rendre tout interactif et le zoom sont dans des menus.
 - **Composants** : un seul aperçu, les réglages courants d’abord ; type, animation, états ajoutés, variantes et écarts avec Figma sont repliés. La liste n’est plus découpée en atomes, molécules et organismes.
 - Les fichiers importés et les profils de test sont dans le menu « … ».
+- **Un projet vide mène au premier écran** : « Téléphone », « Tablette » ou « Ordinateur » le crée et l’ouvre d’un clic ; l’import Figma est proposé en dessous.
+- **« Relier à un écran »** est écrit sur la flèche, qui se place à côté de l’écran et dit ensuite où mène l’élément. Elle n’apparaît plus sur les champs, où l’on écrit.
+- **Des mots courants** : « Plan des écrans » (l’arbre), « Fenêtre » (la modale), « Nom du champ » et « Texte d’exemple » (Label, Placeholder), « Modifier partout où il est utilisé » (le composant), « Nouvel écran » (écran libre).
 
 ### Corrigé
 - Un écran ou une zone de formulaire nommés « Saisie » ou « Recherche » n’étaient plus qu’un seul champ : leurs champs et leurs boutons marchent.
 - Un champ vide dans la maquette (sans texte d’exemple) et un champ dupliqué se remplissent.
 - Le message d’erreur d’un champ sans libellé s’affiche sous le champ, plus à l’intérieur.
+- Après une saisie refusée, le premier clic sur un bouton n’est plus perdu : le message d’erreur attend la fin du clic (Essayer, tests et exports).
 
 ## [0.6.0] — 2026-12-28
 

@@ -29,6 +29,18 @@ export function nodeLabel(node: PNode): string {
   return label.length > 48 ? `${label.slice(0, 48)}…` : label;
 }
 
+/** Les noms de calques anglais les plus courants des composants, en mots de tous les jours. */
+const LAYERS: Record<string, string> = {
+  label: "Nom du champ", placeholder: "Texte d’exemple", value: "Valeur", title: "Titre", subtitle: "Sous-titre", heading: "Titre", description: "Description",
+  text: "Texte", button: "Bouton", "helper text": "Aide", helper: "Aide", hint: "Aide", "supporting text": "Aide", error: "Message d’erreur", "error message": "Message d’erreur",
+};
+
+/** The name of a text in the settings: that of its layer, translated when it is a usual one. */
+export const layerLabel = (name: string, field = true): string => {
+  const known = name.trim().toLowerCase();
+  return known === "label" && !field ? "Texte" : LAYERS[known] ?? name;
+};
+
 export function nodeKind(node: PNode): string {
   if (node.role === "input") return "Champ";
   if (node.role === "button") return "Bouton";

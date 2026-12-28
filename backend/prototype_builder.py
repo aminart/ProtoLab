@@ -329,7 +329,7 @@ def _coherence(result: Assembly) -> None:
     outside = [screen["name"] for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]]
     where = "de l’arborescence" if result.source == "mapline" else "du diagramme"
     if outside and result.source == "tree":
-        result.warnings.append({"level": "info", "message": f"Maquettes pas encore rangées dans l’arbre : {', '.join(outside)}."})
+        result.warnings.append({"level": "info", "message": f"Maquettes pas encore rangées dans le plan : {', '.join(outside)}."})
     elif outside:
         result.warnings.append({"level": "warning", "message": f"Maquettes absentes {where} : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
     if result.missing_extras:

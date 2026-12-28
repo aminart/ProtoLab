@@ -4,8 +4,8 @@ import { ScreenChoices, linkOrigin } from "./LeadsTo";
 import type { Action, Model, PNode, Screen } from "../../player/types";
 
 const ACTIONS: [string, string][] = [
-  ["none", "Aucune action"], ["go", "Aller à un écran"], ["back", "Revenir"], ["submit", "Envoyer le formulaire"], ["modal", "Ouvrir une modale"],
-  ["message", "Afficher un message"], ["state", "Afficher un état de l’écran"], ["delete", "Supprimer la ligne"], ["variable", "Changer une variable"],
+  ["none", "Aucune action"], ["go", "Aller à un écran"], ["back", "Revenir"], ["submit", "Envoyer le formulaire"], ["modal", "Ouvrir une fenêtre"],
+  ["message", "Afficher un message"], ["state", "Montrer une variante de l’écran"], ["delete", "Supprimer la ligne"], ["variable", "Changer une variable"],
 ];
 
 /** The quick action an element has, from its behaviour or its link. */
@@ -73,9 +73,9 @@ export function QuickActions({ model, screen, node, action, onSet }: {
         {ACTIONS.filter(([id]) => id !== "none" || !node.nav || action).map(([id, label]) => <option key={id} value={id}>{id === "none" && node.nav ? "Comme à l’origine" : label}</option>)}
       </select>
       {shown === "go" && picker("Écran", pages, "Aucun autre écran.")}
-      {shown === "modal" && picker("Modale", modals, "Aucune modale : ajoutez une carte « Modale » dans l’arbre.")}
-      {shown === "message" && picker("Message", messages, "Aucun message : ajoutez une carte « Message » dans l’arbre.")}
-      {shown === "state" && picker("État de cet écran", [...(screen.state_of ? model.screens.filter((item) => item.id === screen.state_of) : []), ...states], "Cet écran n’a pas d’état : glissez une variante sur sa carte dans l’arbre.")}
+      {shown === "modal" && picker("Fenêtre", modals, "Aucune fenêtre : ajoutez une carte « Fenêtre » dans le plan.")}
+      {shown === "message" && picker("Message", messages, "Aucun message : ajoutez une carte « Message » dans le plan.")}
+      {shown === "state" && picker("Variante de cet écran", [...(screen.state_of ? model.screens.filter((item) => item.id === screen.state_of) : []), ...states], "Cet écran n’a pas de variante : glissez-en une sur sa carte dans le plan.")}
       {shown === current && !action && node.nav && <p className="hint">{linkOrigin(node)}</p>}
       {shown === "submit" && (
         <div className="flex flex-col gap-1.5 rounded-lg bg-surface-2 p-2.5 text-[12px] text-ink-muted">
@@ -101,7 +101,7 @@ export function QuickActions({ model, screen, node, action, onSet }: {
       )}
       {shown === "variable" && <VariableAction model={model} action={action} pages={pages} onSet={onSet} />}
       {shown === "delete" && !lists.length && <p className="hint">Cet écran n’a pas de liste reliée aux données : réglez d’abord la liste (sélectionnez-la).</p>}
-      {shown === "back" && <p className="hint flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" aria-hidden />Revient à l’écran précédent, ou ferme la modale.</p>}
+      {shown === "back" && <p className="hint flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" aria-hidden />Revient à l’écran précédent, ou ferme la fenêtre.</p>}
     </div>
   );
 }

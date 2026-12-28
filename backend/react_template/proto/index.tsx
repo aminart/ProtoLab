@@ -5,6 +5,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentType, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
+import { afterPress } from "./press";
 import type { Branch, DataRecord, Entity, FieldRule, Operator, Overlay } from "./types";
 
 export type { DataRecord, Entity, FieldRule, Overlay } from "./types";
@@ -127,10 +128,14 @@ export function useForm(screen: string, rules: Record<string, FieldRule> = {}) {
   type Change = ChangeEvent<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>;
   const listen = (id: string) => ({
     onChange: (event: { target: EventTarget }) => put(id, (event.target as HTMLInputElement).value ?? ""),
-    onBlur: () => {
-      const message = value(id).trim() ? validate(value(id), rules[id]) : null;
-      if (message) change((now) => ({ ...now, errors: { ...now.errors, [screen]: { ...now.errors[screen], [id]: message } } }));
-    },
+    // Après le clic qui fait quitter le champ : le message décale l'écran, et le clic serait perdu.
+    onBlur: () => afterPress(() => change((now) => {
+      const name = rules[id]?.field;
+      const typed = String(now.forms[screen]?.[id] ?? (name ? now.typed[name] : "") ?? "");
+      const message = typed.trim() ? validate(typed, rules[id]) : null;
+      if (!message || (now.screen !== screen && now.overlay !== screen)) return now;
+      return { ...now, errors: { ...now.errors, [screen]: { ...now.errors[screen], [id]: message } } };
+    })),
   });
 
   return {

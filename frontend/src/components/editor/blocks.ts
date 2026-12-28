@@ -2,11 +2,11 @@
 import type { BlockKind, FreeBlock } from "../../lib/types";
 
 export const KIND_LABEL: Record<BlockKind, string> = {
-  text: "Texte", button: "Bouton", input: "Champ", checkbox: "Case à cocher", image: "Image", divider: "Séparateur", spacer: "Espace", box: "Groupe", component: "Composant", react: "Composant React",
+  text: "Texte", button: "Bouton", input: "Champ", checkbox: "Case à cocher", image: "Image", divider: "Ligne", spacer: "Espace", box: "Groupe", component: "Composant", react: "Composant React",
 };
 
 export const SIZES: [string, number, number][] = [
-  ["iPhone", 390, 844], ["Android", 412, 915], ["Tablette", 820, 1180], ["Bureau", 1440, 900],
+  ["iPhone", 390, 844], ["Android", 412, 915], ["Tablette", 820, 1180], ["Ordinateur", 1440, 900],
 ];
 
 export interface Place {
@@ -21,7 +21,7 @@ export function newBlock(kind: BlockKind, more: Partial<FreeBlock> = {}): FreeBl
   const base: FreeBlock = { id: newId(), kind, width: kind === "button" || kind === "component" ? "auto" : "fill", height: "auto" };
   const own: Partial<Record<BlockKind, Partial<FreeBlock>>> = {
     text: { text: "Votre texte", size: "body", align: "start" }, button: { text: "Continuer", look: "primary", width: "fill" },
-    input: { label: "Libellé", placeholder: "Saisissez ici" }, checkbox: { label: "J’accepte les conditions" }, image: { radius: 8 },
+    input: { label: "Nom du champ", placeholder: "Écrivez ici" }, checkbox: { label: "J’accepte les conditions" }, image: { radius: 8 },
     box: { direction: "row", gap: 12, padding: 0, align: "center", justify: "start", radius: 0, children: [] }, react: { props: {} },
     component: { props: {}, texts: {} },
   };

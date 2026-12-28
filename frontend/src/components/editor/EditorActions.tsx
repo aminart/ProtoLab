@@ -98,13 +98,13 @@ function Autowire({ projectId, onChanged }: { projectId: string; onChanged: () =
   };
   const rules: { key: "children" | "back" | "next"; label: string; hint: string }[] = [
     { key: "children", label: "Un bouton au nom d’une carte enfant y est relié", hint: "« Nouvelle demande » → la carte Nouvelle demande" },
-    { key: "back", label: "Retour, Annuler, Fermer reviennent en arrière", hint: "à la carte parente, ou ferment la modale" },
+    { key: "back", label: "Retour, Annuler, Fermer reviennent en arrière", hint: "à la carte parente, ou ferment la fenêtre" },
     { key: "next", label: "Valider, Envoyer, Enregistrer avancent", hint: "à la première carte enfant, sinon à la carte suivante" },
   ];
   return (
     <div>
-      <p className="text-sm font-bold text-ink">Reliés par l’arbre {wiring && <span className="font-normal text-ink-muted">· {plural(wiring.total, "lien", "liens")}</span>}</p>
-      <p className="hint mt-0.5">Les boutons sans lien Figma sont reliés d’après l’arbre. Un lien choisi à la main reste prioritaire.</p>
+      <p className="text-sm font-bold text-ink">Reliés par le plan {wiring && <span className="font-normal text-ink-muted">· {plural(wiring.total, "lien", "liens")}</span>}</p>
+      <p className="hint mt-0.5">Les boutons sans lien Figma sont reliés d’après le plan. Un lien choisi à la main reste prioritaire.</p>
       <div className="mt-3 flex flex-col gap-3">
         {rules.map((item) => (
           <label key={item.key} className="flex cursor-pointer items-start gap-2.5 text-[13px]">

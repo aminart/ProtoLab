@@ -15,7 +15,7 @@ from openai_client import complete_json
 MAX_CANDIDATES_WITH_IMAGES = 12
 MAX_CANDIDATES = 40
 MAX_TEXTS = 400
-KIND_LABELS = {"modal": "modale", "error": "message d’erreur", "success": "message de succès", "info": "message d’information"}
+KIND_LABELS = {"modal": "fenêtre", "error": "message d’erreur", "success": "message de succès", "info": "message d’information"}
 
 SYSTEM = (
     "Tu aides une designer UX à relier les maquettes Figma d’un projet aux écrans prévus par son arborescence. "

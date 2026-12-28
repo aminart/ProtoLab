@@ -16,7 +16,7 @@ import { BatchPanel, ReadinessPanel } from "./ToolsPanels";
 type Dragged = { kind: "frame"; frame: string } | { kind: "card"; id: string };
 const DRAG_TYPE = "application/x-protolab";
 
-const KIND_LABELS: Record<TreeCardKind, string> = { screen: "Écran", modal: "Modale", error: "Message d’erreur", success: "Message de succès", info: "Message d’information" };
+const KIND_LABELS: Record<TreeCardKind, string> = { screen: "Écran", modal: "Fenêtre", error: "Message d’erreur", success: "Message de succès", info: "Message d’information" };
 const SCENARIO_LABELS = { empty: "Vide", error: "Erreur", loading: "Chargement" } as const;
 const STATUS = { existing: ["existant", "chip"], new: ["à faire", "chip-accent chip"], redo: ["à refaire", "chip-warning chip"] } as const;
 
@@ -111,13 +111,13 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
     bar: (
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 sm:px-6">
         {back}
-        <h1 className="mr-auto text-base font-bold text-ink">Arbre</h1>
+        <h1 className="mr-auto text-base font-bold text-ink">Plan des écrans</h1>
         {actions}
         <button type="button" aria-pressed={tool === "readiness"} className={`btn-sm ${tool === "readiness" ? "btn-soft" : "btn-ghost"}`} onClick={() => onTool(tool === "readiness" ? null : "readiness")}>
           {warnings ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <Check className="h-4 w-4 text-success-text" aria-hidden />}
           {warnings ? `À corriger (${warnings})` : "Prêt pour un test"}
         </button>
-        <Menu label="Autres actions de l’arbre" trigger={<MoreHorizontal className="h-4 w-4" aria-hidden />}>
+        <Menu label="Autres actions du plan" trigger={<MoreHorizontal className="h-4 w-4" aria-hidden />}>
           {(close) => (
             <>
               <MenuEntry icon={<Wand2 className="h-4 w-4" />} hint="L’IA passe sur chaque écran" onClick={() => { close(); onTool("batch"); }}>Tout rendre interactif</MenuEntry>
@@ -151,9 +151,9 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
   );
   if (!view.exists) {
     const { bar, panel } = head([
-      structure.missing_extras.length > 0 && plural(structure.missing_extras.length, "modale ou message sans maquette", "modales ou messages sans maquette"),
+      structure.missing_extras.length > 0 && plural(structure.missing_extras.length, "fenêtre ou message sans maquette", "fenêtres ou messages sans maquette"),
     ], !direct && (
-      <Menu className="btn-soft btn-sm" width={320} trigger={<>{busy === "create" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Network className="h-4 w-4" aria-hidden />}Construire l’arbre</>}>
+      <Menu className="btn-soft btn-sm" width={320} trigger={<>{busy === "create" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Network className="h-4 w-4" aria-hidden />}Créer le plan</>}>
         {(close) => (
           <StartTree view={view} busy={busy} onCreate={(origin) => {
             close();
@@ -316,7 +316,7 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
   ), (close) => (
     <>
       <MenuLine />
-      {([["mapline", "Recommencer depuis Mapline"], ["frames", "Recommencer par maquette"], ["empty", "Recommencer un arbre vide"]] as const).filter(([origin]) => origin !== "mapline" || view.has_mapline).map(([origin, label]) => (
+      {([["mapline", "Recommencer depuis Mapline"], ["frames", "Recommencer par maquette"], ["empty", "Recommencer un plan vide"]] as const).filter(([origin]) => origin !== "mapline" || view.has_mapline).map(([origin, label]) => (
         <MenuEntry key={origin} icon={<RotateCcw className="h-4 w-4" />} onClick={() => { close(); setRestart(origin); }}>{label}</MenuEntry>
       ))}
     </>
@@ -383,7 +383,7 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
 
       <ConfirmDialog
         open={restart !== null}
-        title="Recommencer l’arbre ?"
+        title="Recommencer le plan ?"
         confirmLabel="Recommencer"
         onCancel={() => setRestart(null)}
         onConfirm={() => {
@@ -400,7 +400,7 @@ export function TreePanel({ projectId, model, structure, direct, llmReady, visio
 
 function StartTree({ view, busy, onCreate }: { view: TreeView; busy: string | null; onCreate: (origin: "mapline" | "frames" | "empty") => void }) {
   const choices = [
-    { origin: "mapline" as const, title: "Depuis l’arborescence Mapline", text: view.has_mapline ? "Une carte par écran prévu, ses modales et messages. Les maquettes de même nom sont rangées d’office." : "Importez d’abord le projet Mapline : bouton « + » de la liste des écrans.", disabled: !view.has_mapline },
+    { origin: "mapline" as const, title: "Depuis l’arborescence Mapline", text: view.has_mapline ? "Une carte par écran prévu, ses fenêtres et messages. Les maquettes de même nom sont rangées d’office." : "Importez d’abord le projet Mapline : bouton « + » de la liste des écrans.", disabled: !view.has_mapline },
     { origin: "frames" as const, title: "Une carte par maquette", text: "Chaque maquette Figma devient une carte ; « Panier – vide » devient un état de « Panier ».", disabled: !view.has_figma },
     { origin: "empty" as const, title: "Partir de zéro", text: "Créez les cartes à la main, puis glissez-y les maquettes.", disabled: false },
   ];
@@ -546,7 +546,7 @@ function CardBox({ card, start, links, screenOfFrame, model, dragging, picked, o
             {picked ? (
               <button type="button" className="btn-soft btn-sm" onClick={() => onPlacePicked("screen")}>Déposer ici</button>
             ) : (
-              <>Glissez la maquette {overlay ? "de la modale" : "de l’écran"}</>
+              <>Glissez la maquette {overlay ? "de la fenêtre" : "de l’écran"}</>
             )}
           </div>
         )}
@@ -612,7 +612,7 @@ function CardBox({ card, start, links, screenOfFrame, model, dragging, picked, o
             <input autoFocus className="input-area h-8 min-w-0 flex-1 py-0 text-[12px]" placeholder="Nom" aria-label="Nom de la carte enfant" value={child} onChange={(event) => setChild(event.target.value)} onKeyDown={(event) => event.key === "Escape" && setChild(null)} />
             <select name="kind" aria-label="Type" className="input-area h-8 min-h-0 w-[78px] px-1 py-0 text-[12px]" defaultValue="screen">
               <option value="screen">Écran</option>
-              <option value="modal">Modale</option>
+              <option value="modal">Fenêtre</option>
               <option value="error">Erreur</option>
               <option value="success">Succès</option>
               <option value="info">Info</option>

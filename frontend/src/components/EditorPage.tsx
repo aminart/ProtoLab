@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Component, PanelLeftOpen, Plus, X } from "lucide-react";
+import { ArrowLeft, PanelLeftOpen, Plus, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport, downloadReact } from "../lib/api";
@@ -24,7 +24,7 @@ import { LinkTray } from "./editor/LinkTray";
 import { Fold, Palette } from "./editor/Palette";
 import { useBlocks } from "./editor/useBlocks";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { NewFreeScreen } from "./editor/NewFreeScreen";
+import { FirstScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
 import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
 import { usePersistentState } from "../lib/usePersistentState";
@@ -449,16 +449,16 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
         <div className="flex flex-col gap-2">
-          <h1 className="text-[28px] font-bold text-ink">{project.name}</h1>
-          <p className="text-[15px] leading-normal text-ink-muted">
-            Déposez le JSON Figma d’un écran, de plusieurs, ou d’une page entière, tel que produit par votre script. Les écrans s’affichent tels quels ; vous dites ensuite ce que fait chaque élément.
-          </p>
+          <h1 className="text-[28px] font-bold text-ink">Votre premier écran</h1>
+          <p className="text-[15px] leading-normal text-ink-muted">Choisissez sa taille, puis ajoutez-y du texte, des champs et des boutons.</p>
         </div>
+        <FirstScreen projectId={projectId} onCreated={openFree} />
+        <h2 className="mt-4 border-t border-line pt-8 text-[17px] font-bold text-ink">Vous avez déjà une maquette Figma ?</h2>
         <FileDrop
           accept=".json,application/json"
           multiple
           folder
-          label="Déposez vos maquettes (export Figma .json)"
+          label="Déposez son export (.json)"
           busy={busy === "figma"}
           onFiles={async (files) => {
             setBusy("figma");
@@ -472,20 +472,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
             }
           }}
         />
-        <p className="text-[13px] text-ink-subtle">
-          Conseil : ajoutez <code>geometry=paths</code> à la requête de votre script pour récupérer les icônes, et exportez aussi votre bibliothèque pour les états des composants.
-        </p>
-        <div className="flex flex-col gap-3 border-t border-line pt-6">
-          <h2 className="text-[17px] font-bold text-ink">Ou sans maquette</h2>
-          <p className="text-sm leading-normal text-ink-muted">Créez un écran à la taille de votre choix, avec des blocs simples, votre bibliothèque ou vos composants React.</p>
-          <div className="flex flex-wrap items-start gap-3">
-            <NewFreeScreen projectId={projectId} llmReady={llmReady} onCreated={openFree} />
-            <button type="button" className="btn-secondary" onClick={() => setView("components")}>
-              <Component className="h-4 w-4" aria-hidden />
-              Importer ou régler des composants
-            </button>
-          </div>
-        </div>
+        <button type="button" className="self-start text-[13px] font-medium text-accent hover:underline" onClick={() => setView("components")}>Importer des composants</button>
       </main>
     );
   }
@@ -510,6 +497,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     setAside(null);
     if (node && !ground) setLearned(true);
   };
+  const leadsTo = (target: string | null) => (target === "back" ? "Écran précédent" : model.screens.find((item) => item.id === target)?.name ?? null);
   const toScreens = (
     <button type="button" className="btn-ghost btn-sm -ml-2 shrink-0" onClick={() => setView("screens")}>
       <ArrowLeft className="h-4 w-4" aria-hidden />
@@ -640,7 +628,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
 
         <div className="min-h-0 flex-1 overflow-x-auto bg-surface-2 p-4 sm:p-6 lg:overflow-auto"
           onClick={(event) => event.target === event.currentTarget && choose(null)}>
-          <div ref={frame} className="flex flex-col gap-3" onClick={(event) => event.target === event.currentTarget && choose(null)}>
+          <div ref={frame} className="relative flex flex-col gap-3" onClick={(event) => event.target === event.currentTarget && choose(null)}>
           {(fitting < 1 || hasFormats) && (
             <div className="flex justify-center gap-2">
               {fitting < 1 && (
@@ -686,6 +674,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
                 free={blocks.root}
                 selected={selection?.id ?? null}
                 linking={linking}
+                leadsTo={selection ? leadsTo(currentTarget(screen, selection)) : null}
                 onSelect={(id) => {
                   setSelected(id);
                   setAside(null);

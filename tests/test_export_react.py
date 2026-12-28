@@ -113,5 +113,6 @@ def test_names_texts_and_styles_stay_in_their_place():
     assert "<script>\"" not in out["index.html"].split("</title>")[0]
 
 
-def test_the_rules_of_the_fields_are_those_of_the_player():
-    assert (ROOT / "backend/react_template/proto/engine.ts").read_text(encoding="utf-8") == (ROOT / "frontend/src/player/engine.ts").read_text(encoding="utf-8")
+def test_the_shared_files_are_those_of_the_player():
+    for part in ("engine.ts", "press.ts"):
+        assert (ROOT / "backend/react_template/proto" / part).read_text(encoding="utf-8") == (ROOT / "frontend/src/player" / part).read_text(encoding="utf-8")
