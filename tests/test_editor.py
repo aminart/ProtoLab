@@ -111,7 +111,7 @@ def test_ambiguous_request_changes_nothing(client, fake_llm, mockup):
     pid = make_project(client, mockup)
     fake_llm.queue({"reply": "Quel bouton : Envoyer ou Annuler ?"})
     entry = client.post(f"/api/projects/{pid}/screens/figma_1_3/chat", json={"message": "ce bouton mène à la liste"}).json()
-    assert entry["changes"] == [] and entry["reply"] == "Quel bouton : Envoyer ou Annuler ?"
+    assert entry["changes"] == [] and entry["reply"] == "Rien n’a changé pour l’instant. Quel bouton : Envoyer ou Annuler ?"
     assert client.post(f"/api/projects/{pid}/screens/figma_1_3/chat", json={"message": "  "}).status_code == 422
 
 
