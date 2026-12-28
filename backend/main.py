@@ -23,13 +23,14 @@ from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
 import export_react
 from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
-from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
+from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file, theme_from
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import removals
 import compose_api
 import screen_homes
 import reimport_choice
 import screen_match
+import react_writer
 import screen_writer
 import securite
 import tree as tree_ops
@@ -1297,6 +1298,29 @@ def describe_blocks(project_id: str, screen_id: str, payload: Description) -> di
     if not blocks:
         raise HTTPException(status_code=502, detail="Le modèle n’a proposé aucun bloc utilisable. Précisez votre demande et réessayez.")
     return {"blocks": blocks, "left_out": left}
+
+
+class ReactWish(BaseModel):
+    text: str
+    # The file to change (path and code, as in the editor, saved or not); neither for a new component.
+    path: str | None = None
+    source: str | None = None
+    # What the preview says of this code.
+    error: str = ""
+
+
+@app.post("/api/projects/{project_id}/react/write")
+def write_react_component(project_id: str, payload: ReactWish) -> dict[str, Any]:
+    """The code of a React component, written or changed by the model. Nothing is saved: the editor shows it first."""
+    project = _project(project_id)
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="Décrivez ce que le composant doit faire.")
+    _require_llm()
+    theme = theme_from([project.get("library"), store.load_global_library()])
+    try:
+        return react_writer.write(payload.text.strip(), payload.path, payload.source, payload.error, theme, store.read_react(project))
+    except Exception as exc:  # noqa: BLE001 - said to the user, whatever the service answered
+        raise _model_error(exc) from exc
 
 
 class ScreenPayload(BaseModel):

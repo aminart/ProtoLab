@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 import components as component_ops
 import editable
+import figma_to_react
 import free_screens
 import project_store as store
 import react_components as react
@@ -16,7 +17,7 @@ import removals
 import screen_homes
 from figma_reader import iter_nodes
 from prototype_builder import Assembly, assemble, build_model
-from library_reader import merged_components
+from library_reader import merged_components, theme_from
 
 router = APIRouter(prefix="/api/projects/{project_id}")
 
@@ -261,6 +262,40 @@ def add_react_files(project_id: str, payload: ReactFiles) -> dict[str, Any]:
     store.write_react(project_id, stored)
     store.save_project(project)
     return _react_view(project)
+
+
+@router.post("/react/convert/{key}")
+def convert_to_react(project_id: str, key: str) -> dict[str, Any]:
+    """The code of a component of Figma, with the rules that link them. Nothing is saved: the editor shows it first."""
+    project = _project(project_id)
+    global_library = store.load_global_library()
+    model = build_model(project, _assembly(project, global_library), global_library)
+    library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
+    item = next((item for item in component_ops.catalog(model, project.get("components"), library) if item["key"] == key), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Composant introuvable.")
+    rest = next((row["style"] for row in item["states"] if row["id"] == "rest"), None)
+    made = figma_to_react.convert(item["name"], item["instance"], (model.get("variants") or {}).get(key) or library.get(key) or [], rest, theme_from([project.get("library"), global_library])["text"])
+    taken = {path.lower() for path in store.read_react(project)}
+    path, number = f"{made['name']}.tsx", 2
+    while path.lower() in taken:
+        path, number = f"{made['name']}{number}.tsx", number + 1
+    return {**made, "path": path}
+
+
+class ReactDraft(BaseModel):
+    path: str
+    source: str
+
+
+@router.post("/react/read")
+def read_react_draft(project_id: str, payload: ReactDraft) -> dict[str, Any]:
+    """The components of a file being written, for its preview. Nothing is saved."""
+    if len(payload.source) > react.MAX_FILE:
+        raise HTTPException(status_code=422, detail="Ce fichier est trop lourd (3 Mo au plus).")
+    stored = store.read_react(_project(project_id))
+    others = [item["source"] for path, item in stored.items() if path != payload.path and path.lower().endswith(react.CODE)]
+    return {"components": react.read_file(payload.path, payload.source, others)}
 
 
 @router.get("/react/source")

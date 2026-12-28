@@ -13,7 +13,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { importMessage } from "../LibraryFiles";
 import { useToast } from "../Toasts";
 import { AddMenu } from "../ui";
-import { LinkSheet, ReactComponentSheet, SourceEditor, propsOf, statusOf } from "./ReactSheets";
+import { LinkSheet, ReactComponentSheet, SourceEditor, propsOf, statusOf, type Start } from "./ReactSheets";
 import { Fold } from "./Palette";
 import { previewModel, standalone } from "./componentPreview";
 
@@ -43,7 +43,7 @@ const TEXT_PROPERTIES = ["color", "fontSize", "fontWeight", "opacity"];
 
 type Styles = Record<string, Record<string, string>>;
 
-type Choice = { type: "figma"; key: string } | { type: "react"; id: string } | { type: "write"; path: string | null };
+type Choice = { type: "figma"; key: string } | { type: "react"; id: string } | { type: "write"; path: string | null; start?: Start };
 type Side = "look" | "react";
 
 /**
@@ -51,7 +51,7 @@ type Side = "look" | "react";
  * toutes ses instances : son apparence (variante de chaque état, animation, retouches) ou le composant
  * React qui le remplace. Rien n'est relié sans validation.
  */
-export function ComponentsPanel({ projectId, model, back, initial, onChanged, onRemoved }: { projectId: string; /** The button back to the screens. */ back: ReactNode; /** The component of Figma to open first. */ initial: string | null; model: Model; onChanged: () => Promise<void> | void; onRemoved: (message: string) => Promise<void> | void }) {
+export function ComponentsPanel({ projectId, model, back, initial, llmReady, onSettings, onChanged, onRemoved }: { projectId: string; /** The button back to the screens. */ back: ReactNode; /** The component of Figma to open first. */ initial: string | null; model: Model; llmReady: boolean; onSettings: () => void; onChanged: () => Promise<void> | void; onRemoved: (message: string) => Promise<void> | void }) {
   const toast = useToast();
   const [view, setView] = useState<ComponentsView | null>(null);
   const [react, setReact] = useState<ReactView | null>(null);
@@ -192,7 +192,7 @@ export function ComponentsPanel({ projectId, model, back, initial, onChanged, on
             <h1 className="text-base font-bold text-ink">Composants</h1>
             <AddMenu busy={busy} groups={[[
               { label: "Composants React", hint: ".tsx, .jsx, .ts, .js, .css", icon: <Code2 className="h-4 w-4" />, files: { accept: ".tsx,.jsx,.ts,.js,.mjs,.css", multiple: true, folder: true, onFiles: (files) => void importReact(files) } },
-              { label: "Écrire un composant React", icon: <Pencil className="h-4 w-4" />, onPick: () => pick({ type: "write", path: null }) },
+              { label: "Écrire un composant React", hint: "En le décrivant, ou en code", icon: <Pencil className="h-4 w-4" />, onPick: () => pick({ type: "write", path: null }) },
             ], [
               { label: "Bibliothèque Figma", hint: "Ses variantes et ses états (.json, .zip)", icon: <Library className="h-4 w-4" />, files: { accept: ".json,.zip,application/json,application/zip", multiple: true, folder: true, onFiles: (files) => void importLibrary(files) } },
             ]]} />
@@ -274,15 +274,28 @@ export function ComponentsPanel({ projectId, model, back, initial, onChanged, on
           )}
           <div className="mx-auto flex max-w-[960px] flex-col gap-5 p-4 sm:p-6">
             {current?.type === "write" ? (
-              <SourceEditor key={current.path ?? "nouveau"} projectId={projectId} path={current.path} known={react.files.map((file) => file.path)} busy={busy}
-                onSave={async (path, source) => {
-                  const loaded = await changeReact(async () => api.addReactFiles(projectId, [await compileSource(path, source)]));
+              <SourceEditor key={current.path ?? current.start?.path ?? "nouveau"} projectId={projectId} path={current.path} start={current.start} known={react.files.map((file) => file.path)} bundle={bundle} font={model.theme.font} busy={busy} llmReady={llmReady} onSettings={onSettings}
+                onSave={async (path, source, link) => {
+                  const { start } = current;
+                  const loaded = await changeReact(async () => {
+                    const saved = await api.addReactFiles(projectId, [await compileSource(path, source)]);
+                    const own = saved.components.find((entry) => entry.file === path);
+                    return link && start && own ? api.linkReact(projectId, start.key, { component: own.id, props: start.props }) : saved;
+                  });
                   const made = loaded?.components.find((entry) => entry.file === path);
-                  if (made) pick({ type: "react", id: made.id });
+                  if (made) pick(link && start ? { type: "figma", key: start.key } : { type: "react", id: made.id });
                   if (loaded) toast("success", made ? `« ${made.name} » enregistré.` : "Fichier enregistré.");
                 }} />
             ) : figma && bundle ? (
               <LinkSheet key={figma.key + (react.links[figma.key]?.component ?? "")} item={figma} view={react} bundle={bundle} model={model} busy={busy}
+                onConvert={async () => {
+                  try {
+                    const made = await api.convertToReact(projectId, figma.key);
+                    pick({ type: "write", path: null, start: { ...made, key: figma.key, figma: figma.name } });
+                  } catch (error) {
+                    toast("error", (error as Error).message);
+                  }
+                }}
                 onLink={(link) => {
                   setSide("react");
                   void changeReact(() => api.linkReact(projectId, figma.key, link));

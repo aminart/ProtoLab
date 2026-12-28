@@ -1,6 +1,6 @@
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -139,6 +139,9 @@ export const api = {
   react: (id: string) => request<ReactView>(`${project(id)}/react`),
   reactBundle: (id: string) => request<ReactBundle>(`${project(id)}/react/bundle`),
   reactSource: (id: string, path: string) => request<{ path: string; source: string }>(`${project(id)}/react/source?path=${encodeURIComponent(path)}`),
+  writeReact: (id: string, wish: { text: string; path: string | null; source: string | null; error: string }) => request<{ source: string; reply: string; name: string }>(`${project(id)}/react/write`, wish),
+  convertToReact: (id: string, key: string) => request<{ name: string; path: string; source: string; props: ReactLink["props"]; notes: string[] }>(`${project(id)}/react/convert/${encodeURIComponent(key)}`, {}),
+  readReact: (id: string, path: string, source: string) => request<{ components: ReactComponentInfo[] }>(`${project(id)}/react/read`, { path, source }),
   addReactFiles: (id: string, files: { path: string; source: string; code: string }[]) => request<ReactView>(`${project(id)}/react/files`, { files }),
   deleteReactFile: (id: string, path: string) => request<ReactView>(`${project(id)}/react/files?path=${encodeURIComponent(path)}`, undefined, "DELETE"),
   setReactProps: (id: string, component: string, props: ReactProp[]) => request<ReactView>(`${project(id)}/react/components/${component}/props`, { props }, "PUT"),

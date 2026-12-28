@@ -558,7 +558,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
       />
     ) : view === "components" ? (
       <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
-        <ComponentsPanel key={`components-${revision}`} back={toScreens} initial={component} projectId={projectId} model={model} onChanged={reload} onRemoved={removed} />
+        <ComponentsPanel key={`components-${revision}`} back={toScreens} initial={component} projectId={projectId} model={model} llmReady={llmReady} onSettings={onSettings} onChanged={reload} onRemoved={removed} />
       </Suspense>
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">

@@ -57,6 +57,10 @@ Ce qui est ajouté ou changé dans un écran Figma reste après un réimport : u
 
 Dans **Composants**, « Ajouter » importe vos fichiers (`.tsx`, `.jsx`, `.ts`, `.js`, `.css`, ou un dossier) ou ouvre l’éditeur pour écrire un composant. Les propriétés sont lues dans les types du code ; on peut en ajouter à la main.
 
+Avec un modèle IA, décrivez ce que le composant doit faire (« un curseur qui recalcule la mensualité »), ou ce qu’il faut changer dans un composant existant (**Modifier**). ProtoLab refuse un code sans composant exporté, qui utilise un paquet absent, qui renomme le composant ou qui ne change rien, et le redemande une fois. L’aperçu se manipule ; « Revenir au code d’avant » reprend la version précédente tant que l’éditeur est ouvert. « Enregistrer » remplace l’ancien code, sans annulation possible. Le code du composant, et des fichiers qu’il importe, est envoyé au modèle configuré.
+
+Pour partir d’un composant Figma, choisissez-le, puis **React › Convertir en React**. Son code est écrit sans IA, d’après ses calques : styles, textes et variantes deviennent des propriétés, un champ reste saisissable, la variante de survol est reprise. Les images et les variables Figma ne le sont pas, et une retouche faite sur une seule instance se perd une fois le composant relié.
+
 Chaque composant Figma peut ensuite être relié à un composant React : choisissez-le dans la liste, puis **React** en haut à droite (**Apparence** règle ses calques Figma). ProtoLab propose une correspondance d’après les noms et les valeurs (« Type = Primary » → `variant="primary"`, texte du calque → `children`) ; rien n’est relié avant « Relier ». Le composant React prend alors la place des calques, à sa propre hauteur, dans l’éditeur, les tests et l’export.
 
 Limites :

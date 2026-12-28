@@ -5,6 +5,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Décrire un composant React** : dans Composants, « Écrire un composant React » ou « Modifier » demande à l’IA ce que le composant doit faire. Le code est vérifié, l’aperçu se manipule, et rien n’est enregistré avant « Enregistrer ». Une erreur d’affichage peut être renvoyée à l’IA pour correction.
+- **Convertir en React** : un composant Figma devient un composant React modifiable, sans IA, avec ses styles, ses textes et ses variantes ; on peut ensuite décrire à l’IA le comportement à ajouter. Rien n’est converti ni relié sans demande.
+- **Aperçu pendant l’écriture** d’un composant React, avec ou sans IA.
 - **Champ à remplir** : dans les réglages d’un élément, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
 
 ### Modifié

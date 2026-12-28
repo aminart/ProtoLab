@@ -282,7 +282,7 @@ def record(project: dict[str, Any], screen_id: str, message: str, selection: str
 
 NOTHING_DONE = (
     "Rien n’a changé : le modèle n’a proposé aucune modification utilisable. Ici, l’IA règle les clics, les champs, les listes "
-    "et les données ; elle ne modifie ni l’apparence, ni le code des composants React. Sinon, sélectionnez l’élément et "
+    "et les données ; elle ne modifie pas l’apparence, et le code d’un composant React se change dans « Composants ». Sinon, sélectionnez l’élément et "
     "reformulez la demande."
 )
 
