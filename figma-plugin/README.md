@@ -92,15 +92,7 @@ Exporte des écrans et des bibliothèques de composants Figma dans des fichiers,
 
 ## Publier sur la communauté Figma
 
-1. Figma Desktop › **Plugins › Development › Proto Export › Publish** (le plugin doit avoir été importé depuis ce `manifest.json`).
-2. Figma remplace l’`id` du manifeste par celui qu’il attribue : **reporter ce nouvel `id` dans `manifest.json`** et le committer, pour publier les versions suivantes.
-3. Fiche du plugin :
-   - **Nom** : Proto Export (vérifier qu’il est libre ; sinon, en choisir un autre et le mettre aussi dans `manifest.json`).
-   - **Description courte** : « Export screens and component libraries to files: Figma API JSON with prototype links, variables, icons and images. No network access. »
-   - **Icône** : `publish/icon-128.png` ; **image de couverture** : `publish/cover-1920x960.png`.
-   - **Catégorie** : Prototyping, ou Import & export.
-   - **Accès réseau** : aucun (déjà déclaré dans le manifeste).
-4. Figma relit le plugin avant de le publier (quelques jours).
+Étapes et textes de la fiche : [publish/FICHE.md](publish/FICHE.md).
 
 ## Limites connues
 
