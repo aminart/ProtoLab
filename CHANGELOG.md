@@ -5,6 +5,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Import d’un dossier** : sur l’accueil ou dans la liste des écrans, on dépose le dossier (ou un .zip) de sa maquette Figma. ProtoLab reconnaît les écrans, les images, les bibliothèques, le projet Mapline et les données, et dit ce qu’il laisse de côté.
+- **Liens proposés après l’import** : pour les éléments qui ne mènent nulle part, ProtoLab propose un écran d’après les textes, les noms et la place des écrans dans Figma, sans IA. On décoche, on change, puis « Relier et essayer ». Aussi dans le menu « … » › « Proposer des liens ». S’annule en une fois.
 - **Test à envoyer** : un fichier HTML avec la consigne et le prototype, que le participant ouvre sans ProtoLab. Il renvoie un petit fichier de résultats (écrans vus, clics, commentaire ; jamais ce qui est tapé), à déposer dans l’onglet Tests.
 - **Décrire un composant React** : dans Composants, « Écrire un composant React » ou « Modifier » demande à l’IA ce que le composant doit faire. Le code est vérifié, l’aperçu se manipule, et rien n’est enregistré avant « Enregistrer ». Une erreur d’affichage peut être renvoyée à l’IA pour correction.
 - **Convertir en React** : un composant Figma devient un composant React modifiable, sans IA, avec ses styles, ses textes et ses variantes ; on peut ensuite décrire à l’IA le comportement à ajouter. Rien n’est converti ni relié sans demande.
@@ -12,6 +14,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Champ à remplir** : dans les réglages d’un élément, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
 
 ### Modifié
+- **L’accueil commence par la maquette Figma** ; « Commencer sans maquette » crée un projet vide. Les réglages de l’IA ne s’ouvrent plus au premier lancement : ils restent dans Paramètres.
+- **Plugin Figma en un bouton** : « Exporter » prend les écrans sélectionnés, ou toute la page si rien n’est sélectionné. Le reste est replié sous « Options ». Textes de publication dans `figma-plugin/publish/FICHE.md`.
+- **Libellé au-dessus d’un champ** : un texte placé juste avant un champ (« E-mail * ») donne son nom et sa règle, même s’il n’est pas dans le même calque.
 - **Onglet Tests en une seule page** : la consigne, le fichier à envoyer, puis les résultats. La version du prototype est gardée toute seule à chaque envoi ; écran d’arrivée, chemin attendu, profil et versions sont dans « Plus de réglages ». Le suivi en direct dans l’app disparaît ; les séances déjà enregistrées restent visibles.
 - **Interface plus simple, une seule barre** : le nom du projet ouvre le menu de l’app (projets, design system, paramètres, mode sombre) ; Prototype et Tests au centre ; Annuler, Rétablir, « Essayer » et le menu « … » à droite.
 - **Un panneau de droite sans onglets** : les blocs à ajouter ou, dès qu’un élément est sélectionné, ses réglages. « Modifier le composant » ouvre le composant de l’élément.

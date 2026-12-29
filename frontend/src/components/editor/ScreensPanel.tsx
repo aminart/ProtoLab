@@ -8,9 +8,10 @@ import { plural } from "../../lib/files";
 import type { ProjectOverview, Structure } from "../../lib/types";
 import { importMessage } from "../LibraryFiles";
 import { useToast } from "../Toasts";
-import { AddMenu, acceptedFiles, droppedFiles, type AddEntry } from "../ui";
+import { ignoredMessage, importLibraries, importRest, sortFiles } from "../../lib/importFolder";
+import { AddMenu, droppedFiles, type AddEntry } from "../ui";
 
-const FIGMA = ".json,application/json";
+const FIGMA = ".json,.zip,.png,.jpg,.jpeg,.webp,.gif,.svg,application/json";
 const IMAGES = ".png,.jpg,.jpeg,.webp,.gif,.svg,.zip,image/*,application/zip";
 const MAPLINE = ".mapline,.json,application/json";
 const DATA = ".csv,.json,text/csv,application/json";
@@ -22,7 +23,7 @@ const SEARCH_FROM = 10;
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Colonne de gauche : les écrans, un bouton « + » pour en créer ou en importer, et l'arbre. */
-export function ScreensPanel({ project, structure, current, todo, onPick, onTree, onChanged, linkOver, llmReady, onFree }: {
+export function ScreensPanel({ project, structure, current, todo, onPick, onTree, onChanged, linkOver, llmReady, onFree, onAdded }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
@@ -36,6 +37,8 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
   llmReady: boolean;
   /** A new free screen: opened to be composed. */
   onFree: (screenId: string) => Promise<void> | void;
+  /** New mockups came: their links can be offered. */
+  onAdded: () => void;
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -52,6 +55,11 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
       if (diff.first_import) {
         setBusy(null);
         return run("figma", () => api.uploadFigma(project.id, files), files.length);
+      }
+      // Only new screens: nothing to choose.
+      if (diff.added.length && !diff.modified.length && !diff.removed.length && !diff.conflicts.length) {
+        await run("figma", () => api.uploadFigma(project.id, files), files.length);
+        return onAdded();
       }
       setReimport({ files, diff, keep: {} });
     } catch (error) {
@@ -85,6 +93,7 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
       return result;
     }, files.length);
     setReimport(null);
+    if (diff.added.some((item) => refused[item.frame] !== "all")) onAdded();
   };
 
   const run = async (key: string, task: () => Promise<{ import_errors?: { file: string; message: string }[]; imported?: number } | unknown>, count?: number) => {
@@ -120,7 +129,7 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
   const adding: AddEntry[][] = [
     [
       { label: "Nouvel écran", hint: "Vide, à la taille voulue", icon: <SquarePlus className="h-4 w-4" />, onPick: () => setCreating(true) },
-      { label: "Maquettes Figma", hint: "Export .json ; un réimport se choisit", icon: <LayoutGrid className="h-4 w-4" />, files: { accept: FIGMA, multiple: true, folder: true, onFiles: (files) => void importFigma(files) } },
+      { label: "Maquettes Figma", hint: "Dossier ou fichiers ; un réimport se choisit", icon: <LayoutGrid className="h-4 w-4" />, files: { accept: FIGMA, multiple: true, folder: true, onFiles: (files) => void dropFiles(files) } },
     ],
     [
       { label: mapline ? "Remplacer le projet Mapline" : "Projet Mapline", hint: "Les écrans prévus et leurs liens", icon: <ListTree className="h-4 w-4" />, files: { accept: MAPLINE, onFiles: (files) => void importMapline(files) } },
@@ -133,17 +142,24 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
       { label: "Specs", hint: ".md, rattachées aux écrans par leur titre", icon: <FileText className="h-4 w-4" />, files: { accept: MARKDOWN, multiple: true, onFiles: (files) => void importSpecs(files) } },
     ],
   ];
-  /** Files dropped on the column: sorted by what they are. */
+  /** A folder or files, dropped or chosen: sorted by what they are. The screens come last, as they can ask what to take. */
   const dropFiles = async (files: File[]) => {
-    const kinds: [string, (files: File[]) => unknown, boolean][] = [[".mapline", importMapline, false], [".csv", importData, true], [IMAGES, importImages, true], [".json", importFigma, true]];
-    let found = false;
-    for (const [accept, task, several] of kinds) {
-      const mine = acceptedFiles(files, accept);
-      if (!mine.length) continue;
-      found = true;
-      await task(several ? mine : mine.slice(0, 1));
+    setBusy("folder");
+    try {
+      const sorted = await sortFiles(files);
+      await importLibraries(project.id, sorted);
+      await importRest(project.id, sorted);
+      const left = ignoredMessage(sorted.ignored);
+      if (left) toast("info", left);
+      const { figma, ...others } = sorted.files;
+      if (Object.values(others).some((list) => list.length)) await onChanged();
+      if (figma.length) await importFigma(figma);
+      else if (!left) toast("success", "Dossier importé.");
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(null);
     }
-    if (!found) toast("error", "Fichier non reconnu : passez par « Ajouter » pour dire ce que c’est.");
   };
 
   return (

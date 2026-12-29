@@ -49,11 +49,10 @@ function firstRoute(): Route {
 
 function Workspace() {
   const toast = useToast();
-  const [asked] = useState(() => {
+  useState(() => {
     const direct = new URLSearchParams(window.location.search);
     const fromPlugin = direct.has("projet") || direct.has("page");
     if (fromPlugin || !parseRoute(window.location.hash)) navigate(firstRoute(), true);
-    return fromPlugin;
   });
   const route = useRoute() ?? { page: "projects" as const };
   const playing = route.page === "play";
@@ -66,7 +65,6 @@ function Workspace() {
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState(false);
-  const [settingsDismissed, setSettingsDismissed] = usePersistentState("settingsDismissed", false);
   const [test, setTest] = useState<Model | null>(null);
   // « Essayer » starts on the screen one was editing.
   const [tryFrom, setTryFrom] = useState<string | null>(null);
@@ -86,14 +84,7 @@ function Workspace() {
 
   useEffect(() => {
     api.health()
-      .then((loaded) => {
-        setHealth(loaded);
-        // The very first time only: then the line under the screen is enough.
-        if (!loaded.configured && !settingsDismissed && !asked) {
-          setSettingsDismissed(true);
-          setPage("settings");
-        }
-      })
+      .then(setHealth)
       .catch(() => setHealthError(true));
     // Only on startup.
   }, []);

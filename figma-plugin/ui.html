@@ -10,7 +10,9 @@
     color: var(--figma-color-text, #222);
     background: var(--figma-color-bg, #fff);
   }
-  h1 { font-size: 14px; margin: 0 0 12px; }
+  #sel, body > .library-only { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--figma-color-text-secondary, #777); margin-bottom: 10px; }
   .muted { color: var(--figma-color-text-secondary, #777); }
   fieldset { border: 1px solid var(--figma-color-border, #e5e5e5); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
   legend { padding: 0 4px; font-weight: 600; }
@@ -38,14 +40,18 @@
 </style>
 </head>
 <body>
-  <h1>Proto Export</h1>
+  <div id="sel" class="screens-only"></div>
+  <div class="library-only" data-t="library"></div>
+  <button id="go" data-t="export"></button>
+  <div id="status" class="muted" role="status"></div>
+  <div id="summary"></div>
+
+  <details id="options">
+  <summary data-t="options"></summary>
   <div class="tabs" role="radiogroup">
     <label id="tabScreens" class="on"><input type="radio" name="mode" value="screens" checked> <span data-t="screens"></span></label>
     <label id="tabLibrary"><input type="radio" name="mode" value="library"> <span data-t="library"></span></label>
   </div>
-  <div id="sel" class="muted screens-only"></div>
-  <div style="height:12px"></div>
-
   <fieldset class="library-only">
     <legend data-t="libraryLegend"></legend>
     <select id="libScope">
@@ -87,9 +93,7 @@
     </div>
   </fieldset>
 
-  <button id="go" data-t="export"></button>
-  <div id="status" class="muted"></div>
-  <div id="summary"></div>
+  </details>
   <textarea id="clip" style="position:absolute;left:-9999px;top:0" aria-hidden="true"></textarea>
 
 <script>
@@ -121,9 +125,12 @@ var TEXT = {
   scale: ['Échelle', 'Scale'],
   export: ['Exporter', 'Export'],
   exporting: ['Export en cours…', 'Exporting…'],
-  noSelection: ['Aucun écran sélectionné.', 'No screen selected.'],
-  selected: ['sélectionné(s)', 'selected'],
-  downloaded: ['Fichier téléchargé.', 'File downloaded.'],
+  options: ['Options', 'Options'],
+  noScreen: ['Aucun écran sur cette page.', 'No screen on this page.'],
+  screenOne: ['écran', 'screen'],
+  screenMany: ['écrans', 'screens'],
+  wholePage: ['toute la page', 'the whole page'],
+  downloaded: ['Fichier enregistré dans vos téléchargements.', 'File saved to your downloads.'],
   copied: ['JSON copié dans le presse-papiers.', 'JSON copied to the clipboard.'],
   copyFailed: ['Copie impossible : utilise le ZIP.', 'Copy failed: use the ZIP.'],
   sumScreens: ['écran(s)', 'screen(s)'],
@@ -166,7 +173,7 @@ function readOptions() {
 }
 function applyOptions(o) {
   if (!o) return;
-  ['scope', 'scale', 'libScope'].forEach(function (k) { if (o[k] !== undefined) $(k).value = String(o[k]); });
+  ['scale', 'libScope'].forEach(function (k) { if (o[k] !== undefined) $(k).value = String(o[k]); });
   ['followLinks', 'includeVariants', 'exportIcons', 'exportImages', 'previews', 'libVariables'].forEach(function (k) {
     if (o[k] !== undefined) $(k).checked = !!o[k];
   });
@@ -176,13 +183,16 @@ function applyOptions(o) {
   if (d) d.checked = true;
 }
 function showSelection(s) {
-  if (!s || !s.count) { $('sel').textContent = t('noSelection'); return; }
-  $('sel').textContent = s.count + ' ' + t('selected') + ' : ' + s.names.join(', ') + (s.count > s.names.length ? ' …' : '');
+  if (!s || !s.count) { $('sel').textContent = t('noScreen'); $('go').disabled = true; return; }
+  $('go').disabled = false;
+  $('sel').textContent = s.count + ' ' + t(s.count > 1 ? 'screenMany' : 'screenOne') + (s.page ? ' (' + t('wholePage') + ')' : ' : ' + s.names.join(', ') + (s.count > s.names.length ? '…' : ''));
 }
+function fit() { post({ type: 'resize', height: document.body.scrollHeight }); }
 function refresh() {
   var lib = mode() === 'library';
   $('tabScreens').className = lib ? '' : 'on';
   $('tabLibrary').className = lib ? 'on' : '';
+  if (lib) $('go').disabled = false;
   Array.prototype.forEach.call(document.querySelectorAll('.screens-only'), function (el) { el.style.display = lib ? 'none' : ''; });
   Array.prototype.forEach.call(document.querySelectorAll('.library-only'), function (el) { el.style.display = lib ? '' : 'none'; });
   // Variants and SVG icons are options of the structured format only.
@@ -324,6 +334,9 @@ window.onmessage = function (ev) {
     $('go').disabled = false;
   }
 };
+$('scope').onchange = function () { $('sel').style.visibility = $('scope').value === 'selection' ? '' : 'hidden'; };
+$('options').addEventListener('toggle', fit);
+if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body);
 refresh();
 post({ type: 'init' });
 </script>

@@ -413,6 +413,16 @@ export interface ReimportDiff {
   first_import: boolean;
 }
 
+/** A link offered after an import, for an element that leads nowhere. */
+export interface LinkIdea {
+  screen: string;
+  node: string;
+  label: string;
+  /** A screen, or « back ». */
+  target: string;
+  reason: string;
+}
+
 export interface PrototypeSettingsView {
   settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number };
   variables: import("../player/types").Variable[];

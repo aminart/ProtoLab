@@ -1,6 +1,7 @@
+import type { FileKind } from "./importFolder";
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -89,6 +90,9 @@ export const api = {
   uploadSpec: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/specs`, file),
   deleteSpec: (id: string, specId: string) => request<ProjectOverview>(`${project(id)}/specs/${specId}`, undefined, "DELETE"),
   uploadFigma: (id: string, files: File[], refused?: Refusals) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files, refused ? { refused: JSON.stringify(refused) } : {}),
+  sortFolder: (files: File[]) => uploadMany<{ files: { kinds: FileKind[]; message: string }[] }>("/api/folder/sort", files),
+  linkIdeas: (id: string) => request<{ ideas: LinkIdea[] }>(`${project(id)}/link-ideas`),
+  acceptLinkIdeas: (id: string, links: { screen: string; node: string; target: string }[]) => request<{ linked: number }>(`${project(id)}/link-ideas`, { links }),
   revertFigma: (id: string) => request<ProjectOverview>(`${project(id)}/figma/revert`, {}),
   previewFigma: (id: string, files: File[]) => uploadMany<ReimportDiff>(`${project(id)}/figma/preview`, files),
   changeLayout: (id: string, screenId: string, node: string, op: LayoutOp, after?: string | null) =>

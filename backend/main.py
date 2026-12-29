@@ -15,6 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import chat_editor
+import folder_sort
+import link_ideas
 import project_store as store
 from data_import import DataError, read_data_file
 from ai_enrichment import analyze_context, enrich_screen
@@ -58,6 +60,7 @@ UNDOABLE = [
     ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
     ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
+    ("POST", r"/link-ideas$", "Liens proposés ajoutés"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
     ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
     ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("PUT", r"/added/[^/]+$", "Blocs de l’écran modifiés"), ("PUT", r"/texts/[^/]+$", "Texte modifié"), ("PUT", r"/editable/[^/]+$", "Champ modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
@@ -383,6 +386,38 @@ def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
     return _overview(project)
 
 
+@app.post("/api/folder/sort")
+def sort_folder(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """What each file of a dropped folder is, so that the app imports it at the right place."""
+    out = []
+    for upload in files:
+        name = (upload.filename or "fichier").replace("\\", "/")
+        kinds, message = folder_sort.kinds_of(name, _read_bytes(upload), lambda archive, label=name: _zip_entries(archive, [], label))
+        out.append({"kinds": kinds, "message": message})
+    return {"files": out}
+
+
+def _unzipped(files: list[UploadFile]) -> list[UploadFile]:
+    """The exports of screens, those of a zip taken out of it."""
+    out = []
+    for upload in files:
+        name = (upload.filename or "").replace("\\", "/")
+        if not name.lower().endswith(".zip"):
+            out.append(upload)
+            continue
+        try:
+            with zipfile.ZipFile(io.BytesIO(_read_bytes(upload))) as archive:
+                for info in _zip_entries(archive, [], name):
+                    if info.is_dir() or not info.filename.lower().endswith(".json") or "__MACOSX" in info.filename:
+                        continue
+                    raw = archive.read(info)
+                    if folder_sort.kinds_of(info.filename, raw)[0] == ["figma"]:
+                        out.append(UploadFile(io.BytesIO(raw), filename=info.filename))
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(status_code=422, detail=f"« {name} » : archive illisible.") from exc
+    return out
+
+
 @app.post("/api/projects/{project_id}/figma/preview")
 def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """What importing these exports would change, without importing them."""
@@ -393,6 +428,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     current = store.read_figma_files(project)
     after = list(current)
     errors = []
+    files = _unzipped(files)
     for index, upload in enumerate(files):
         name = (upload.filename or "maquette.json").replace("\\", "/")
         try:
@@ -505,7 +541,7 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
     skipped = 0
     errors: list[dict[str, str]] = []
     added = 0
-    for upload in files:
+    for upload in _unzipped(files):
         name = (upload.filename or "maquette.json").replace("\\", "/")
         try:
             payload = json.loads(_read_upload(upload))
@@ -577,6 +613,42 @@ def revert_figma(project_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Aucun réimport à annuler.")
     _save_screens(project)
     return _overview(project)
+
+
+def _positions(project: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """Screen id → where its mockup is on the Figma page."""
+    from figma_reader import _box
+
+    frames = reimport_choice.current_frames(store.read_figma_files(project))
+    return {screen["id"]: _box(frames[screen["frame"]]["frame"]) for screen in _assembly(project).screens if screen.get("frame") in frames}
+
+
+@app.get("/api/projects/{project_id}/link-ideas")
+def get_link_ideas(project_id: str) -> dict[str, Any]:
+    """The links that could be made, read in the mockups: offered, never made alone."""
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    return {"ideas": link_ideas.ideas(model, _positions(project))}
+
+
+class LinkIdea(BaseModel):
+    screen: str
+    node: str
+    target: str
+
+
+class LinkIdeas(BaseModel):
+    links: list[LinkIdea]
+
+
+@app.post("/api/projects/{project_id}/link-ideas")
+def accept_link_ideas(project_id: str, payload: LinkIdeas) -> dict[str, int]:
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    count = link_ideas.accept(project, model, [item.model_dump() for item in payload.links])
+    if count:
+        store.save_project(project)
+    return {"linked": count}
 
 
 class PagePayload(BaseModel):
@@ -661,7 +733,7 @@ def upload_images(project_id: str, files: list[UploadFile] = File(...)) -> dict[
             try:
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                     for info in _zip_entries(archive, errors, name):
-                        if not info.is_dir() and not info.filename.startswith("__MACOSX"):
+                        if not info.is_dir() and not info.filename.startswith("__MACOSX") and not info.filename.lower().endswith(".json"):
                             take(info.filename, archive.read(info))
             except zipfile.BadZipFile:
                 errors.append({"file": name, "message": "archive illisible"})

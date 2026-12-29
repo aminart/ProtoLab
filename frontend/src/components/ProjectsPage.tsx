@@ -3,6 +3,7 @@ import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/files";
 import type { ProjectListItem } from "../lib/types";
+import { FigmaStart } from "./FigmaStart";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useToast } from "./Toasts";
 import { BusyButton, PageHead } from "./ui";
@@ -10,7 +11,6 @@ import { BusyButton, PageHead } from "./ui";
 export function ProjectsPage({ currentId, onOpen, onDeleted }: { currentId: string | null; onOpen: (id: string) => void; onDeleted: (id: string) => void }) {
   const toast = useToast();
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [toDelete, setToDelete] = useState<ProjectListItem | null>(null);
@@ -23,8 +23,7 @@ export function ProjectsPage({ currentId, onOpen, onDeleted }: { currentId: stri
   const create = async () => {
     setBusy(true);
     try {
-      const project = await api.createProject(name.trim() || "Nouveau projet");
-      setName("");
+      const project = await api.createProject("Nouveau projet");
       onOpen(project.id);
     } catch (error) {
       toast("error", (error as Error).message);
@@ -59,31 +58,17 @@ export function ProjectsPage({ currentId, onOpen, onDeleted }: { currentId: stri
 
   return (
     <main className="mx-auto flex max-w-[960px] flex-col gap-7 px-4 py-10 sm:px-7">
-      <PageHead
-        title="Projets"
-        subtitle="Un projet contient vos écrans et les liens entre eux. Tout reste sur ce poste."
-      />
+      <PageHead title="Nouveau prototype" />
 
-      <section className="card flex flex-col gap-3 p-6">
-        <label htmlFor="new-project" className="field-label">
-          Nouveau projet
-        </label>
-        <div className="flex flex-wrap gap-3">
-          <input
-            id="new-project"
-            className="input-area min-h-[44px] flex-[1_1_280px]"
-            placeholder="Ex. : Portail des demandes"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && create()}
-          />
-          <BusyButton busy={busy} onClick={create}>
-            <Plus className="h-4 w-4" aria-hidden />
-            Créer le projet
-          </BusyButton>
-        </div>
+      <section className="flex flex-col gap-3">
+        <FigmaStart onImported={onOpen} />
+        <BusyButton busy={busy} className="btn-ghost btn-sm self-center" onClick={create}>
+          <Plus className="h-4 w-4" aria-hidden />
+          Commencer sans maquette
+        </BusyButton>
       </section>
 
+      {projects && projects.length > 0 && <h2 className="-mb-3 text-xl font-bold text-ink">Vos projets</h2>}
       {projects && projects.length > 0 && (
         <section className="flex flex-col gap-3" aria-label="Projets existants">
           {projects.map((project) => (

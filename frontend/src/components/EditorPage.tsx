@@ -6,7 +6,7 @@ import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport, downloadReact } from "../lib/api";
 import { captureElement, compareWithReference } from "../lib/capture";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
-import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, ProjectOverview, Structure } from "../lib/types";
+import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, Structure } from "../lib/types";
 import { ChatDock } from "./editor/ChatDock";
 import { currentTarget, findNode, findParent } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
@@ -24,11 +24,12 @@ import { LinkTray } from "./editor/LinkTray";
 import { Fold, Palette } from "./editor/Palette";
 import { useBlocks } from "./editor/useBlocks";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { LinkIdeas } from "./editor/LinkIdeas";
+import { FigmaStart } from "./FigmaStart";
 import { FirstScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
 import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
 import { usePersistentState } from "../lib/usePersistentState";
-import { FileDrop } from "./ui";
 
 // Loaded when opened: it brings the compiler of React components.
 const ComponentsPanel = lazy(() => import("./editor/ComponentsPanel").then((module) => ({ default: module.ComponentsPanel })));
@@ -109,6 +110,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   // Bumped after « Annuler » : the views that keep their own copy reload it.
   const [revision, setRevision] = useState(0);
   const [componentsTodo, setComponentsTodo] = useState(0);
+  // The links offered after an import, or from the menu « … ».
+  const [ideas, setIdeas] = useState<LinkIdea[] | null>(null);
 
   const reload = useCallback(async () => {
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
@@ -121,7 +124,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         if (window.localStorage.getItem(seen) === null) {
           window.localStorage.setItem(seen, "1");
           show({ view: "screens" }, true);
-          tryRef.current(null);
+          // Links to offer first; else the prototype opens at once.
+          const { ideas: found } = await api.linkIdeas(projectId).catch(() => ({ ideas: [] }));
+          if (found.length) setIdeas(found);
+          else tryRef.current(null);
         }
       } catch {
         // No storage (private window): open as usual.
@@ -140,6 +146,17 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
       .then((loaded) => setComponentsTodo(loaded.items.filter((item) => item.used && !item.reviewed && item.missing_states.length).length))
       .catch(() => undefined);
   }, [projectId, view, revision]);
+
+  const closeIdeas = useCallback(() => setIdeas(null), []);
+  const offerLinks = async () => {
+    try {
+      const { ideas: found } = await api.linkIdeas(projectId);
+      if (found.length) setIdeas(found);
+      else toast("info", "Aucun lien à proposer : les éléments reconnus mènent déjà quelque part.");
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
 
   const stepHistory = useCallback(async (backwards: boolean, expected?: string) => {
     try {
@@ -448,30 +465,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   if (!model.screens.length && view !== "components") {
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[28px] font-bold text-ink">Votre premier écran</h1>
-          <p className="text-[15px] leading-normal text-ink-muted">Choisissez sa taille, puis ajoutez-y du texte, des champs et des boutons.</p>
-        </div>
+        <h1 className="text-[28px] font-bold text-ink">{project.name}</h1>
+        <FigmaStart projectId={projectId} onImported={reload} />
+        <h2 className="mt-2 text-[17px] font-bold text-ink">Ou partez d’un écran vide</h2>
         <FirstScreen projectId={projectId} onCreated={openFree} />
-        <h2 className="mt-4 border-t border-line pt-8 text-[17px] font-bold text-ink">Vous avez déjà une maquette Figma ?</h2>
-        <FileDrop
-          accept=".json,application/json"
-          multiple
-          folder
-          label="Déposez son export (.json)"
-          busy={busy === "figma"}
-          onFiles={async (files) => {
-            setBusy("figma");
-            try {
-              await api.uploadFigma(projectId, files);
-              await reload();
-            } catch (error) {
-              toast("error", (error as Error).message);
-            } finally {
-              setBusy(null);
-            }
-          }}
-        />
         <button type="button" className="self-start text-[13px] font-medium text-accent hover:underline" onClick={() => setView("components")}>Importer des composants</button>
       </main>
     );
@@ -510,6 +507,14 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
 
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
+    {ideas && (
+      <LinkIdeas projectId={projectId} model={model} ideas={ideas} onClose={closeIdeas}
+        onDone={async () => {
+          setIdeas(null);
+          await reload();
+          onTry(null);
+        }} />
+    )}
     {bar && createPortal(
       <EditorActions
         project={project}
@@ -529,6 +534,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         onWide={view === "screens" ? () => setColumn(!column) : undefined}
         onChanged={reload}
         onRemoved={removed}
+        onLinks={() => void offerLinks()}
         onExport={(what) => void exportAs(what)}
         exporting={busy === "export:draft"}
       />, bar)}
@@ -583,6 +589,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           onTree={() => setView("tree")}
           onChanged={reload}
           onFree={openFree}
+          onAdded={() => void api.linkIdeas(projectId).then(({ ideas: found }) => found.length && setIdeas(found)).catch(() => undefined)}
           linkOver={linkOver}
           llmReady={llmReady}
         />

@@ -963,6 +963,12 @@ class Converter:
                     if scroll == "horizontal":
                         child["style"]["scrollSnapAlign"] = "start"
         out["children"] = [child for child in converted if child]
+        for before, child in zip(out["children"], out["children"][1:]):
+            # The label drawn above the box, beside it in the layers: « E-mail * », then « Input ».
+            if child.get("role") == "input" and before.get("type") == "text" and not (child.get("input") or {}).get("label"):
+                label = str(before.get("text") or "").strip()
+                if 0 < len(label) <= 40:
+                    child["input"] = {**(child.get("input") or {}), "label": label}
         if role == "input" and not out["input"]["valueText"]:
             # An empty box beside its label: nothing to replace, but one types in it all the same.
             from editable import add_value
