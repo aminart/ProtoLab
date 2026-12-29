@@ -426,6 +426,8 @@ class ScreenWriter:
         entity, field = binding["entity"], binding.get("field")
         if entity == "saisie":
             return self.app(f"typed({', '.join([_js(field), _js(text), *([_js(binding['part'])] if binding.get('part') else [])])})")
+        if binding.get("chosen"):
+            return self.app(f"chosen({', '.join([_js(entity), _js(field), _js(text), *([_js(binding['part'])] if binding.get('part') else [])])})")
         where = f", {_object(binding['where'])}" if binding.get("where") else ""
         if binding.get("aggregate") == "count":
             return self.app(f"count({_js(entity)}{where})")
@@ -957,9 +959,14 @@ def build_files(model: dict[str, Any], name: str, react: dict[str, dict[str, str
     theme = model.get("theme") or {}
     colors = {f"--{key}": theme.get(key) for key in ("primary", "danger", "success", "text", "background", "font") if theme.get(key)}
     files["src/theme.css"] = "/* Les couleurs et la police du design system. */\n:root {\n" + "".join(f"  {line}\n" for line in _css(colors)) + "}\n"
+    own_fonts = model.get("fonts") or []
+    if own_fonts:
+        files["src/polices.css"] = "\n".join(
+            f'@font-face {{ font-family: {json.dumps(font["family"], ensure_ascii=False)}; font-weight: {font["weight"]}; font-style: {font["style"]}; src: url("./polices/{font["file"]}"); font-display: swap; }}'
+            for font in own_fonts if font.get("file")) + "\n"
     roboto = any("roboto" in content.lower() for path, content in files.items() if path.endswith(".css"))
     files["src/main.tsx"] = "\n".join(['import { StrictMode } from "react";', 'import { createRoot } from "react-dom/client";', *(f'import "@fontsource/roboto/{weight}.css";' for weight in (400, 500, 700) if roboto),
-                                       'import "./theme.css";', 'import "./base.css";', 'import App from "./App";', "", 'createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);', ""])
+                                       *(['import "./polices.css";'] if own_fonts else []), 'import "./theme.css";', 'import "./base.css";', 'import App from "./App";', "", 'createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);', ""])
     files["src/base.css"] = (template / "base.css").read_text(encoding="utf-8")
     for part in ("index.tsx", "engine.ts", "press.ts", "types.ts"):
         files[f"src/proto/{part}"] = (template / "proto" / part).read_text(encoding="utf-8")
@@ -994,11 +1001,13 @@ def _readme(title: str, project: Project, packages: set[str]) -> str:
     return "\n".join(lines)
 
 
-def build_zip(files: dict[str, str], images: dict[str, bytes], folder: str) -> bytes:
+def build_zip(files: dict[str, str], images: dict[str, bytes], folder: str, fonts: dict[str, bytes] | None = None) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for path, content in sorted(files.items()):
             archive.writestr(f"{folder}/{path}", content)
         for name, content in sorted(images.items()):
             archive.writestr(f"{folder}/src/images/{name}", content)
+        for name, content in sorted((fonts or {}).items()):
+            archive.writestr(f"{folder}/src/polices/{name}", content)
     return buffer.getvalue()

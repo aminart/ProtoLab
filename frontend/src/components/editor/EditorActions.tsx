@@ -13,7 +13,7 @@ type Panel = "sources" | "profiles" | "settings" | "wiring";
  * À droite de la barre du haut : Annuler, Rétablir, « Essayer », et le menu « … » de tout ce qui sert
  * de temps en temps. C'est la seule barre de l'éditeur.
  */
-export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onExport, exporting }: {
+export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onExport, exporting, missingFonts }: {
   project: ProjectOverview;
   structure: Structure;
   history: { undo: string[]; redo: string[] };
@@ -35,6 +35,7 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
   onRemoved: (message: string) => Promise<void> | void;
   onExport: (what: "html" | "react") => void;
   exporting: boolean;
+  missingFonts: string[];
 }) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const icon = "h-4 w-4";
@@ -57,7 +58,7 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
               <ChevronLeft className={icon} aria-hidden />
               Autres actions
             </button>
-            {panel === "sources" && <><p className="text-sm font-bold text-ink">Fichiers importés</p><SourcesPanel project={project} onChanged={onChanged} onRemoved={onRemoved} /></>}
+            {panel === "sources" && <><p className="text-sm font-bold text-ink">Fichiers importés</p><SourcesPanel project={project} missingFonts={missingFonts} onChanged={onChanged} onRemoved={onRemoved} /></>}
             {panel === "profiles" && <ProfilesPanel project={project} structure={structure} onChanged={onChanged} onRemoved={onRemoved} />}
             {panel === "settings" && <PrototypeSettings projectId={project.id} onChanged={onChanged} />}
             {panel === "wiring" && <Autowire projectId={project.id} onChanged={onChanged} />}

@@ -7,6 +7,7 @@ import json
 import re
 import zipfile
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 
 import chat_editor
 import folder_sort
+import fonts
 import link_ideas
 import project_store as store
 from data_import import DataError, read_data_file
@@ -66,7 +68,7 @@ UNDOABLE = [
     ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("PUT", r"/added/[^/]+$", "Blocs de l’écran modifiés"), ("PUT", r"/texts/[^/]+$", "Texte modifié"), ("PUT", r"/editable/[^/]+$", "Champ modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
     ("PUT", r"/react/links/[^/]+$", "Composant relié à React"), ("DELETE", r"/react/links/[^/]+$", "Lien avec React retiré"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
-    ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
+    ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/fonts/[^/]+$", "Police retirée"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
     ("DELETE", r"/context$", "Document de contexte retiré"), ("DELETE", r"/specs/[^/]+$", "Spec retirée"),
     ("DELETE", r"/library/files/[^/]+$", "Fichier de bibliothèque retiré"), ("DELETE", r"/library$", "Bibliothèque retirée"),
     ("DELETE", r"/react/files$", "Fichier React retiré"),
@@ -220,6 +222,7 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "figma_previous": (project.get("figma_previous") or {}).get("at"),
         "mapline": _mapline_summary(project, result),
         "images": _images_summary(project, result),
+        "fonts": [{key: item[key] for key in ("id", "family", "weight", "style")} for item in project.get("fonts") or []],
         "profiles": project.get("profiles") or [],
         "suggested_profiles": [item.get("name", "") for item in (project.get("analysis") or {}).get("profiles") or []
                                if item.get("name") and item.get("name") not in {p["name"] for p in project.get("profiles") or []}],
@@ -762,6 +765,73 @@ def delete_images(project_id: str) -> dict[str, Any]:
     removals.take_away(project, "images")
     store.save_project(project)
     return _overview(project)
+
+
+@app.post("/api/projects/{project_id}/fonts")
+def upload_fonts(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """The fonts of the mockups that are not on the computer: files, or a .zip of them."""
+    project = _project(project_id)
+    errors: list[dict[str, str]] = []
+    added = 0
+
+    def take(filename: str, content: bytes) -> None:
+        nonlocal added
+        base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        found = fonts.describe(base, content) if base.lower().endswith(fonts.EXTENSIONS) and len(content) <= 15_000_000 else None
+        if not found:
+            errors.append({"file": base, "message": "pas une police lisible (.woff2, .woff, .ttf, .otf, 15 Mo au plus)"})
+            return
+        font_id = store.new_id()
+        file = f"{font_id}.{base.rsplit('.', 1)[-1].lower()}"
+        store.write_font(project["id"], file, content)
+        # The same style again replaces the one before.
+        same = lambda item: (item["family"], item["weight"], item["style"]) == (found["family"], found["weight"], found["style"])
+        project["fonts"] = [item for item in project.get("fonts") or [] if not same(item)] + [{"id": font_id, "file": file, **found}]
+        added += 1
+
+    for upload in files:
+        raw = _read_bytes(upload)
+        name = upload.filename or "police"
+        if name.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for info in _zip_entries(archive, errors, name):
+                        if not info.is_dir() and "__MACOSX" not in info.filename and info.filename.lower().endswith(fonts.EXTENSIONS):
+                            take(info.filename, archive.read(info))
+            except zipfile.BadZipFile:
+                errors.append({"file": name, "message": "archive illisible"})
+        else:
+            take(name, raw)
+    if not added:
+        raise HTTPException(status_code=422, detail="; ".join(f"{e['file']} : {e['message']}" for e in errors[:5]) or "Aucune police.")
+    store.save_project(project)
+    return {**_overview(project), "imported": added, "import_errors": errors}
+
+
+@app.delete("/api/projects/{project_id}/fonts/{font_id}")
+def delete_font(project_id: str, font_id: str) -> dict[str, Any]:
+    """The file stays in the folder of the project, so that « Annuler » brings the font back."""
+    project = _project(project_id)
+    project["fonts"] = [item for item in project.get("fonts") or [] if item["id"] != font_id]
+    store.save_project(project)
+    return _overview(project)
+
+
+@app.get("/api/projects/{project_id}/fonts/{name}")
+def get_font(project_id: str, name: str) -> FileResponse:
+    try:
+        path = store.font_path(project_id, name)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Police introuvable.") from exc
+    return FileResponse(path, media_type=fonts.TYPES[name.rsplit(".", 1)[-1]], headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/fonts/{name}")
+def get_delivered_font(name: str) -> FileResponse:
+    path = fonts.delivered_path(name)
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Police introuvable.")
+    return FileResponse(path, media_type="font/woff2", headers={"Cache-Control": "max-age=86400"})
 
 
 def _embedded_images(project: dict[str, Any], payload: Any) -> int:
@@ -1998,9 +2068,11 @@ def export_react_project(project_id: str) -> Response:
             except (store.NotFound, OSError):
                 continue
             names[ref] = name
+    font_files = _font_files(project_id, model)
+    model["fonts"] = [{**font, "file": path.name} for font, path in font_files]
     files = export_react.build_files(model, project["name"], store.read_react(project), names)
     folder = f"{_safe_filename(project['name'], 'prototype')}-react"
-    return Response(content=export_react.build_zip(files, images, folder), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
+    return Response(content=export_react.build_zip(files, images, folder, {path.name: path.read_bytes() for _, path in font_files}), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
 
 
 def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
@@ -2023,7 +2095,23 @@ def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
     model = {**model, "images": {ref: inline(url) for ref, url in (model.get("images") or {}).items()}}
     model["images"] = {ref: url for ref, url in model["images"].items() if url}
     model["screens"] = [{**screen, "reference": None} for screen in model.get("screens") or []]
+    model["fonts"] = [{**font, "url": f"data:{fonts.TYPES[path.suffix[1:]]};base64," + base64.b64encode(path.read_bytes()).decode()}
+                      for font, path in _font_files(project_id, model)]
     return model
+
+
+def _font_files(project_id: str, model: dict[str, Any]) -> list[tuple[dict[str, str], Path]]:
+    """The fonts a prototype loads, with their file."""
+    found = []
+    for font in model.get("fonts") or []:
+        name = font["url"].rsplit("/", 1)[-1]
+        try:
+            path = store.font_path(project_id, name) if font["url"].startswith("/api/projects/") else fonts.delivered_path(name)
+        except store.NotFound:
+            continue
+        if path and path.is_file():
+            found.append((font, path))
+    return found
 
 
 # --- Interface ----------------------------------------------------------------------------------------

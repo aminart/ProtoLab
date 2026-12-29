@@ -7,6 +7,7 @@
  * Styles en ligne uniquement (pas de Tailwind) : le même composant sert dans l'app et dans
  * l'export HTML autonome.
  */
+import { useFonts } from "./fonts";
 import { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
 import { afterPress } from "./press";
@@ -268,6 +269,8 @@ function playerCss(primary: string): string {
 .pl-field:focus-within{box-shadow:0 0 0 2px var(--pl-primary) !important}
 .pl-click{cursor:pointer}
 .pl-click:hover{filter:brightness(0.96)}
+.pl-press{cursor:pointer}
+.pl-click:active,.pl-press:active{filter:brightness(0.9)}
 .pl-click:focus-visible{outline:2px solid var(--pl-primary);outline-offset:2px}
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
 .pl-edit,.pl-edit *{cursor:default}
@@ -358,6 +361,7 @@ export const Player = forwardRef<PlayerHandle, {
   const editing = mode === "edit";
   const stateRef = useRef(state);
   stateRef.current = state;
+  useFonts(model);
 
   const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, inFormat(screen, device)])), [model, device]);
   const entities = useMemo(() => new Map(model.entities.map((entity) => [entity.name, entity])), [model]);
@@ -1202,6 +1206,10 @@ export const Player = forwardRef<PlayerHandle, {
     return list.find((item) => item.id === state.current[entity]) ?? list[0];
   };
 
+  /** The item clicked in a list, if any. */
+  const chosenRecord = (entity: string): DataRecord | undefined =>
+    editing ? undefined : (state.data[entity] ?? []).find((item) => item.id === state.current[entity]);
+
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
     Boolean(behaviors.actions?.[node.id] || node.nav || reactionsOf(node, "click").length || node.role === "checkbox" || node.role === "upload" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
 
@@ -1293,8 +1301,10 @@ export const Player = forwardRef<PlayerHandle, {
       return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
     }
     if (binding?.aggregate) return aggregate(binding);
-    const record = binding ? currentRecord(binding.entity) : undefined;
-    return binding && record ? formatValue(record[binding.field], entities.get(binding.entity), binding.field) : text;
+    const record = binding?.chosen ? chosenRecord(binding.entity) : binding ? currentRecord(binding.entity) : undefined;
+    if (!binding || !record) return text;
+    const shown = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
+    return binding.part && text.includes(binding.part) ? text.replace(binding.part, () => shown) : shown;
   };
 
   /** The properties of the React component that draws a layer: from the link with Figma, or its own. */
@@ -1601,7 +1611,10 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     const image = typeof node.image === "object" ? node.image : null;
-    const imageUrl = image?.ref ? model.images?.[image.ref] : undefined;
+    const picture = behaviors.pictures?.[node.id];
+    const followed = picture && chosenRecord(picture.entity);
+    const imageRef = (followed && picture.refs[originalIndex(followed, picture.originals)]) || image?.ref;
+    const imageUrl = imageRef ? model.images?.[imageRef] : undefined;
     if (imageUrl) {
       const layer = `url("${imageUrl}")`;
       style.backgroundImage = typeof style.backgroundImage === "string" && style.backgroundImage.includes(IMAGE_PLACEHOLDER) ? style.backgroundImage.replace(IMAGE_PLACEHOLDER, layer) : layer;
@@ -1808,6 +1821,8 @@ export const Player = forwardRef<PlayerHandle, {
         </div>
       );
     }
+    // A button without a link still answers to the finger.
+    if (node.role === "button" && !ctx.inControl) className = className ? `${className} pl-press` : "pl-press";
     return (
       <div key={key} className={className} style={style} {...hoverHandlers} draggable={drag ? true : undefined} {...dragData} data-pl-name={node.name} data-pl-id={original.id}>
         {children}

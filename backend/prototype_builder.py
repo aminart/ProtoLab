@@ -23,6 +23,7 @@ from components import catalog as component_catalog
 from components import model_components
 import editable
 import figma_data
+import fonts
 import free_screens
 import react_components
 import layout as layout_ops
@@ -576,6 +577,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     react = react_components.apply(model["screens"], project.get("react"), result.react_files, project.get("react_links"))
     if react:
         model["react"] = react
+    model["font_families"] = fonts.families([model["screens"], model["variants"]])
+    model["fonts"] = fonts.for_model(project, model["font_families"])
     return model
 
 

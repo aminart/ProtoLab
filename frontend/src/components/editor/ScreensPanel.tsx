@@ -11,7 +11,7 @@ import { useToast } from "../Toasts";
 import { ignoredMessage, importLibraries, importRest, sortFiles } from "../../lib/importFolder";
 import { AddMenu, droppedFiles, type AddEntry } from "../ui";
 
-const FIGMA = ".json,.zip,.png,.jpg,.jpeg,.webp,.gif,.svg,application/json";
+const FIGMA = ".json,.zip,.png,.jpg,.jpeg,.webp,.gif,.svg,.woff2,.woff,.ttf,.otf,application/json";
 const IMAGES = ".png,.jpg,.jpeg,.webp,.gif,.svg,.zip,image/*,application/zip";
 const MAPLINE = ".mapline,.json,application/json";
 const DATA = ".csv,.json,text/csv,application/json";

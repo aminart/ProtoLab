@@ -4,7 +4,7 @@ import { ignoredMessage, importFirst } from "../lib/importFolder";
 import { useToast } from "./Toasts";
 import { droppedFiles } from "./ui";
 
-const ACCEPT = ".json,.zip,.mapline,.csv,.png,.jpg,.jpeg,.webp,.gif,.svg";
+const ACCEPT = ".json,.zip,.mapline,.csv,.png,.jpg,.jpeg,.webp,.gif,.svg,.woff2,.woff,.ttf,.otf";
 
 /** Le point de départ : on dépose le dossier de sa maquette Figma, ProtoLab trie et ouvre le prototype. */
 export function FigmaStart({ projectId = null, onImported }: { /** The empty project to fill; none: a new one. */ projectId?: string | null; onImported: (projectId: string) => Promise<void> | void }) {

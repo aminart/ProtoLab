@@ -177,8 +177,10 @@ export interface Condition {
 export interface TextBinding {
   entity: string;
   field: string;
-  /** What was typed replaces only this part of the text (« Marie » in « Bonjour Marie »). */
+  /** The value replaces only this part of the text (« Marie » in « Bonjour Marie »). */
   part?: string;
+  /** Read in the mockup of a detail: shown as drawn until an item of the list is chosen. */
+  chosen?: boolean;
   /** Number of items, or total of a numeric field. */
   aggregate?: "count" | "sum";
   where?: { field: string; op: Branch["op"]; value: unknown };
@@ -199,6 +201,8 @@ export interface Behaviors {
   lists?: Record<string, ListBinding>;
   bindings?: Record<string, TextBinding>;
   visibility?: Record<string, Condition>;
+  /** Photos that follow the item chosen in a list: the image of each item of the mockup. */
+  pictures?: Record<string, { entity: string; refs: (string | null)[]; originals: Record<string, unknown>[] }>;
 }
 
 /** Where a planned link comes from: the Mermaid or Mapline flow, the Mapline tree, a global screen. */
@@ -297,6 +301,9 @@ export interface Model {
   images?: Record<string, string>;
   /** Variants of the component sets used by the screens, by component-set key. */
   variants?: Record<string, Variant[]>;
+  /** The families the layers ask for, and the font files the project or the app gives for them. */
+  font_families?: string[];
+  fonts?: { family: string; weight: string; style: string; url: string }[];
   settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
   variables?: Variable[];
   /** Figma variables: value in each mode (aliases as { var }), and their collections (modes). */

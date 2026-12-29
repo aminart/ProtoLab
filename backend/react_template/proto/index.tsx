@@ -68,6 +68,13 @@ function createApp(setup: Setup, state: State, change: (update: (state: State) =
     choose: (name: string, id: string) => change((now) => ({ ...now, current: { ...now.current, [name]: id } })),
     /** Un champ d'une donnée, mis en forme ; `item` : la ligne d'une liste, sinon l'élément choisi. */
     show: (name: string, field: string, fallback = "", item: DataRecord | undefined = record(name)) => (item ? formatValue(item[field], entity(name), field) : fallback),
+    /** Dans un écran de détail : la valeur de l'élément choisi, ou le texte de la maquette avant tout choix. */
+    chosen: (name: string, field: string, drawn: string, part?: string) => {
+      const item = records(name).find((one) => one.id === state.current[name]);
+      if (!item) return drawn;
+      const value = formatValue(item[field], entity(name), field);
+      return part && drawn.includes(part) ? drawn.replace(part, () => value) : value;
+    },
     count: (name: string, where?: Where) => records(name).filter((item) => !where || compare(item[where.field], where.op, where.value)).length.toLocaleString("fr-FR"),
     total: (name: string, field: string, where?: Where) =>
       formatValue(records(name).filter((item) => !where || compare(item[where.field], where.op, where.value)).reduce((sum, item) => sum + (Number(item[field]) || 0), 0), entity(name), field),

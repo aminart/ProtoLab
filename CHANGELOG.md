@@ -5,6 +5,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Le détail suit l’élément cliqué** : cliquer « Paris » dans une liste ouvre l’écran de détail avec les textes et la photo de Paris, et les écrans suivants en parlent aussi (« Votre trajet vers Paris est réservé »). ProtoLab retrouve dans le détail dessiné les textes d’un élément de la liste. Une seule carte reliée dans Figma suffit pour toute la liste. Vaut aussi dans les exports HTML et React.
+- **Polices des maquettes** : Inter, Open Sans, Montserrat, DM Sans, Nunito, Nunito Sans, Work Sans, Source Sans 3, Manrope, Plus Jakarta Sans, Raleway, Rubik, Poppins et Lato sont livrées avec l’app et les exports. Une police absente est signalée ; son fichier s’ajoute avec le dossier, ou dans « Fichiers importés ».
+- **Boutons sans lien** : ils réagissent à l’appui, comme les autres.
 - **Import d’un dossier** : sur l’accueil ou dans la liste des écrans, on dépose le dossier (ou un .zip) de sa maquette Figma. ProtoLab reconnaît les écrans, les images, les bibliothèques, le projet Mapline et les données, et dit ce qu’il laisse de côté.
 - **Relier les écrans, en flèches** : tous les écrans côte à côte avec leurs liens. On tire une flèche d’un élément jusqu’à un écran (ou on clique l’un puis l’autre) ; le rond au départ d’une flèche la retire. S’ouvre après un import, et depuis la colonne des écrans.
 - **Liens proposés après l’import** : pour les éléments qui ne mènent nulle part, ProtoLab propose un écran d’après les textes, les noms et la place des écrans dans Figma, sans IA. Ils sont en pointillé sur cette vue ; « Relier et essayer » les ajoute, et s’annule en une fois.

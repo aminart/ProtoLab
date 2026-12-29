@@ -3,17 +3,17 @@ import type { ImportError, ProjectOverview } from "./types";
 import { api, fileLabel } from "./api";
 import { plural } from "./files";
 
-export type FileKind = "library" | "figma" | "images" | "mapline" | "data";
+export type FileKind = "library" | "figma" | "images" | "mapline" | "data" | "fonts";
 export interface Sorted {
   files: Record<FileKind, File[]>;
   ignored: ImportError[];
 }
 
-const BY_NAME: [RegExp, FileKind][] = [[/\.(png|jpe?g|webp|gif|svg)$/i, "images"], [/\.mapline$/i, "mapline"], [/\.csv$/i, "data"]];
+const BY_NAME: [RegExp, FileKind][] = [[/\.(png|jpe?g|webp|gif|svg)$/i, "images"], [/\.mapline$/i, "mapline"], [/\.csv$/i, "data"], [/\.(woff2?|ttf|otf)$/i, "fonts"]];
 
 /** What each file is: its name says it for an image or a table, the server reads the others. */
 export async function sortFiles(given: File[]): Promise<Sorted> {
-  const sorted: Sorted = { files: { library: [], figma: [], images: [], mapline: [], data: [] }, ignored: [] };
+  const sorted: Sorted = { files: { library: [], figma: [], images: [], mapline: [], data: [], fonts: [] }, ignored: [] };
   const toRead: File[] = [];
   for (const file of given) {
     if (file.name.startsWith(".")) continue;
@@ -44,6 +44,7 @@ export async function importRest(projectId: string, { files, ignored }: Sorted):
   };
   await attempt(files.images, () => api.uploadImages(projectId, files.images));
   if (files.mapline.length) await attempt(files.mapline, () => api.uploadMapline(projectId, files.mapline[0]));
+  await attempt(files.fonts, () => api.uploadFonts(projectId, files.fonts));
   await attempt(files.data, () => api.uploadData(projectId, files.data));
 }
 

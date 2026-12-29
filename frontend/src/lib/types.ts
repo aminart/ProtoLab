@@ -122,6 +122,7 @@ export interface ChatEntry {
 }
 
 export interface ProjectOverview {
+  fonts: { id: string; family: string; weight: string; style: string }[];
   id: string;
   name: string;
   updated_at: string;

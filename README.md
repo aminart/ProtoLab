@@ -28,6 +28,8 @@ L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le 
 2. Sur l’accueil de ProtoLab, déposer le fichier ou le dossier. Chaque fichier est reconnu à son contenu : écrans, images, bibliothèque, projet Mapline, données. Un fichier `.fig` ou des images seules ne suffisent pas : il faut l’export des écrans.
 3. **Relier les écrans** montre tous les écrans côte à côte et leurs liens, en flèches. On tire une flèche d’un élément jusqu’à un écran, ou on clique l’un puis l’autre ; le rond au départ d’une flèche la retire. En pointillé, ProtoLab propose où mènent les éléments sans lien : même nom qu’un écran, nom proche (« Réserver » → « Réservation confirmée »), écran suivant dans Figma pour « Valider » ou « Se connecter », détail pour les cartes d’une liste, retour. Rien de proposé n’est relié avant « Relier et essayer ». La vue se rouvre depuis la colonne des écrans.
 
+4. Dans le prototype, un écran de détail montre l’élément cliqué dans la liste. Seuls changent les textes et les photos présents à la fois dans la liste et dans le détail : une information dessinée seulement dans le détail reste la même pour tous.
+
 ## Un prototype vivant
 
 **Réglages du prototype** (menu **…**, en haut à droite de l’éditeur) règle le prototype entier :
@@ -429,4 +431,4 @@ La fusion crée la release `vX.Y.Z`, avec les notes de sa section du CHANGELOG, 
 - Les interactions de variantes câblées dans la bibliothèque Figma (« au survol, passer à… ») ne sont pas encore lues : les états sont choisis d’après le nom des variantes.
 - Pas encore d’onglets ni de modales superposées : un écran par frame (une modale Mapline maquettée s’affiche comme un écran).
 - Les images ne sont pas récupérées par ProtoLab : votre script les ajoute (voir « Images et rendus Figma »).
-- Smart animate est approché par un fondu ; les polices de l’entreprise doivent être installées sur le poste.
+- Smart animate est approché par un fondu ; les polices de l’entreprise qui ne sont pas installées sur le poste s’ajoutent par leur fichier (.ttf, .otf, .woff2), avec le dossier ou dans « Fichiers importés ». L’export les contient : vérifier que leur licence le permet.

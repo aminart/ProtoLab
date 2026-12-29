@@ -314,6 +314,24 @@ def image_path(project_id: str, name: str) -> Path:
     return path
 
 
+SAFE_FONT = re.compile(r"^[A-Za-z0-9_-]{1,120}\.(woff2?|ttf|otf)$")
+
+
+def write_font(project_id: str, name: str, content: bytes) -> None:
+    if not SAFE_FONT.match(name):
+        raise NotFound(name)
+    path = project_dir(project_id) / "fonts" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+def font_path(project_id: str, name: str) -> Path:
+    path = project_dir(project_id) / "fonts" / name
+    if not SAFE_FONT.match(name) or not path.is_file():
+        raise NotFound(name)
+    return path
+
+
 def write_react(project_id: str, files: dict[str, dict[str, str]]) -> None:
     """The React components of the project: source and compiled code of each file."""
     write_json(project_dir(project_id) / "react.json", files)

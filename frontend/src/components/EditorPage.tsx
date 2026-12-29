@@ -29,6 +29,7 @@ import { FigmaStart } from "./FigmaStart";
 import { FirstScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
 import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
+import { loadFonts, missingFonts } from "../player/fonts";
 import { usePersistentState } from "../lib/usePersistentState";
 
 // Loaded when opened: it brings the compiler of React components.
@@ -147,6 +148,33 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
       .then((loaded) => setComponentsTodo(loaded.items.filter((item) => item.used && !item.reviewed && item.missing_states.length).length))
       .catch(() => undefined);
   }, [projectId, view, revision]);
+
+  // A font found nowhere is replaced: said once, then kept in « Fichiers importés ».
+  const [absent, setAbsent] = useState<string[]>([]);
+  const told = useRef("");
+  useEffect(() => {
+    if (!model) return;
+    let gone = false;
+    void loadFonts(model).then(() => {
+      if (gone) return;
+      const names = missingFonts(model);
+      setAbsent(names);
+      const key = `protolab:v1:fonts:${projectId}`;
+      try {
+        told.current ||= window.localStorage.getItem(key) ?? "";
+        window.localStorage.setItem(key, names.join("|"));
+      } catch {
+        // No storage (private window): said again at the next opening.
+      }
+      if (names.length && names.join("|") !== told.current) {
+        toast("info", `Police absente de cet ordinateur, remplacée par une autre : ${names.join(", ")}. Déposez son fichier (.ttf, .otf, .woff2) sur la liste des écrans.`);
+      }
+      told.current = names.join("|");
+    });
+    return () => {
+      gone = true;
+    };
+  }, [model, projectId, toast]);
 
   const closeIdeas = useCallback(() => setIdeas(null), []);
   const openLinks = async () => {
@@ -537,6 +565,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         onRemoved={removed}
         onExport={(what) => void exportAs(what)}
         exporting={busy === "export:draft"}
+        missingFonts={absent}
       />, bar)}
     {view === "tree" ? (
       <TreePanel

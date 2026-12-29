@@ -37,6 +37,8 @@ datas = [
     ("frontend/dist-player/protolab-player.js", "player"),
     # What every exported React project starts with (backend/export_react.py).
     ("backend/react_template", "react_template"),
+    # The most used fonts of the mockups, and their licences (backend/fonts.py).
+    ("backend/polices", "polices"),
     ("VERSION", "."),
 ]
 icon = os.path.join(SPECPATH, "icone", "protolab.ico")
