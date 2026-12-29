@@ -20,13 +20,19 @@ def _script_safe(text: str) -> str:
     return re.sub(r"</(script)", r"<\\/\1", text, flags=re.I).replace("<!--", "<\\!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def build_html(model: dict[str, Any], title: str) -> str:
+def _data(value: dict[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
+def build_html(model: dict[str, Any], title: str, test: dict[str, Any] | None = None) -> str:
+    """With `test`, the file of a participant: the instructions, the prototype, then the results to send back."""
     try:
         bundle = player_bundle().read_text(encoding="utf-8")
     except OSError as exc:
         raise PlayerMissing("Le lecteur de prototype n’est pas compilé (npm run build dans frontend).") from exc
     # In the data, every « < » is written \u003c: names and texts of the mockup cannot open a tag.
-    data = json.dumps(model, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    data = _data(model)
+    asked = f"window.__PROTOLAB_TEST__ = {_data(test)};" if test else ""
     return f"""<!doctype html>
 <html lang="fr">
 <head>
@@ -39,7 +45,7 @@ def build_html(model: dict[str, Any], title: str) -> str:
 </head>
 <body>
 <div id="protolab-player"></div>
-<script>window.__PROTOLAB_MODEL__ = {data};</script>
+<script>window.__PROTOLAB_MODEL__ = {data};{asked}</script>
 <script>{_script_safe(bundle)}</script>
 </body>
 </html>

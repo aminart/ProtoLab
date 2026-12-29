@@ -5,12 +5,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Test à envoyer** : un fichier HTML avec la consigne et le prototype, que le participant ouvre sans ProtoLab. Il renvoie un petit fichier de résultats (écrans vus, clics, commentaire ; jamais ce qui est tapé), à déposer dans l’onglet Tests.
 - **Décrire un composant React** : dans Composants, « Écrire un composant React » ou « Modifier » demande à l’IA ce que le composant doit faire. Le code est vérifié, l’aperçu se manipule, et rien n’est enregistré avant « Enregistrer ». Une erreur d’affichage peut être renvoyée à l’IA pour correction.
 - **Convertir en React** : un composant Figma devient un composant React modifiable, sans IA, avec ses styles, ses textes et ses variantes ; on peut ensuite décrire à l’IA le comportement à ajouter. Rien n’est converti ni relié sans demande.
 - **Aperçu pendant l’écriture** d’un composant React, avec ou sans IA.
 - **Champ à remplir** : dans les réglages d’un élément, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
 
 ### Modifié
+- **Onglet Tests en une seule page** : la consigne, le fichier à envoyer, puis les résultats. La version du prototype est gardée toute seule à chaque envoi ; écran d’arrivée, chemin attendu, profil et versions sont dans « Plus de réglages ». Le suivi en direct dans l’app disparaît ; les séances déjà enregistrées restent visibles.
 - **Interface plus simple, une seule barre** : le nom du projet ouvre le menu de l’app (projets, design system, paramètres, mode sombre) ; Prototype et Tests au centre ; Annuler, Rétablir, « Essayer » et le menu « … » à droite.
 - **Un panneau de droite sans onglets** : les blocs à ajouter ou, dès qu’un élément est sélectionné, ses réglages. « Modifier le composant » ouvre le composant de l’élément.
 - **L’IA en une ligne sous l’écran**, à la place de l’onglet Chat ; les demandes s’ouvrent au-dessus.

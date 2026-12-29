@@ -4,12 +4,15 @@ import roboto400 from "@fontsource/roboto/files/roboto-latin-400-normal.woff2?in
 import roboto500 from "@fontsource/roboto/files/roboto-latin-500-normal.woff2?inline";
 import roboto600 from "@fontsource/roboto/files/roboto-latin-600-normal.woff2?inline";
 import roboto700 from "@fontsource/roboto/files/roboto-latin-700-normal.woff2?inline";
+import { ParticipantTest, type ParticipantSetup } from "./ParticipantTest";
 import { TestShell } from "./TestShell";
 import type { Model } from "./types";
 
 declare global {
   interface Window {
     __PROTOLAB_MODEL__?: Model;
+    /** In the file of a participant only. */
+    __PROTOLAB_TEST__?: ParticipantSetup;
   }
 }
 
@@ -20,7 +23,8 @@ for (const [weight, url] of [["400", roboto400], ["500", roboto500], ["600", rob
 
 const container = document.getElementById("protolab-player");
 const model = window.__PROTOLAB_MODEL__;
+const setup = window.__PROTOLAB_TEST__;
 if (container && model) {
   document.title = document.title || model.project;
-  createRoot(container).render(<TestShell model={model} />);
+  createRoot(container).render(setup ? <ParticipantTest model={model} setup={setup} /> : <TestShell model={model} />);
 }

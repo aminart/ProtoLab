@@ -1885,6 +1885,29 @@ def export(project_id: str, version: str | None = None) -> Response:
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
+@app.get("/api/projects/{project_id}/tests/{test_id}/export")
+def export_test(project_id: str, test_id: str) -> Response:
+    """The test of a participant as one HTML file, on the frozen version of the test."""
+    project = _project(project_id)
+    try:
+        test = store.load_record(project_id, "tests", test_id)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Test introuvable.") from exc
+    if not test["tasks"] or any(not task["instruction"] for task in test["tasks"]):
+        raise HTTPException(status_code=422, detail="Écrivez d’abord ce que doit faire le participant.")
+    model = get_version(project_id, test["version_id"])
+    asked = {
+        "project": project_id, "test": test["id"], "copy": store.new_id(), "version": test["version_id"], "version_label": test.get("version_label") or "",
+        "profile": test.get("profile"), "scenario": test.get("scenario") or "normal", "device": test.get("device") or "auto", "tasks": test["tasks"],
+    }
+    try:
+        content = build_html(_embed_images(project_id, model), project["name"], asked)
+    except PlayerMissing as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    filename = f"test-{_safe_filename(test['name'], 'prototype')}.html"
+    return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 @app.get("/api/projects/{project_id}/export-react")
 def export_react_project(project_id: str) -> Response:
     """The prototype as a React project (a zip): one file per screen, the components of the user, the data."""

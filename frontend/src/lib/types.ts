@@ -421,7 +421,7 @@ export interface PrototypeSettingsView {
 // --- Tests utilisateurs -------------------------------------------------------------------
 
 export type TaskResult = "success" | "help" | "fail";
-export type NoteKind = "block" | "friction" | "quote" | "idea" | "help";
+export type NoteKind = "block" | "friction" | "quote" | "idea" | "help" | "note";
 
 export interface TestTask {
   id: string;
@@ -486,6 +486,7 @@ export interface TaskRun {
   expected: string[];
   detours: string[];
   goal: boolean;
+  last_screen: string | null;
   result: TaskResult | null;
   result_by: string | null;
   ease: number | null;
@@ -506,6 +507,8 @@ export interface SessionSummary {
   help: number;
   fail: number;
   notes: number;
+  /** Time spent on the tasks, in ms. */
+  time: number | null;
 }
 
 export interface TestSession {
@@ -521,14 +524,10 @@ export interface TestSession {
   created_at: string;
   started_at: string | null;
   ended_at: string | null;
-  seen_at: string | null;
   tasks: TestTask[];
   events: SessionEvent[];
   notes: SessionNote[];
-  last_seq: number;
-  command: { seq: number; type: "next" } | null;
   runs: TaskRun[];
-  now: { screen: string | null; task: string | null };
 }
 
 export interface ScreenFinding {
@@ -546,6 +545,8 @@ export interface ScreenFinding {
 
 export interface Synthesis {
   sessions: number;
+  /** Those who did every task. */
+  succeeded: number;
   participants: string[];
   versions: string[];
   tasks: { id: string; title: string; count: number; success: number; help: number; fail: number; time: number | null; ease: number | null; misses: number; detoured: number }[];

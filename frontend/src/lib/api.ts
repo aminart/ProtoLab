@@ -1,6 +1,6 @@
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -188,20 +188,24 @@ export const api = {
   deleteTest: (id: string, testId: string) => request<{ ok: boolean }>(`${project(id)}/tests/${testId}`, undefined, "DELETE"),
   sessions: (id: string, testId: string) => request<SessionSummary[]>(`${project(id)}/tests/${testId}/sessions`),
   synthesis: (id: string, testId: string) => request<Synthesis>(`${project(id)}/tests/${testId}/synthesis`),
-  createSession: (id: string, testId: string, participant: string) => request<TestSession>(`${project(id)}/tests/${testId}/sessions`, { participant }),
+  /** The files sent back by the participants. */
+  importResults: (id: string, files: File[]) => uploadMany<{ imported: { session: string; test: string; test_name: string; participant: string }[]; import_errors: ImportError[] }>(`${project(id)}/results`, files),
   session: (id: string, sessionId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}`),
   freshness: (id: string, testId: string) => request<{ changed: boolean }>(`${project(id)}/tests/${testId}/freshness`),
-  updateSession: (id: string, sessionId: string, change: { participant?: string; task?: string; result?: string; ease?: number; command?: "next"; ended?: boolean }) =>
+  updateSession: (id: string, sessionId: string, change: { participant?: string; task?: string; result?: string }) =>
     request<TestSession>(`${project(id)}/sessions/${sessionId}`, change, "PATCH"),
   deleteSession: (id: string, sessionId: string) => request<{ ok: boolean }>(`${project(id)}/sessions/${sessionId}`, undefined, "DELETE"),
   addNote: (id: string, sessionId: string, note: { kind: NoteKind; text: string; screen?: string | null }) => request<TestSession>(`${project(id)}/sessions/${sessionId}/notes`, note),
   deleteNote: (id: string, sessionId: string, noteId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}/notes/${noteId}`, undefined, "DELETE"),
-  recordEvents: (id: string, sessionId: string, events: (SessionEvent & { seq: number; ease?: number })[]) =>
-    request<{ started_at: string | null; last_seq: number; command: TestSession["command"]; ended: boolean }>(`${project(id)}/sessions/${sessionId}/events`, { events }),
 };
 
 export async function downloadExport(id: string, versionId?: string): Promise<void> {
   await download(`${project(id)}/export${versionId ? `?version=${encodeURIComponent(versionId)}` : ""}`, "prototype.html");
+}
+
+/** The test of a participant, as one file to send. */
+export async function downloadTest(id: string, testId: string): Promise<void> {
+  await download(`${project(id)}/tests/${testId}/export`, "test.html");
 }
 
 /** The prototype as a React project (a zip). */

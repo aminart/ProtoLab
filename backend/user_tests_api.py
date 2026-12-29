@@ -1,4 +1,4 @@
-"""Routes of the « Tests » tab: the tests, their sessions, the recording and the synthesis.
+"""Routes of the « Tests » tab: the tests, the results sent back by the participants, and the synthesis.
 
 A test shows a frozen version, so that every participant sees the same prototype. The results are
 kept in files of their own: « Annuler » in the prototype never touches them."""
@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import project_store as store
@@ -148,7 +148,7 @@ def get_freshness(project_id: str, test_id: str) -> dict[str, bool]:
     result = assemble(project, context, store.read_specs(project), store.read_figma_files(project), library, store.read_mapline(project), store.read_react(project))
     now = json.loads(json.dumps(build_model(project, result, library)))
     if now.get("model_version") != frozen.get("model_version"):
-        return {"changed": False}  # frozen by another version of ProtoLab: nothing can be told
+        return {"changed": True}  # frozen by another version of ProtoLab: nothing can be told, a new copy is right for sure
     return {"changed": {key: value for key, value in now.items() if key not in STAMPS} != {key: value for key, value in frozen.items() if key not in STAMPS}}
 
 
@@ -169,43 +169,53 @@ def get_synthesis(project_id: str, test_id: str) -> dict[str, Any]:
     return ops.synthesis(test, _sessions_of(project_id, test_id))
 
 
-class SessionPayload(BaseModel):
-    participant: str = ""
+MAX_RESULTS = 20 * 1024 * 1024
 
 
-@router.post("/tests/{test_id}/sessions")
-def create_session(project_id: str, test_id: str, payload: SessionPayload) -> dict[str, Any]:
-    test = _record(project_id, "tests", test_id)
-    if not test["tasks"]:
-        raise HTTPException(status_code=422, detail="Ajoutez au moins une tâche à ce test.")
-    _, model = _version(_project(project_id), test["version_id"])
-    name = payload.participant.strip() or f"P{len(_sessions_of(project_id, test_id)) + 1}"
-    session = ops.new_session(test, model, name, store.new_id(), store.now())
-    store.save_record(project_id, "sessions", session)
-    return ops.session_view(session)
+def _refuse_constant(value: str) -> None:
+    raise ValueError(value)
+
+
+@router.post("/results")
+def import_results(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """The files sent back by the participants, each a session of the test it names. One refused does
+    not stop the others."""
+    _project(project_id)
+    imported, errors = [], []
+    for file in files[:200]:
+        try:
+            content = file.file.read(MAX_RESULTS + 1)
+            if len(content) > MAX_RESULTS:
+                raise ops.TestError("Fichier trop gros.")
+            try:
+                raw = json.loads(content.decode("utf-8-sig"), parse_constant=_refuse_constant)
+            except (ValueError, RecursionError) as exc:
+                raise ops.TestError("Ce n’est pas un fichier de résultats d’un test ProtoLab.") from exc
+            try:
+                test = store.load_record(project_id, "tests", ops.results_of(raw, project_id))
+            except store.NotFound as exc:
+                raise ops.TestError("Le test de ces résultats a été supprimé.") from exc
+            known = _sessions_of(project_id, test["id"])
+            twin = next((session for session in known if session.get("run") == raw["run"]), None)
+            if twin:
+                raise ops.TestError(f"Déjà importé : c’est {twin['participant']}.")
+            try:
+                version = store.load_version(project_id, raw["version"])
+            except store.NotFound:
+                version = None
+            names = {session["participant"] for session in known}
+            name = next(f"P{number}" for number in range(1, len(names) + 2) if f"P{number}" not in names)
+            session = ops.read_results(raw, test, version, name, store.new_id(), store.new_id, store.now())
+            store.save_record(project_id, "sessions", session)
+            imported.append({"session": session["id"], "test": test["id"], "test_name": test["name"], "participant": name})
+        except ops.TestError as exc:
+            errors.append({"file": file.filename or "fichier", "message": str(exc)})
+    return {"imported": imported, "import_errors": errors}
 
 
 @router.get("/sessions/{session_id}")
 def get_session(project_id: str, session_id: str) -> dict[str, Any]:
     return ops.session_view(_record(project_id, "sessions", session_id))
-
-
-class EventsPayload(BaseModel):
-    events: list[dict[str, Any]] = []
-
-
-@router.post("/sessions/{session_id}/events")
-def record_events(project_id: str, session_id: str, payload: EventsPayload) -> dict[str, Any]:
-    """What the participant's window saw. The answer carries the last order of the observer (next
-    task, end of the session): that window asks every other second."""
-    session = _record(project_id, "sessions", session_id)
-    try:
-        ops.add_events(session, payload.events, store.now())
-    except ops.TestError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.events:
-        store.save_record(project_id, "sessions", session)
-    return {"started_at": session["started_at"], "last_seq": session["last_seq"], "command": session["command"], "ended": bool(session["ended_at"])}
 
 
 class NotePayload(BaseModel):
@@ -218,7 +228,7 @@ class NotePayload(BaseModel):
 def add_note(project_id: str, session_id: str, payload: NotePayload) -> dict[str, Any]:
     session = _record(project_id, "sessions", session_id)
     try:
-        ops.add_note(session, payload.kind, payload.text, store.new_id(), store.now(), payload.screen)
+        ops.add_note(session, payload.kind, payload.text, store.new_id(), payload.screen)
     except ops.TestError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     store.save_record(project_id, "sessions", session)
@@ -238,10 +248,6 @@ class SessionChange(BaseModel):
     task: str | None = None
     # success, help, fail; "" gives the result back to what was recorded.
     result: str | None = None
-    ease: int | None = None
-    # « next »: the participant's window ends the task under way and shows the next one.
-    command: str | None = None
-    ended: bool | None = None
 
 
 @router.patch("/sessions/{session_id}")
@@ -251,13 +257,9 @@ def update_session(project_id: str, session_id: str, payload: SessionChange) -> 
         session["participant"] = payload.participant.strip()[:60]
     if payload.task and payload.result is not None:
         try:
-            ops.set_result(session, payload.task, payload.result or None, payload.ease)
+            ops.set_result(session, payload.task, payload.result or None)
         except ops.TestError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.command == "next":
-        session["command"] = {"seq": ((session.get("command") or {}).get("seq") or 0) + 1, "type": "next"}
-    if payload.ended:
-        ops.end_session(session, store.now())
     store.save_record(project_id, "sessions", session)
     return ops.session_view(session)
 

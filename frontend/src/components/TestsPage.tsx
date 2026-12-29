@@ -1,44 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ClipboardList, Pencil, Plus, Trash2, Users } from "lucide-react";
-import { api, downloadExport } from "../lib/api";
-import { formatDateTime, plural } from "../lib/files";
+import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { api, downloadExport, downloadTest } from "../lib/api";
+import { plural } from "../lib/files";
 import type { ProjectOverview, SessionSummary, TestsView, UserTest, VersionInfo } from "../lib/types";
-import { navigate, useRoute, type TestStep as Step } from "../lib/route";
+import { navigate, useRoute } from "../lib/route";
 import { usePersistentState } from "../lib/usePersistentState";
+import { ParticipantTest } from "../player/ParticipantTest";
 import type { Model } from "../player/types";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Fold } from "./editor/Palette";
 import { VersionsPanel } from "./editor/SidePanels";
-import { PreparePanel, Text, type TestChange } from "./tests/PreparePanel";
+import { ResultsPanel } from "./tests/ResultsPanel";
 import { SessionPanel } from "./tests/SessionPanel";
-import { SynthesisPanel } from "./tests/SynthesisPanel";
+import { TaskCard, type TestChange } from "./tests/TaskCard";
+import { Text } from "./tests/common";
 import { useToast } from "./Toasts";
-import { BusyButton, Empty, PageHead } from "./ui";
+import { BusyButton, Empty, Menu, MenuEntry, MenuLine } from "./ui";
 
-const STEPS: [Step, string][] = [["prepare", "Préparer"], ["sessions", "Séances"], ["synthesis", "Synthèse"]];
-
-/** L'onglet Tests : préparer un test sur une version figée, mener les séances, lire la synthèse. */
+/**
+ * L'onglet Tests : dire ce que doit faire le participant, lui envoyer le test dans un fichier, déposer
+ * le fichier de résultats qu'il renvoie. Le prototype est figé tout seul à chaque envoi s'il a changé.
+ */
 export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (versionId: string) => void }) {
   const toast = useToast();
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [view, setView] = useState<TestsView | null>(null);
   const [storedTest, storeTest] = usePersistentState<string | null>(`test:${projectId}`, null);
-  const [storedStep, storeStep] = usePersistentState<Step>(`test-step:${projectId}`, "prepare");
-  // Where one is comes from the address; the last place serves when it does not say.
+  // Where one is comes from the address; the last test serves when it does not say.
   const route = useRoute();
   const testId = route?.test ?? storedTest;
-  const step = route?.step ?? storedStep;
   const sessionId = route?.session ?? null;
-  const show = (change: { test?: string | null; step?: Step; session?: string | null }, replace = false) => {
-    const next = { test: testId, step, session: null, ...change };
+  const show = (change: { test?: string | null; session?: string | null }, replace = false) => {
+    const next = { test: testId, session: null, ...change };
     storeTest(next.test);
-    storeStep(next.step);
     navigate({ page: "tests", project: projectId, ...next }, replace);
   };
-  const [changed, setChanged] = useState(false);
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [model, setModel] = useState<Model | null>(null);
+  const [preview, setPreview] = useState<{ model: Model; test: UserTest } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [participant, setParticipant] = useState("");
   const [toDelete, setToDelete] = useState<{ kind: "test" | "version"; id: string; name: string } | null>(null);
   const saving = useRef(0);
   const queue = useRef(Promise.resolve());
@@ -54,29 +54,23 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
   }, [load, toast]);
   const current = test?.id;
   const loadSessions = useCallback(async () => setSessions(current ? await api.sessions(projectId, current) : []), [projectId, current]);
+  useEffect(() => setSessions(null), [current]);
   useEffect(() => {
-    loadSessions().catch(() => setSessions([]));
+    if (!sessionId) loadSessions().catch(() => setSessions([]));
   }, [loadSessions, sessionId]);
   useEffect(() => {
     // The address names the test shown, also when it did not say or named one that is gone.
-    if (current && (route?.page === "tests") && (route.test !== current || !route.step)) show({ test: current, session: route.test === current ? sessionId : null }, true);
+    if (current && route?.page === "tests" && route.test !== current) show({ test: current }, true);
   });
   const version = test?.version_id;
   const versionExists = project?.versions.some((item) => item.id === version);
   useEffect(() => {
     setModel(null);
-    if (version && versionExists) api.version(projectId, version).then(setModel).catch(() => setModel(null));
-  }, [projectId, version, versionExists]);
-
-  useEffect(() => {
-    setChanged(false);
-    if (!current || !version || !versionExists) return;
+    if (!version || !versionExists) return;
     let cancelled = false;
-    api.freshness(projectId, current).then((answer) => !cancelled && setChanged(answer.changed)).catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, current, version, versionExists]);
+    api.version(projectId, version).then((answer) => !cancelled && setModel(answer)).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [projectId, version, versionExists]);
 
   const run = async (name: string, work: () => Promise<void>) => {
     setBusy(name);
@@ -95,13 +89,12 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
     return frozen;
   };
   const create = (flow: { id: string; name: string } | null) => run(`create:${flow?.id ?? ""}`, async () => {
-    const count = view?.tests.length ?? 0;
-    const name = flow?.name ?? `Test ${count + 1}`;
+    const name = flow?.name ?? `Test ${(view?.tests.length ?? 0) + 1}`;
     const frozen = await freeze(name);
     try {
       const created = await api.createTest(projectId, { name, version_id: frozen.id, flow_id: flow?.id });
       await load();
-      show({ test: created.id, step: "prepare" });
+      show({ test: created.id });
     } catch (error) {
       await api.deleteVersion(projectId, frozen.id).catch(() => undefined);
       throw error;
@@ -134,126 +127,103 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
     return queue.current;
   };
 
+  /** The test ready to be shown: its instructions written, on the prototype as it is now. */
+  const ready = async (): Promise<UserTest | null> => {
+    const asked = latest.current;
+    if (!asked) return null;
+    const silent = asked.tasks.find((task) => !task.instruction.trim());
+    if (silent) {
+      toast("error", "Écrivez d’abord ce que doit faire le participant.");
+      document.getElementById(`task-${silent.id}`)?.focus();
+      return null;
+    }
+    await queue.current;
+    const known = project?.versions.some((item) => item.id === asked.version_id);
+    if (!known || (await api.freshness(projectId, asked.id)).changed) {
+      const frozen = await freeze(`${asked.name} (${(project?.versions.length ?? 0) + 1})`);
+      await saveTest({ version_id: frozen.id, version_label: frozen.label });
+    }
+    return latest.current;
+  };
+  const importResults = (files: File[]) => run("import", async () => {
+    const { imported, import_errors } = await api.importResults(projectId, files);
+    for (const error of import_errors) toast("error", `${error.file} : ${error.message}`);
+    const elsewhere = imported.filter((item) => item.test !== test?.id);
+    const here = imported.length - elsewhere.length;
+    if (here) toast("success", `${plural(here, "résultat ajouté", "résultats ajoutés")}.`);
+    for (const item of elsewhere) toast("success", `Résultat ajouté au test « ${item.test_name} ».`, { label: "L’ouvrir", run: () => show({ test: item.test }) });
+    if (imported.length) await Promise.all([load(), loadSessions()]);
+  });
+
   if (!project || !view) return <main className="px-7 py-12 text-ink-muted">Chargement des tests…</main>;
 
-  const refreeze = () => run("refreeze", async () => {
-    if (!test) return;
-    const frozen = await freeze(`${test.name} (${project.versions.length + 1})`);
-    await saveTest({ version_id: frozen.id, version_label: frozen.label });
-    toast("success", "Les prochaines séances montreront le prototype actuel.");
-  });
-  /** Tasks the participant would start without reading what to do. */
-  const silent = test?.tasks.filter((task) => !task.instruction.trim()) ?? [];
+  if (preview) {
+    const { test: shown, model: seen } = preview;
+    return (
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-[#E4E7EC]">
+        <ParticipantTest preview model={seen} setup={{ project: projectId, test: shown.id, copy: "", version: shown.version_id, version_label: shown.version_label, profile: shown.profile, scenario: shown.scenario, device: shown.device, tasks: shown.tasks }} />
+        <button type="button" className="btn-secondary btn-sm fixed right-3 top-3 z-20" onClick={() => setPreview(null)}>Quitter</button>
+      </div>
+    );
+  }
 
-  const creators = (
-    <div className="flex flex-wrap gap-2">
-      {view.flows.map((flow) => (
-        <BusyButton key={flow.id} className="btn-secondary btn-sm" busy={busy === `create:${flow.id}`} disabled={!flow.linked} title={flow.linked ? undefined : "Aucune carte de ce flow n’est liée à un écran dans Mapline"} onClick={() => void create(flow)}>
-          Depuis le flow « {flow.name} »
-        </BusyButton>
-      ))}
-      <BusyButton className={view.flows.length ? "btn-ghost btn-sm" : "btn-primary btn-sm"} busy={busy === "create:"} onClick={() => void create(null)}><Plus className="h-4 w-4" aria-hidden />{view.flows.length ? "Test sans flow" : "Créer un test"}</BusyButton>
-    </div>
-  );
-
+  const flows = view.flows.filter((flow) => flow.linked);
   return (
-    <main className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-8 sm:px-7">
-      <PageHead title="Tests utilisateurs" subtitle={`${project.name} : préparez les tâches, menez les séances, voyez où ça coince.`} />
-      {!view.tests.length ? (
-        <Empty title="Aucun test pour l’instant" action={creators}>
-          Un test fige le prototype tel qu’il est, puis propose des tâches aux participants. {view.flows.length ? "Un flow de Mapline donne les tâches et le chemin attendu." : "Importez un projet Mapline dans l’onglet Prototype pour partir d’un flow, ou créez les tâches à la main."}
+    <main className={`mx-auto flex w-full flex-col gap-5 px-4 py-8 sm:px-7 ${sessionId ? "max-w-[1000px]" : "max-w-[820px]"}`}>
+      {!test ? (
+        <Empty title="Faites essayer votre prototype" action={(
+          <div className="flex flex-wrap justify-center gap-2">
+            <BusyButton busy={busy === "create:"} disabled={busy !== null} onClick={() => void create(null)}>Créer un test</BusyButton>
+            {flows.map((flow) => <BusyButton key={flow.id} className="btn-secondary" busy={busy === `create:${flow.id}`} disabled={busy !== null} onClick={() => void create(flow)}>Partir de « {flow.name} » (Mapline)</BusyButton>)}
+          </div>
+        )}>
+          Vous écrivez ce que la personne doit faire, vous lui envoyez un fichier, elle vous renvoie ses résultats.
         </Empty>
+      ) : sessionId ? (
+        <SessionPanel key={sessionId} projectId={projectId} sessionId={sessionId} onBack={() => show({ session: null })} onDeleted={() => { show({ session: null }, true); void load(); }} />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)]">
-          <aside className="flex flex-col gap-2" aria-label="Tests du projet">
-            {view.tests.map((item) => (
-              <button key={item.id} type="button" aria-current={item.id === test?.id ? "true" : undefined} onClick={() => show({ test: item.id })}
-                className={`flex flex-col gap-0.5 rounded-lg border px-3 py-2.5 text-left ${item.id === test?.id ? "border-accent bg-accent-soft" : "border-line bg-surface hover:bg-surface-3"}`}>
-                <span className="font-medium text-ink">{item.name}</span>
-                <span className="text-xs text-ink-subtle">{plural(item.tasks.length, "tâche", "tâches")} · {plural(item.sessions, "séance", "séances")}</span>
-              </button>
-            ))}
-            <details className="mt-1">
-              <summary className="cursor-pointer text-sm font-medium text-accent">Nouveau test</summary>
-              <div className="mt-2">{creators}</div>
-            </details>
-          </aside>
-
-          {test && (
-            <div className="flex min-w-0 flex-col gap-5">
-              <div className="flex flex-wrap items-center gap-3">
-                <Pencil className="h-4 w-4 text-ink-subtle" aria-hidden />
-                <Text className="input-area min-w-[160px] flex-1 text-lg font-bold" label="Nom du test" value={test.name} onSave={(name) => saveTest({ name })} />
-                <button type="button" className="nn-icon-btn hover:text-danger-text" aria-label="Supprimer le test" title="Supprimer le test" onClick={() => setToDelete({ kind: "test", id: test.id, name: test.name })}><Trash2 className="h-4 w-4" aria-hidden /></button>
-              </div>
-              <div className="flex gap-1 border-b border-line" role="tablist" aria-label="Étapes du test">
-                {STEPS.map(([id, label], index) => (
-                  <button key={id} type="button" role="tab" aria-selected={step === id} onClick={() => { show({ step: id }); void loadSessions(); }}
-                    className={`border-b-2 px-3 py-3 text-sm font-medium ${step === id ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}>{index + 1} · {label}</button>
-                ))}
-              </div>
-              {step === "prepare" && (
-                <PreparePanel key={test.id} test={test} model={model} versions={project.versions} changed={changed} busy={busy === "refreeze"} onSave={saveTest}
-                  onRefreeze={refreeze} />
+        <>
+          <div className="flex items-center gap-1">
+            <label className="group relative min-w-0 flex-1">
+              <Text key={test.id} className="w-full truncate rounded-lg border border-transparent bg-transparent py-1 pr-9 text-[26px] font-bold text-ink hover:border-line-strong focus:border-accent focus:bg-surface focus:px-2 focus:outline-none" label="Nom du test" value={test.name} onSave={(name) => saveTest({ name })} />
+              <Pencil className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle opacity-0 group-hover:opacity-100 group-focus-within:opacity-0" aria-hidden />
+            </label>
+            <Menu className="btn-ghost btn-sm" width={300} trigger={<>Tests<ChevronDown className="h-4 w-4" aria-hidden /></>}>
+              {(close) => (
+                <>
+                  {view.tests.map((item) => <MenuEntry key={item.id} current={item.id === test.id} hint={item.sessions ? plural(item.sessions, "participant", "participants") : "Pas encore de résultats"} onClick={() => { close(); show({ test: item.id }); }}>{item.name}</MenuEntry>)}
+                  <MenuLine />
+                  <MenuEntry icon={<Plus className="h-4 w-4" />} disabled={busy !== null} onClick={() => { close(); void create(null); }}>Nouveau test</MenuEntry>
+                  {flows.map((flow) => <MenuEntry key={flow.id} icon={<Plus className="h-4 w-4" />} disabled={busy !== null} onClick={() => { close(); void create(flow); }}>Partir de « {flow.name} » (Mapline)</MenuEntry>)}
+                  <MenuLine />
+                  <MenuEntry icon={<Trash2 className="h-4 w-4" />} onClick={() => { close(); setToDelete({ kind: "test", id: test.id, name: test.name }); }}>Supprimer ce test</MenuEntry>
+                </>
               )}
-              {step === "sessions" && (sessionId ? (
-                <SessionPanel key={sessionId} projectId={projectId} sessionId={sessionId} onBack={() => show({ session: null })} onDeleted={() => { show({ session: null }, true); void load(); }} />
-              ) : (
-                <div className="flex flex-col gap-4">
-                  <form className="card flex flex-wrap items-end gap-3 p-5" onSubmit={(event) => {
-                    event.preventDefault();
-                    void run("session", async () => {
-                      const created = await api.createSession(projectId, test.id, participant);
-                      setParticipant("");
-                      show({ session: created.id });
-                      void load();
-                    });
-                  }}>
-                    <label className="flex min-w-[220px] flex-1 flex-col gap-1.5 text-[13px] font-medium text-ink-muted">Participant
-                      <input className="input-area" placeholder={`P${sessions.length + 1}`} value={participant} onChange={(event) => setParticipant(event.target.value)} />
-                    </label>
-                    <BusyButton type="submit" busy={busy === "session"}><Users className="h-4 w-4" aria-hidden />Nouvelle séance</BusyButton>
-                    {silent.length > 0 && (
-                      <p className="flex w-full flex-wrap items-center gap-x-2 rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text">
-                        <span className="flex-1">{silent.length === 1 ? `« ${silent[0].title} » n’a pas de consigne : le participant ne lira pas ce qu’il doit faire.` : `${silent.length} tâches n’ont pas de consigne (${silent.map((task) => `« ${task.title} »`).join(", ")}) : le participant ne lira pas ce qu’il doit faire.`}</span>
-                        <button type="button" className="min-h-[24px] font-medium underline" onClick={() => show({ step: "prepare" })}>Écrire la consigne</button>
-                      </p>
-                    )}
-                    {changed && (
-                      <p className="flex w-full flex-wrap items-center gap-x-2 rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text">
-                        <span className="flex-1">Le prototype a changé depuis la version testée (« {test.version_label} »).</span>
-                        <button type="button" className="min-h-[24px] font-medium underline" disabled={busy !== null} onClick={() => void refreeze()}>Reprendre le prototype actuel</button>
-                      </p>
-                    )}
-                    <p className="hint w-full">Préférez un code (P1, P2) au nom de la personne. Les séances restent sur ce poste.</p>
-                  </form>
-                  {!sessions.length && <p className="text-sm text-ink-muted">Aucune séance pour ce test.</p>}
-                  {sessions.map((session) => (
-                    <button key={session.id} type="button" onClick={() => show({ session: session.id })} className="card flex flex-wrap items-center gap-3 p-4 text-left hover:bg-surface-3">
-                      <span className="min-w-[140px] flex-1"><span className="block font-medium text-ink">{session.participant}</span><span className="text-[13px] text-ink-subtle">{formatDateTime(session.created_at)} · {session.version_label}</span></span>
-                      {!session.ended_at && <span className={`chip ${session.started_at ? "chip-accent" : ""}`}>{session.started_at ? "en cours" : "pas commencée"}</span>}
-                      {session.success > 0 && <span className="chip chip-success">{session.success} seul</span>}
-                      {session.help > 0 && <span className="chip chip-warning">{session.help} avec aide</span>}
-                      {session.fail > 0 && <span className="chip chip-danger">{plural(session.fail, "échec", "échecs")}</span>}
-                      <span className="text-[13px] text-ink-muted">{session.done} / {plural(session.tasks, "tâche", "tâches")} · {plural(session.notes, "note", "notes")}</span>
-                    </button>
-                  ))}
-                </div>
-              ))}
-              {step === "synthesis" && <SynthesisPanel key={test.id} projectId={projectId} test={test} sessions={sessions} />}
-            </div>
-          )}
-        </div>
+            </Menu>
+          </div>
+          <TaskCard key={test.id} test={test} model={model} busy={busy} onSave={saveTest}
+            onDownload={() => void run("download", async () => {
+              const asked = await ready();
+              if (!asked) return;
+              await downloadTest(projectId, asked.id);
+              toast("success", "Test téléchargé. Envoyez ce fichier aux participants : le même sert pour tous.");
+            })}
+            onPreview={() => void run("preview", async () => {
+              const asked = await ready();
+              if (asked) setPreview({ test: asked, model: await api.version(projectId, asked.version_id) });
+            })}>
+            <Fold title={`Versions gardées (${project.versions.length})`}>
+              <VersionsPanel versions={project.versions} busy={busy}
+                onFreeze={(label) => run("freeze", async () => { const frozen = await freeze(label); toast("success", `« ${frozen.label} » gardée.`); })}
+                onTest={onTest}
+                onExport={(id) => void run(`export:${id}`, () => downloadExport(projectId, id))}
+                onDelete={(item) => setToDelete({ kind: "version", id: item.id, name: item.label })} />
+            </Fold>
+          </TaskCard>
+          <ResultsPanel key={`results-${test.id}`} projectId={projectId} test={test} sessions={sessions} busy={busy === "import"} onFiles={(files) => void importResults(files)} onOpen={(session) => show({ session })} />
+        </>
       )}
 
-      <details className="card">
-        <summary className="flex cursor-pointer items-center gap-2 px-5 py-4 text-sm font-medium text-ink"><ClipboardList className="h-4 w-4 text-ink-subtle" aria-hidden />Versions figées ({project.versions.length}) : ouvrir, exporter en HTML, supprimer</summary>
-        <VersionsPanel versions={project.versions} busy={busy}
-          onFreeze={(label) => run("freeze", async () => { const frozen = await freeze(label); toast("success", `« ${frozen.label} » figée.`); })}
-          onTest={onTest}
-          onExport={(id) => void run(`export:${id}`, () => downloadExport(projectId, id))}
-          onDelete={(item) => setToDelete({ kind: "version", id: item.id, name: item.label })} />
-      </details>
       <ConfirmDialog open={toDelete !== null} title={toDelete?.kind === "test" ? "Supprimer ce test ?" : "Supprimer cette version ?"} confirmLabel="Supprimer" onCancel={() => setToDelete(null)}
         onConfirm={() => void run("delete", async () => {
           if (!toDelete) return;
@@ -263,8 +233,8 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
           await load();
         })}>
         {toDelete?.kind === "test"
-          ? <p>« {toDelete.name} » et toutes ses séances (clics, notes, résultats) seront effacés de ce poste.</p>
-          : <p>« {toDelete?.name} » ne pourra plus être montrée. Les résultats des séances restent, sans l’image des écrans. Les exports HTML déjà téléchargés restent utilisables.</p>}
+          ? <p>« {toDelete.name} » et tous ses résultats seront effacés de ce poste. Les fichiers de résultats qui arriveraient ensuite ne pourront plus être lus.</p>
+          : <p>« {toDelete?.name} » ne pourra plus être montrée. Les résultats restent, sans l’image des écrans. Les fichiers déjà envoyés restent utilisables.</p>}
       </ConfirmDialog>
     </main>
   );

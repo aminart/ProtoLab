@@ -4,7 +4,6 @@ import logoApp from "./assets/protolab.svg";
 import { EditorPage } from "./components/EditorPage";
 import { LibrariesPage } from "./components/LibrariesPage";
 import { ProjectsPage } from "./components/ProjectsPage";
-import { ParticipantPage } from "./components/tests/ParticipantPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { TestsPage } from "./components/TestsPage";
 import { useTheme } from "./components/useTheme";
@@ -17,13 +16,11 @@ import { usePersistentState } from "./lib/usePersistentState";
 import { TestShell } from "./player/TestShell";
 import type { Model } from "./player/types";
 
-/** Window of a participant: /?seance=<project>.<session>, the prototype alone, without the app around it. */
-const PARTICIPANT = /^([a-z0-9_-]{1,64})\.([a-z0-9_-]{1,64})$/.exec(new URLSearchParams(window.location.search).get("seance") ?? "");
 
 export default function App() {
   return (
     <ToastProvider>
-      {PARTICIPANT ? <ParticipantPage projectId={PARTICIPANT[1]} sessionId={PARTICIPANT[2]} /> : <Workspace />}
+      <Workspace />
     </ToastProvider>
   );
 }

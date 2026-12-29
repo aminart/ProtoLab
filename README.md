@@ -19,7 +19,7 @@ L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le 
 - **Liens automatiques** (menu **…**) : les boutons sans lien Figma sont reliés d’après le plan. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la fenêtre ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
 - **Actions en un clic** : dans le panneau de droite, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une fenêtre, envoyer le formulaire, montrer une variante de l’écran, supprimer la ligne, revenir, afficher un message).
 - **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Supprimer un écran, un import, des images, une bibliothèque ou un composant React s’annule aussi, par ces flèches ou par « Annuler » dans le message qui suit. L’import d’un fichier, lui, ne s’annule pas.
-- **Retrouver sa place** : chaque écran, vue, test et séance a son adresse. Le bouton Retour du navigateur revient à l’endroit précédent, et recharger la page n’en fait pas sortir.
+- **Retrouver sa place** : chaque écran, vue, test et participant a son adresse. Le bouton Retour du navigateur revient à l’endroit précédent, et recharger la page n’en fait pas sortir.
 - **Taille de l’aperçu** : quand l’écran dépasse la place disponible, « Ajuster » le montre en entier et « 100 % » à sa taille réelle. « Masquer les colonnes » (menu **…**) laisse toute la place à l’écran.
 
 ## Un prototype vivant
@@ -71,13 +71,15 @@ Limites :
 
 ## Tests utilisateurs
 
-L’onglet **Tests** travaille sur une version figée : tous les participants voient le même prototype.
+Le participant n’a pas besoin de ProtoLab : il reçoit un fichier, l’ouvre dans son navigateur et renvoie ses résultats.
 
-1. **Préparer** : le scénario et les tâches, à la main ou « Depuis le flow » Mapline (l’écran d’arrivée de chaque tâche est repris).
-2. **Séances** : « Nouvelle séance », puis « Ouvrir la fenêtre » pour le participant. Écrans, clics, clics à côté, clics sans effet et erreurs s’enregistrent ; l’observateur note, passe à la tâche suivante et indique la réussite. Terminer la séance au milieu d’une tâche demande son résultat. Si le prototype a changé depuis la version testée, ProtoLab le signale avant la séance.
-3. **Synthèse** : réussite et durée par tâche, clics à côté, notes, export CSV.
+1. **Écrire la consigne** (« Que doit faire le participant ? »), puis **Télécharger le test à envoyer**. Le même fichier sert pour tous les participants. « Voir le test » le montre sans rien enregistrer.
+2. **Le participant** ouvre le fichier sur un ordinateur (pas essayé sur téléphone), lit la consigne, utilise le prototype, dit ce qui l’a gêné, puis télécharge un petit fichier de résultats qu’il renvoie. S’il ferme la page en cours de test, il reprend à la même tâche.
+3. **Déposer les fichiers reçus** dans l’onglet : qui a réussi, là où ça coince (échecs, clics sans effet, saisies refusées, commentaires), et le détail de chaque participant, où l’on ajoute ses notes et où l’on corrige un résultat. Export CSV dans « Chiffres détaillés et export ».
 
-L’enregistrement se fait dans ProtoLab, sur ce poste. Un export HTML se teste à distance, mais n’enregistre rien.
+Une tâche est réussie quand le participant arrive sur l’écran choisi dans « Plus de réglages » ; sans écran choisi, c’est lui qui dit avoir terminé. On y règle aussi l’écran de départ, le chemin attendu, le profil et la situation. Un projet Mapline donne des tests tout prêts, « Partir de » l’un de ses flows : il reste à écrire les consignes.
+
+ProtoLab garde une copie du prototype à chaque envoi s’il a changé, et prévient dans les résultats quand les participants n’ont pas tous vu la même version. Rien ne part sur Internet : le fichier du participant enregistre les écrans vus et les clics dans son navigateur, jamais ce qui est tapé. Un fichier de résultats est vérifié avant d’être lu, et n’est compté qu’une fois.
 
 ## Mise en page dans ProtoLab
 

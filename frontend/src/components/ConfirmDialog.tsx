@@ -22,26 +22,6 @@ export function ConfirmDialog({
   );
 }
 
-/** A question with a few answers of equal weight, none of them given in advance. */
-export function ChoiceDialog({ choices, onChoose, children, ...dialog }: {
-  open: boolean;
-  title: string;
-  children: ReactNode;
-  choices: { id: string; label: string }[];
-  onChoose: (id: string) => void;
-  onCancel: () => void;
-}) {
-  return (
-    <Dialog {...dialog} body={children}>
-      {choices.map((choice) => (
-        <button key={choice.id} type="button" className="btn-secondary" onClick={() => onChoose(choice.id)}>
-          {choice.label}
-        </button>
-      ))}
-    </Dialog>
-  );
-}
-
 /** `body` explains, `children` are the answers; « Annuler » has the focus. */
 function Dialog({ open, title, body, onCancel, children }: { open: boolean; title: string; body: ReactNode; onCancel: () => void; children: ReactNode }) {
   const cancelRef = useRef<HTMLButtonElement>(null);

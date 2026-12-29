@@ -94,9 +94,9 @@ export function VersionsPanel({ versions, onFreeze, onTest, onExport, onDelete, 
     <div className="flex flex-col gap-3 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
         <Lock className="h-4 w-4 text-ink-subtle" aria-hidden />
-        <h2 className="text-sm font-bold text-ink">Figer une version</h2>
+        <h2 className="text-sm font-bold text-ink">Garder une version</h2>
       </div>
-      <p className="text-xs leading-normal text-ink-subtle">Avant une session de test : tous les participants verront exactement cette version, même si vous continuez à modifier le prototype.</p>
+      <p className="text-xs leading-normal text-ink-subtle">Une copie du prototype tel qu’il est, à rouvrir ou à exporter plus tard. ProtoLab en garde une tout seul à chaque test envoyé.</p>
       <div className="flex flex-wrap gap-2">
         <input
           aria-label="Nom de la version"
@@ -113,7 +113,7 @@ export function VersionsPanel({ versions, onFreeze, onTest, onExport, onDelete, 
             setLabel("");
           }}
         >
-          Figer
+          Garder
         </BusyButton>
       </div>
       {versions.map((version) => (
@@ -132,7 +132,7 @@ export function VersionsPanel({ versions, onFreeze, onTest, onExport, onDelete, 
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-soft btn-sm" onClick={() => onTest(version.id)}>
               <Play className="h-4 w-4" aria-hidden />
-              Mode test
+              Ouvrir
             </button>
             <BusyButton className="btn-ghost btn-sm" busy={busy === `export:${version.id}`} onClick={() => onExport(version.id)}>
               <Download className="h-4 w-4" aria-hidden />
