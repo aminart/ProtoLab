@@ -8,7 +8,7 @@ import { captureElement, compareWithReference } from "../lib/capture";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
 import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, Structure } from "../lib/types";
 import { ChatDock } from "./editor/ChatDock";
-import { currentTarget, findNode, findParent } from "./editor/describe";
+import { currentTarget, findNode, findParent, wiredTargets } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
 import { LayoutChanges, PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
@@ -24,7 +24,7 @@ import { LinkTray } from "./editor/LinkTray";
 import { Fold, Palette } from "./editor/Palette";
 import { useBlocks } from "./editor/useBlocks";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { LinkIdeas } from "./editor/LinkIdeas";
+import { LinkMap } from "./editor/LinkMap";
 import { FigmaStart } from "./FigmaStart";
 import { FirstScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
@@ -110,7 +110,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   // Bumped after « Annuler » : the views that keep their own copy reload it.
   const [revision, setRevision] = useState(0);
   const [componentsTodo, setComponentsTodo] = useState(0);
-  // The links offered after an import, or from the menu « … ».
+  // The map of the links, with those offered after an import; null: closed.
   const [ideas, setIdeas] = useState<LinkIdea[] | null>(null);
 
   const reload = useCallback(async () => {
@@ -124,9 +124,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         if (window.localStorage.getItem(seen) === null) {
           window.localStorage.setItem(seen, "1");
           show({ view: "screens" }, true);
-          // Links to offer first; else the prototype opens at once.
+          // Links to offer or to draw first; else the prototype opens at once.
           const { ideas: found } = await api.linkIdeas(projectId).catch(() => ({ ideas: [] }));
-          if (found.length) setIdeas(found);
+          const drawn = loadedModel.screens.filter((item) => item.root);
+          if (found.length || (drawn.length > 1 && !drawn.some((item) => wiredTargets(item).size))) setIdeas(found);
           else tryRef.current(null);
         }
       } catch {
@@ -148,11 +149,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   }, [projectId, view, revision]);
 
   const closeIdeas = useCallback(() => setIdeas(null), []);
-  const offerLinks = async () => {
+  const openLinks = async () => {
     try {
-      const { ideas: found } = await api.linkIdeas(projectId);
-      if (found.length) setIdeas(found);
-      else toast("info", "Aucun lien à proposer : les éléments reconnus mènent déjà quelque part.");
+      await blocks.flush();
+      setIdeas((await api.linkIdeas(projectId)).ideas);
     } catch (error) {
       toast("error", (error as Error).message);
     }
@@ -508,8 +508,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
     {ideas && (
-      <LinkIdeas projectId={projectId} model={model} ideas={ideas} onClose={closeIdeas}
-        onDone={async () => {
+      <LinkMap projectId={projectId} model={model} ideas={ideas} onClose={closeIdeas} onChanged={reload}
+        onAccepted={async () => {
           setIdeas(null);
           await reload();
           onTry(null);
@@ -524,6 +524,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         onRedo={() => void stepHistory(false)}
         onTry={() => void blocks.flush().then(() => onTry(screenId))}
         onView={(next) => {
+          setIdeas(null);
           setComponent(null);
           setView(next);
         }}
@@ -534,7 +535,6 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         onWide={view === "screens" ? () => setColumn(!column) : undefined}
         onChanged={reload}
         onRemoved={removed}
-        onLinks={() => void offerLinks()}
         onExport={(what) => void exportAs(what)}
         exporting={busy === "export:draft"}
       />, bar)}
@@ -587,6 +587,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           todo={warnings || treeTodo}
           onPick={pick}
           onTree={() => setView("tree")}
+          onLinks={() => void openLinks()}
           onChanged={reload}
           onFree={openFree}
           onAdded={() => void api.linkIdeas(projectId).then(({ ideas: found }) => found.length && setIdeas(found)).catch(() => undefined)}

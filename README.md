@@ -26,7 +26,7 @@ L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le 
 
 1. Dans Figma, ouvrir le plugin Proto Export, sélectionner ses écrans (ou rien, pour toute la page) et cliquer **Exporter**.
 2. Sur l’accueil de ProtoLab, déposer le fichier ou le dossier. Chaque fichier est reconnu à son contenu : écrans, images, bibliothèque, projet Mapline, données. Un fichier `.fig` ou des images seules ne suffisent pas : il faut l’export des écrans.
-3. **Relier vos écrans ?** propose où mènent les éléments sans lien : même nom qu’un écran, nom proche (« Réserver » → « Réservation confirmée »), écran suivant dans Figma pour « Valider » ou « Se connecter », détail pour les cartes d’une liste, retour. Tout se décoche et se change ; rien n’est relié avant « Relier et essayer ». Le menu **…** › **Proposer des liens** le rouvre.
+3. **Relier les écrans** montre tous les écrans côte à côte et leurs liens, en flèches. On tire une flèche d’un élément jusqu’à un écran, ou on clique l’un puis l’autre ; le rond au départ d’une flèche la retire. En pointillé, ProtoLab propose où mènent les éléments sans lien : même nom qu’un écran, nom proche (« Réserver » → « Réservation confirmée »), écran suivant dans Figma pour « Valider » ou « Se connecter », détail pour les cartes d’une liste, retour. Rien de proposé n’est relié avant « Relier et essayer ». La vue se rouvre depuis la colonne des écrans.
 
 ## Un prototype vivant
 

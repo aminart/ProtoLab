@@ -133,3 +133,20 @@ def test_the_label_above_a_field_gives_its_rule(client):
         {"id": "1:5", "name": "Input", "type": "FRAME", "children": [_text("1:6", "Placeholder", "nom@exemple.fr")]}]}])]))
     screen = client.get(f"/api/projects/{pid}/prototype").json()["screens"][0]
     assert screen["behaviors"]["fields"]["1:5"]["required"] is True
+
+
+def test_a_link_drawn_by_hand_keeps_what_the_button_does(client):
+    pid = _project(client, _export())
+    action = lambda: client.get(f"/api/projects/{pid}/prototype").json()
+    link = lambda target: client.post(f"/api/projects/{pid}/link-ideas", json={"links": [{"screen": "figma_1_1", "node": "1:9", "target": target}]})
+    read = lambda: next(screen for screen in action()["screens"] if screen["id"] == "figma_1_1")["behaviors"]["actions"]["1:9"]
+    link("figma_2_1")
+    link("figma_4_1")
+    assert (read()["type"], read()["target"]) == ("submit", "figma_4_1")
+    link("back")
+    assert (read()["type"], read()["target"]) == ("back", None)
+
+
+def test_the_menu_entry_of_the_screen_itself_leads_nowhere(client):
+    pid = _project(client, _export(screens=[_at(_frame("1:1", "Demandes", [_button("1:9", "Demandes")]), 0), _at(_frame("2:1", "Nouvelle demande", [_text("2:2", "Titre", "Demande")]), 500)]))
+    assert _ideas(client, pid) == []

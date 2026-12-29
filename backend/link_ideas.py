@@ -126,6 +126,9 @@ def ideas(model: dict[str, Any], boxes: dict[str, dict[str, float]] | None = Non
                         if screen.get("overlay") or at:
                             offer(node, text, "back", "revient en arrière")
                         return
+                # The entry of a menu for the screen one is on.
+                if normalize(text) == normalize(screen["name"]):
+                    return
                 exact = next((item for item in others if normalize(item["name"]) == normalize(text)), None)
                 if exact:
                     return offer(node, text, exact["id"], "même nom que l’écran")
@@ -195,7 +198,9 @@ def accept(project: dict[str, Any], model: dict[str, Any], chosen: list[dict[str
         behaviors = project.setdefault("behaviors", {}).setdefault(item["screen"], {})
         read = ((screen.get("behaviors") or {}).get("actions") or {}).get(item["node"]) or {}
         back = item["target"] == "back"
-        kind = "back" if back else "submit" if read.get("type") == "submit" else "navigate"
-        behaviors.setdefault("actions", {})[item["node"]] = {"type": kind, "target": None if back else item["target"], "entity": read.get("entity")}
+        kind = "back" if back else "navigate"
+        # An element that also deletes or changes the chosen item keeps doing it.
+        keeps = read if not back and read.get("type") in ("submit", "delete", "set") else {"entity": None}
+        behaviors.setdefault("actions", {})[item["node"]] = {**keeps, "type": keeps.get("type") or kind, "target": None if back else item["target"]}
         count += 1
     return count

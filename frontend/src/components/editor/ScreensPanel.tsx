@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { NewFreeScreen } from "./NewFreeScreen";
 import { ReimportDialog } from "./ReimportDialog";
 import type { Refusals, ReimportDiff } from "../../lib/types";
-import { Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Network, Search, SquarePlus } from "lucide-react";
+import { Cable, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Network, Search, SquarePlus } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ProjectOverview, Structure } from "../../lib/types";
@@ -23,7 +23,7 @@ const SEARCH_FROM = 10;
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Colonne de gauche : les écrans, un bouton « + » pour en créer ou en importer, et l'arbre. */
-export function ScreensPanel({ project, structure, current, todo, onPick, onTree, onChanged, linkOver, llmReady, onFree, onAdded }: {
+export function ScreensPanel({ project, structure, current, todo, onPick, onTree, onLinks, onChanged, linkOver, llmReady, onFree, onAdded }: {
   project: ProjectOverview;
   structure: Structure;
   current: string | null;
@@ -31,6 +31,8 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
   /** What is left to fix before a test, shown in the tree. */
   todo: number;
   onTree: () => void;
+  /** All the screens side by side, with the arrows between them. */
+  onLinks: () => void;
   onChanged: () => Promise<void>;
   /** The screen under the arrow pulled from an element of the preview (CanvasLayer reads « data-link-screen »). */
   linkOver: string | null;
@@ -260,7 +262,11 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
         )}
       </section>
 
-      <button type="button" className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onTree}>
+      <button type="button" className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onLinks}>
+        <Cable className="h-4 w-4" aria-hidden />
+        Relier les écrans
+      </button>
+      <button type="button" className="-mt-2 flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onTree}>
         <Network className="h-4 w-4" aria-hidden />
         Plan des écrans
         {todo > 0 && <span className="chip chip-warning px-2 py-0" title={plural(todo, "point à corriger", "points à corriger")}>{todo}<span className="sr-only"> à corriger</span></span>}

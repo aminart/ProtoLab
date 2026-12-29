@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cable, ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, PanelLeft, Play, Redo2, Settings2, Undo2, Users, Workflow } from "lucide-react";
+import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, PanelLeft, Play, Redo2, Settings2, Undo2, Users, Workflow } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { AutowireView, ProjectOverview, Structure } from "../../lib/types";
@@ -13,7 +13,7 @@ type Panel = "sources" | "profiles" | "settings" | "wiring";
  * À droite de la barre du haut : Annuler, Rétablir, « Essayer », et le menu « … » de tout ce qui sert
  * de temps en temps. C'est la seule barre de l'éditeur.
  */
-export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onLinks, onExport, exporting }: {
+export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onExport, exporting }: {
   project: ProjectOverview;
   structure: Structure;
   history: { undo: string[]; redo: string[] };
@@ -33,8 +33,6 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
   onWide?: () => void;
   onChanged: () => Promise<void> | void;
   onRemoved: (message: string) => Promise<void> | void;
-  /** Offers links for the elements that lead nowhere. */
-  onLinks: () => void;
   onExport: (what: "html" | "react") => void;
   exporting: boolean;
 }) {
@@ -72,7 +70,6 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
             <MenuEntry icon={<Files className={icon} />} onClick={() => setPanel("sources")}>Fichiers importés</MenuEntry>
             <MenuEntry icon={<Users className={icon} />} onClick={() => setPanel("profiles")}>Profils de test</MenuEntry>
             <MenuEntry icon={<Settings2 className={icon} />} onClick={() => setPanel("settings")}>Réglages du prototype</MenuEntry>
-            <MenuEntry icon={<Cable className={icon} />} onClick={() => { close(); onLinks(); }}>Proposer des liens</MenuEntry>
             <MenuEntry icon={<Workflow className={icon} />} onClick={() => setPanel("wiring")}>Liens automatiques</MenuEntry>
             {(onInteractions || onCompare || onWide) && <MenuLine />}
             {onInteractions && <MenuEntry icon={<ListChecks className={icon} />} onClick={() => { close(); onInteractions(); }}>Interactions de l’écran</MenuEntry>}
