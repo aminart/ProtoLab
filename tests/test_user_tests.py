@@ -105,7 +105,12 @@ def test_a_session_is_recorded_and_summed_up(client, ready):
     assert [quote["text"] for quote in out["quotes"]] == ["Rien compris", "Je cherchais le bouton"]
 
 
-def test_the_file_of_a_participant(client, ready):
+def test_the_file_of_a_participant(client, ready, tmp_path, monkeypatch):
+    import export_html
+
+    bundle = tmp_path / "protolab-player.js"
+    bundle.write_text("window.lecteur = 1;", encoding="utf-8")
+    monkeypatch.setattr(export_html, "player_bundle", lambda: bundle)
     base, version = ready
     test = client.post(f"{base}/tests", json={"version_id": version}).json()
     assert client.get(f"{base}/tests/{test['id']}/export").status_code == 422  # nothing to do yet
