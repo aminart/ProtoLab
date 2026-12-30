@@ -50,7 +50,14 @@ L’export HTML ouvert sur un téléphone remplit l’écran quand la maquette e
 - un bouton « Ajouter au panier » ou « Ajouter aux favoris » remplit la liste de l’écran « Panier » ou « Favoris », vide au départ. Les boutons + et –, « Retirer », le total, le nombre d’articles et la pastille du menu suivent ;
 - un écran « Panier vide » ou « Connexion erreur » s’affiche à la place de « Panier » ou « Connexion » quand c’est le cas.
 
-**Les cas particuliers.** Sélectionnez un bouton, puis « Ajouter un cas particulier » : si un champ ne contient pas la valeur attendue, ou si une liste est vide, le bouton affiche un message ou mène à un autre écran.
+- une carte « Prochain rendez-vous » ou « Dernière commande » suit la liste : elle change quand on ajoute ou annule ; les textes comme « 3 résultats » comptent ce qui est affiché ;
+- un champ « Rechercher », des puces « Tous · Cardiologie · Pédiatrie », un « Trier par » et les titres des colonnes agissent sur la liste de l’écran.
+
+**Les règles.** Sélectionnez un bouton, puis « Ajouter une règle », écrite en français : « Si motif est Suivi et praticien est Dr Martin, alors aller à Confirmation, sinon afficher « Choisissez un autre motif » ». La suite possible est proposée sous la phrase. Une règle compare des champs, des données et des variables, calcule (« total = quantité × prix ») et dit où aller. Un texte peut aussi afficher un calcul (Plus de réglages › Affiche).
+
+**Les gestes.** Sur un téléphone, tirer vers le bas actualise et balayer depuis le bord gauche revient en arrière. Dans « Plus de réglages › Gestes », balayer un élément ou le garder appuyé peut supprimer sa ligne ou mener à un écran.
+
+**Partager pour avis.** Dans le menu **…**, « Partager pour avis » télécharge un fichier HTML à envoyer. La personne l’essaie sans ProtoLab, touche un endroit pour le commenter, puis renvoie un petit fichier. Déposé dans **…** › Commentaires, il montre chaque commentaire à sa place sur son écran. Rien ne passe par un serveur.
 
 ## Réimporter depuis Figma
 
@@ -152,7 +159,7 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 
 Chaque réglage est vérifié, s’inscrit dans l’historique des demandes et s’annule comme une demande.
 
-**Taper dans un champ** : ProtoLab reconnaît un champ au nom de son calque (« Input », « Champ », « Recherche »…). Pour tout autre cadre, rectangle ou texte, sélectionnez-le et cochez **Champ à remplir** : on tape dedans dans Essayer, dans les tests et dans les exports. Le texte de la maquette sert d’exemple tant que rien n’est saisi. Décochez la case si ProtoLab a pris un simple cadre pour un champ. Le réglage reste après un réimport Figma. Un champ placé dans une liste reliée aux données ne se remplit pas.
+**Taper dans un champ** : ProtoLab reconnaît un champ au nom de son calque (« Input », « Champ », « Recherche »…) ou à son apparence : un cadre sous un libellé (« Adresse e-mail »), ou qui contient un exemple (« Rechercher un praticien… », « nom@exemple.fr », « •••• »). Un cadre cliquable reste un bouton. Pour tout autre cadre, rectangle ou texte, sélectionnez-le et cochez **Champ à remplir** : on tape dedans dans Essayer, dans les tests et dans les exports. Le texte de la maquette sert d’exemple tant que rien n’est saisi. Décochez la case si ProtoLab a pris un simple cadre pour un champ. Le réglage reste après un réimport Figma. Un champ placé dans une liste reliée aux données ne se remplit pas.
 
 **Annuler** : Ctrl+Z (⌘Z sur Mac) annule le dernier changement de l’écran, hors d’un champ de saisie.
 
@@ -179,7 +186,7 @@ Menu **… › Exporter le projet React** : un ZIP avec un projet Vite qui se la
 
 Ne sont pas repris : les animations, les états dessinés dans Figma (survol, focus, erreur, chargement), les interactions Figma au survol, au glissement et au clavier, les variables Figma, le glisser-déposer des listes, le second format d’un écran et les scénarios de test. Le README du projet le rappelle.
 
-Pas encore dans le projet React : le panier qui se remplit et les cas particuliers. L’export HTML les a.
+Pas encore dans le projet React : le panier qui se remplit, les tableaux, la recherche et le tri, les règles, les calculs et les gestes. L’export HTML les a.
 
 ## Ce qui passe par le modèle IA
 
@@ -298,6 +305,8 @@ Un projet alimenté par le plugin Figma (son export « JSON de l’API Figma »)
 - **Données** : un conteneur `{{commandes[]}}` est une liste répétée pour chaque élément ; ses textes `{{montant}}` sont les champs ; un texte `{{client.nom}}` affiche une donnée. Les valeurs de la maquette sont le jeu de données de départ. Un formulaire dont les champs sont ceux d’une liste de l’écran suivant **ajoute un élément** à cette liste.
 - **Données et saisie** (étape du parcours) : ce qui a été lu dans Figma, écran par écran ; le jeu de données, à garder, **générer avec l’IA** (à partir des valeurs de la maquette et du document de contexte) ou importer. « Revenir aux valeurs de la maquette » annule une génération.
 
+- **Lignes dessinées une par une** : dans une vraie maquette, chaque ligne a souvent ses propres calques et ses propres liens. ProtoLab en fait aussi un tableau (« Cardiologie · Bâtiment A » donne deux colonnes), à modifier dans « Données et saisie ». Une ligne ajoutée prend le dessin de celle qui lui ressemble le plus. Une ligne dont les textes sont des variables Figma (« Nouvelle réservation ») se répète pour chaque élément créé pendant l’essai. Limites : ces tableaux ne sont pas repris par l’export React, et un détail qui n’est pas dans le tableau reste celui de la maquette.
+- **D’une visite à l’autre** : le prototype garde ses données sur l’appareil, jusqu’à « Réinitialiser » ; pas dans un test utilisateur, où chaque participant part de zéro. Modifier la maquette ou ses données le fait repartir du début.
 - **Listes riches** : des éléments qui diffèrent aussi par une photo, une icône, une couleur ou une variante (badge « Validé » vert, « En attente » orange) restent fidèles : chaque donnée montre ceux de l’élément de la maquette qui lui ressemble le plus.
 - **Glisser et carrousels** : l’interaction « glisser » de Figma est un vrai geste (swipe) ; une rangée qui défile horizontalement s’aimante, et se glisse aussi à la souris.
 - **Variables et conditions Figma** : « définir la variable », « si / sinon », changement de mode (clair / sombre) ; textes, visibilité et couleurs liés à des variables. Le plugin envoie les variables utilisées.

@@ -8,6 +8,8 @@ import { interactions, wiredTargets, type InteractionRow } from "./describe";
 
 const GROUPS: { kind: InteractionRow["kind"]; title: string }[] = [
   { kind: "actions", title: "Clics" },
+  { kind: "rules", title: "Règles" },
+  { kind: "gestures", title: "Gestes" },
   { kind: "figma", title: "Liens venus de Figma" },
   { kind: "fields", title: "Champs" },
   { kind: "lists", title: "Listes" },

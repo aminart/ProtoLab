@@ -3,6 +3,7 @@ the texts, the names of the screens and their order in Figma. Without a model; n
 before the user accepts."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from context_reader import normalize
@@ -104,6 +105,7 @@ def ideas(model: dict[str, Any], boxes: dict[str, dict[str, float]] | None = Non
         at = position.get(screen["id"])
         following = order[at + 1] if at is not None and at + 1 < len(order) else None
         lists = behaviors.get("lists") or {}
+        words_shown = {normalize(item.get("text") or "") for item in iter_nodes(screen["root"])}
         groups = {group["container"]: group["template"] for group in screen.get("groups") or []}
 
         def offer(node: dict[str, Any], label: str, target: str, reason: str) -> None:
@@ -115,6 +117,8 @@ def ideas(model: dict[str, Any], boxes: dict[str, dict[str, float]] | None = Non
             if any(_clicks(child, behaviors) for child in iter_nodes(node)):
                 return walk(node)
             text = _texts(node)
+            if re.fullmatch(r"\d{1,2}\s+\S.*", text or "") and node.get("role") != "button" and node.get("children"):
+                return  # « 4 Confirmation », a step still to come: a link would skip the others
             if _is_back_icon(node):
                 if screen.get("overlay") or at:
                     offer(node, "Flèche retour" if not screen.get("overlay") else "Fermer", "back", "icône de retour")
@@ -122,7 +126,8 @@ def ideas(model: dict[str, Any], boxes: dict[str, dict[str, float]] | None = Non
             holder = node.get("role") == "button" or node.get("component")
             if text and len(text) <= ENOUGH:
                 if _starts_with(text, BACK_WORDS):
-                    if holder or node.get("type") == "text":
+                    # « Aller », « Retour »: the two ways of a journey, not a way back.
+                    if holder or (node.get("type") == "text" and "aller" not in words_shown):
                         if screen.get("overlay") or at:
                             offer(node, text, "back", "revient en arrière")
                         return

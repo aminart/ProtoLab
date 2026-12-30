@@ -20,8 +20,8 @@ import folder_sort
 import fonts
 import link_ideas
 import project_store as store
-from data_import import DataError, read_data_file
-from ai_enrichment import analyze_context, enrich_screen
+from data_import import DataError, edited_records, read_data_file
+from ai_enrichment import KINDS, analyze_context, enrich_screen
 from app_info import APP_ID, APP_NAME, VERSION
 from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
@@ -32,6 +32,7 @@ from openai_client import ModelAnswerError, get_missing_settings, get_model_name
 import removals
 import compose_api
 import screen_homes
+import lost_values
 import recreated
 import reimport_choice
 import screen_match
@@ -44,6 +45,7 @@ import layout as layout_ops
 from prototype_builder import Assembly, _chosen_mapline, assemble, build_model, figma_summary, spec_title
 from settings_api import router as settings_router
 from figma_reader import iter_nodes
+from comments_api import router as comments_router
 from user_tests_api import router as user_tests_router
 
 FRONTEND_DIST = frontend_dist_dir()
@@ -51,6 +53,7 @@ FRONTEND_DIST = frontend_dist_dir()
 app = FastAPI(title="ProtoLab API", version=VERSION)
 app.include_router(settings_router)
 app.include_router(user_tests_router)
+app.include_router(comments_router)
 app.include_router(compose_api.router)
 
 # The changes « Annuler » can take back, named for the user.
@@ -440,6 +443,7 @@ def _recognised(project: dict[str, Any], uploads: list[UploadFile], current: dic
     for upload in uploads:
         try:
             payloads.append(json.loads(_read_upload(upload)))
+            lost_values.restore(payloads[-1])
         except ValueError:
             payloads.append(None)
     same = recreated.recognise(current, [part for payload in payloads if payload is not None for _, part in _split_export("", payload)], project.get("figma_same")) if current else {}
@@ -589,6 +593,9 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
 
             _embedded_images(project, {key: payload.get(key) for key in ("images", "renders")})
             figma_data.store_variables(project, payload)
+            flows = [str(item.get("screenId")) for item in payload.get("flows") or [] if isinstance(item, dict) and item.get("screenId")]
+            if flows:
+                project["figma_flows"] = flows
             sent = left_out = 0
             for export_name, part in _split_export(name, payload):
                 chosen = reimport_choice.choose(part, current, choices) if choices else part
@@ -1124,7 +1131,7 @@ def set_autowire(project_id: str, payload: AutowirePayload) -> dict[str, Any]:
 
 # --- Settings of the prototype and its variables -------------------------------------------------
 
-PROTOTYPE_DEFAULTS = {"transition": "slide", "loading": True, "loading_ms": 800}
+PROTOTYPE_DEFAULTS = {"transition": "slide", "loading": True, "loading_ms": 800, "gestures": True}
 
 
 def _settings(project: dict[str, Any]) -> dict[str, Any]:
@@ -1135,6 +1142,7 @@ class SettingsPayload(BaseModel):
     transition: str | None = None
     loading: bool | None = None
     loading_ms: int | None = None
+    gestures: bool | None = None
 
 
 @app.get("/api/projects/{project_id}/settings")
@@ -1153,6 +1161,8 @@ def put_settings(project_id: str, payload: SettingsPayload) -> dict[str, Any]:
         settings["transition"] = payload.transition
     if payload.loading is not None:
         settings["loading"] = payload.loading
+    if payload.gestures is not None:
+        settings["gestures"] = payload.gestures
     if payload.loading_ms is not None:
         settings["loading_ms"] = max(200, min(payload.loading_ms, 5000))
     project["prototype"] = settings
@@ -1386,7 +1396,7 @@ def structure(project_id: str) -> dict[str, Any]:
         "screens": [
             {**screen, "frame_name": (result.frames.get(screen["frame"] or "") or {}).get("name"),
              "enriched": behaviors.get(screen["id"], {}).get("at"),
-             "behavior_counts": {key: len(behaviors.get(screen["id"], {}).get(key) or {}) for key in ("fields", "actions", "lists", "bindings", "visibility")}}
+             "behavior_counts": {key: len(behaviors.get(screen["id"], {}).get(key) or {}) for key in KINDS}}
             for screen in result.screens
         ],
         "start": result.start,
@@ -1887,6 +1897,29 @@ def rename_data(project_id: str, entity: str, payload: LabelsPayload) -> dict[st
     return {"ok": True}
 
 
+class RecordsPayload(BaseModel):
+    records: list[dict[str, Any]]
+
+
+@app.put("/api/projects/{project_id}/data/{entity}")
+def write_data(project_id: str, entity: str, payload: RecordsPayload) -> dict[str, Any]:
+    """The records of an object, edited in its table. Each keeps its id, so the row drawn for it in the mockup."""
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    known = next((item for item in model["entities"] if item["name"] == entity), None)
+    if known is None:
+        raise HTTPException(status_code=404, detail="Objet introuvable.")
+    records = edited_records(known, payload.records)
+    analysis = project.get("analysis") or {"entities": [], "seed": {}, "profiles": []}
+    if not any(item["name"] == entity for item in analysis.get("entities") or []):
+        analysis["entities"] = [*(analysis.get("entities") or []), {key: value for key, value in known.items() if key != "from_figma"}]
+    analysis["seed"] = {**(analysis.get("seed") or {}), entity: records}
+    analysis["at"] = store.now()
+    project["analysis"] = analysis
+    store.save_project(project)
+    return {"analysis": _analysis_summary(project), "records": records}
+
+
 class GeneratePayload(BaseModel):
     count: int = 12
 
@@ -2080,6 +2113,21 @@ def export_test(project_id: str, test_id: str) -> Response:
     except PlayerMissing as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     filename = f"test-{_safe_filename(test['name'], 'prototype')}.html"
+    return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/projects/{project_id}/export-review")
+def export_review(project_id: str) -> Response:
+    """The prototype as it is now, to send to someone who comments on its screens."""
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    if not model["screens"]:
+        raise HTTPException(status_code=400, detail="Aucun écran à partager : ajoutez-en un d’abord.")
+    try:
+        content = build_html(_embed_images(project_id, model), project["name"], review={"project": project_id, "copy": store.new_id()})
+    except PlayerMissing as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    filename = f"{_safe_filename(project['name'], 'prototype')}-a-commenter.html"
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import reimport_choice
+from ai_enrichment import KINDS
 from components import catalog
 from figma_reader import iter_nodes
 from wording import plural
@@ -29,7 +30,7 @@ def _label(node: dict[str, Any]) -> str:
 def _behaviour_nodes(behaviors: dict[str, Any]) -> dict[str, str]:
     """Node id → kind of behaviour set on it."""
     nodes = {}
-    for kind in ("fields", "actions", "lists", "bindings", "visibility"):
+    for kind in KINDS:
         for node_id in (behaviors.get(kind) or {}):
             nodes[node_id] = kind
     return nodes

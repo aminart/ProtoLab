@@ -441,7 +441,7 @@ class ScreenWriter:
         if not binding:
             return None
         # The basket that fills up stays as drawn in the React project (see the README).
-        if binding.get("live") or binding.get("first"):
+        if binding.get("live") or binding.get("first") or binding.get("digest") or binding["entity"] == "calcul":
             return None
         entity, field = binding["entity"], binding.get("field")
         if entity == "saisie":

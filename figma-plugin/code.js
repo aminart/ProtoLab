@@ -554,6 +554,24 @@ function restGeometry(list) {
 function dataUrl(bytes) {
   return 'data:' + sniff(bytes).mime + ';base64,' + figma.base64Encode(bytes);
 }
+// L'export JSON_REST_V1 rend vides (null) les textes des interactions « définir une variable » et des
+// conditions : ils sont repris dans le calque.
+function hasEmpty(value) {
+  if (Array.isArray(value)) return value.some(hasEmpty);
+  if (!value || typeof value !== 'object') return false;
+  if (value.type === 'STRING' && value.value === null) return true;
+  return Object.keys(value).some(function (key) { return hasEmpty(value[key]); });
+}
+function fillEmpty(rest, live) {
+  if (!rest || !live || typeof rest !== 'object' || typeof live !== 'object') return;
+  if (Array.isArray(rest)) {
+    if (Array.isArray(live) && live.length === rest.length) rest.forEach(function (item, i) { fillEmpty(item, live[i]); });
+    return;
+  }
+  if (rest.type && live.type && rest.type !== live.type) return;
+  if (rest.type === 'STRING' && rest.value === null && typeof live.value === 'string') { rest.value = live.value; return; }
+  Object.keys(rest).forEach(function (key) { fillEmpty(rest[key], live[key]); });
+}
 async function enrichRest(doc, info) {
   var stack = [doc];
   while (stack.length) {
@@ -562,6 +580,16 @@ async function enrichRest(doc, info) {
     (n.interactions || []).forEach(function (i) {
       (i.actions || []).forEach(function (a) { if (a && a.destinationId) info.destinations.add(a.destinationId); });
     });
+    if (hasEmpty(n.interactions)) {
+      try {
+        var source = await figma.getNodeByIdAsync(n.id);
+        fillEmpty(n.interactions, (source && source.reactions || []).map(function (r) {
+          return { trigger: r.trigger, actions: r.actions || (r.action ? [r.action] : []) };
+        }));
+      } catch (e) {
+        info.warnings.push('Unreadable interactions: ' + n.name);
+      }
+    }
     if (n.transitionNodeID) info.destinations.add(n.transitionNodeID);
     if (REST_SHAPES.indexOf(n.type) >= 0 && !n.fillGeometry) {
       try {
@@ -692,6 +720,7 @@ async function runRestExport(options) {
       name: figma.root.name,
       source: { fileName: figma.root.name, fileKey: fileKey, page: figma.currentPage.name, exportedAt: new Date().toISOString(), plugin: 'Proto Export' },
       screens: Object.keys(nodes).map(function (id) { return { id: id, name: names[id] }; }),
+      flows: (figma.currentPage.flowStartingPoints || []).map(function (fl) { return { name: fl.name, screenId: fl.nodeId }; }),
       nodes: nodes,
       variables: await referencedVariables(nodes),
       images: images,

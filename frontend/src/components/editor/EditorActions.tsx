@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, PanelLeft, Play, Redo2, Settings2, Undo2, Users, Workflow } from "lucide-react";
+import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, MessageSquare, PanelLeft, Play, Redo2, Send, Settings2, Undo2, Users, Workflow } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { AutowireView, ProjectOverview, Structure } from "../../lib/types";
@@ -13,14 +13,14 @@ type Panel = "sources" | "profiles" | "settings" | "wiring";
  * À droite de la barre du haut : Annuler, Rétablir, « Essayer », et le menu « … » de tout ce qui sert
  * de temps en temps. C'est la seule barre de l'éditeur.
  */
-export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onExport, exporting, missingFonts }: {
+export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onExport, onShare, comments, exporting, missingFonts }: {
   project: ProjectOverview;
   structure: Structure;
   history: { undo: string[]; redo: string[] };
   onUndo: () => void;
   onRedo: () => void;
   onTry: () => void;
-  onView: (view: "components" | "data") => void;
+  onView: (view: "components" | "data" | "comments") => void;
   /** Components whose states are still to check. */
   componentsTodo: number;
   /** Absent when no screen is shown. */
@@ -34,6 +34,10 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
   onChanged: () => Promise<void> | void;
   onRemoved: (message: string) => Promise<void> | void;
   onExport: (what: "html" | "react") => void;
+  /** The prototype as a file to comment on. */
+  onShare: () => void;
+  /** Comments received, still to handle. */
+  comments: number;
   exporting: boolean;
   missingFonts: string[];
 }) {
@@ -76,6 +80,9 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
             {onInteractions && <MenuEntry icon={<ListChecks className={icon} />} onClick={() => { close(); onInteractions(); }}>Interactions de l’écran</MenuEntry>}
             {onCompare && <MenuEntry icon={<Layers className={icon} />} onClick={() => { close(); onCompare(); }}>Comparer à Figma</MenuEntry>}
             {onWide && <MenuEntry icon={<PanelLeft className={icon} />} onClick={() => { close(); onWide(); }}>{wide ? "Afficher les colonnes" : "Masquer les colonnes"}</MenuEntry>}
+            <MenuLine />
+            <MenuEntry icon={<Send className={icon} />} disabled={exporting} onClick={() => { close(); onShare(); }}>Partager pour avis</MenuEntry>
+            <MenuEntry icon={<MessageSquare className={icon} />} note={comments > 0 && <span className="chip px-2 py-0" title="À traiter">{comments}</span>} onClick={() => { close(); onView("comments"); }}>Commentaires</MenuEntry>
             <MenuLine />
             <MenuEntry icon={<Download className={icon} />} disabled={exporting} onClick={() => { close(); onExport("html"); }}>Exporter en HTML</MenuEntry>
             <MenuEntry icon={<Code2 className={icon} />} disabled={exporting} onClick={() => { close(); onExport("react"); }}>Exporter le projet React</MenuEntry>

@@ -95,7 +95,7 @@ export function describeCondition(condition: Condition, profiles: Map<string, st
 }
 
 export interface InteractionRow {
-  kind: "actions" | "fields" | "lists" | "bindings" | "visibility" | "figma";
+  kind: "actions" | "fields" | "lists" | "bindings" | "visibility" | "rules" | "gestures" | "figma";
   key: string;
   label: string;
   type: string;
@@ -113,8 +113,13 @@ export function interactions(screen: Screen, names: Map<string, string>, profile
   for (const [key, rule] of Object.entries(screen.behaviors.fields ?? {})) rows.push({ kind: "fields", key, ...label(key), description: describeField(rule) });
   for (const [key, list] of Object.entries(screen.behaviors.lists ?? {})) rows.push({ kind: "lists", key, ...label(key), description: describeList(list, names) });
   for (const [key, binding] of Object.entries(screen.behaviors.bindings ?? {})) {
-    const description = binding.aggregate === "count" ? `affiche le nombre de ${binding.entity}` : binding.aggregate === "sum" ? `affiche le total de ${binding.entity}.${binding.field}` : `affiche ${binding.entity}.${binding.field}`;
+    const description = binding.entity === "calcul" ? `affiche ${binding.formula}` : binding.aggregate === "count" ? `affiche le nombre de ${binding.entity}` : binding.aggregate === "sum" ? `affiche le total de ${binding.entity}.${binding.field}` : `affiche ${binding.entity}.${binding.field}`;
     rows.push({ kind: "bindings", key, ...label(key), description });
+  }
+  for (const [key, item] of Object.entries(screen.behaviors.rules ?? {})) rows.push({ kind: "rules", key, ...label(key), description: item.lines.join(" · ") });
+  const gestures = { left: "balayé à gauche", right: "balayé à droite", hold: "appuyé longtemps" };
+  for (const [key, item] of Object.entries(screen.behaviors.gestures ?? {})) {
+    rows.push({ kind: "gestures", key, ...label(key), description: Object.entries(item).map(([name, does]) => `${gestures[name as keyof typeof gestures]} : ${does.type === "delete" ? "supprime la ligne" : does.type === "back" ? "revient" : `mène à ${names.get(does.target ?? "") ?? ""}`}`).join(" · ") });
   }
   for (const [key, condition] of Object.entries(screen.behaviors.visibility ?? {})) rows.push({ kind: "visibility", key, ...label(key), description: describeCondition(condition, profiles) });
   // Items of a list bound to the data are replaced by the data: only its first item (the template) counts.

@@ -22,6 +22,7 @@ from ai_enrichment import slug
 from context_reader import normalize
 from data_import import DATE, EMAIL, DataError, _number, build_entity
 from figma_reader import repeat_groups
+import drawn_tables
 from memory import own_list_name
 
 BINDING = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
@@ -174,6 +175,7 @@ class Harvest:
         return result
 
 
+EVERY = re.compile(r"^(tous|toutes|tout|all)\b")
 SUMMARY = re.compile(r"^(sous )?total( (ttc|ht|general|a payer))?$|^subtotal$")
 HANDLE = re.compile(r"\b(drag|handle|grip|grabber|poignee|reorder|reordonner|deplacer|glisser|drag indicator|dots six)\b")
 GENERIC_CONTAINER = re.compile(r"^(frame|group|groupe|container|conteneur|liste|list|items?|content|contenu|auto layout|stack|wrapper|section|body|rows?)\s*\d*$")
@@ -243,6 +245,18 @@ def _guess_field(values: list[str], index: int) -> str:
     return f"texte_{index + 1}"
 
 
+def _is_filter(root: dict[str, Any], container: dict[str, Any], columns: list[list[str]]) -> bool:
+    """Short labels side by side, « Tous » or the values shown elsewhere on the screen."""
+    if any(len(row) != 1 or not row[0] or len(row[0]) > 32 for row in columns):
+        return False
+    labels = [normalize(row[0]) for row in columns]
+    if any(EVERY.match(label) for label in labels):
+        return True
+    inside = {id(node) for node in _walk(container)}
+    elsewhere = [normalize(text.get("text") or "") for text in _texts(root) if id(text) not in inside]
+    return sum(any(re.search(rf"(?<!\w){re.escape(label)}(?!\w)", text) for text in elsewhere) for label in labels if len(label) > 2) >= 2
+
+
 def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest", behaviors: dict[str, dict[str, Any]], taken: set[int]) -> None:
     """Lists found without any naming in Figma: elements repeated in a container, that differ by their
     texts only. Their texts become the fields of an object named after the container (or the screen)."""
@@ -259,13 +273,15 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
             continue
         # Often only the first card is linked in Figma: the others lead to the same screen.
         targets = {_navigation_target(item) for item in items} - {None}
-        if len(targets) > 1:
+        if len(targets) > 1 or drawn_tables.is_menu(items):
             continue  # a menu: each item leads somewhere else
         columns = [[str(text.get("text") or "").strip() for text in _texts(item)] for item in items]
         if all(len(set(column)) <= 1 for column in zip(*columns)):
             continue  # the same texts everywhere: decoration, not data
         if any(SUMMARY.match(normalize(value)) for row in columns for value in row):
             continue  # « Livraison 5 € », « Total 126 € »: the sum of a list, not a list
+        if not targets and _is_filter(root, container, columns):
+            continue  # « Tous · Cardiologie · Pédiatrie »: acts on the list beside it (living_data.py)
         fields: dict[str, str] = {}
         names: list[str] = []
         for index, text in enumerate(template_texts):
@@ -467,11 +483,25 @@ def _bind_details(screens: list[dict[str, Any]]) -> None:
                 waiting += _next_screens(by_id[following])
 
 
+def _bind_rows(screens: list[dict[str, Any]]) -> None:
+    """The same for the rows drawn one by one (drawn_tables.py): the screen they open follows the one clicked."""
+    by_id = {screen["id"]: screen for screen in screens if screen.get("root")}
+    for screen in list(by_id.values()):
+        nodes = {node["id"]: node for node in _walk(screen["root"])}
+        for table in ((screen.get("behaviors") or {}).get("tables") or {}).values():
+            drawn = [row for row in table["rows"] if row.get("record")]
+            rows, items = [row["values"] for row in drawn], [nodes[row["node"]] for row in drawn]
+            for target in dict.fromkeys(target for item in items for node in _walk(item) if (target := _navigation_target(node))):
+                there = ((by_id.get(target) or {}).get("behaviors") or {}).get("tables") or {}
+                if target in by_id and target != screen["id"] and not any(other["entity"] == table["entity"] for other in there.values()):
+                    _bind_screen(by_id[target], table["entity"], rows, items, None)
+
+
 def _bind_screen(screen: dict[str, Any], entity: str, rows: list[dict[str, str]], items: list[dict[str, Any]], drawn: int | None) -> int | None:
     """Ties the texts and photos of a screen to the item it was drawn for; returns the place of that item
     in the list, None when the screen says nothing of any of them."""
     behaviors = screen.setdefault("behaviors", {})
-    inside = {id(node) for container in _walk(screen["root"]) if container["id"] in (behaviors.get("lists") or {}) for node in _walk(container)}
+    inside = {id(node) for container in _walk(screen["root"]) if container["id"] in {**(behaviors.get("lists") or {}), **(behaviors.get("tables") or {})} for node in _walk(container)}
     texts, pictures = [], []
 
     def collect(node: dict[str, Any]) -> None:
@@ -495,6 +525,10 @@ def _bind_screen(screen: dict[str, Any], entity: str, rows: list[dict[str, str]]
             part = None if whole else max((field for field, value in row.items() if _shows(text, value)), key=lambda field: len(row[field]), default=None)
             if whole or part:
                 found[node["id"]] = {"entity": entity, "field": whole or part, "chosen": True, **({"part": row[part]} if part else {})}
+                # « Lundi 4 janvier 2027 à 09:30 » says two of them.
+                others = [field for field, value in row.items() if part and field != part and value != row[part] and (_shows(text, value) or re.fullmatch(r"\d{1,2}[:h]\d{2}", value) and value in text)]
+                if others:
+                    found[node["id"]]["parts"] = [{"field": field, "part": row[field]} for field in others]
         return found
 
     def telling(index: int, found: dict[str, dict[str, Any]]) -> int:
@@ -557,7 +591,8 @@ def _select_options(screens: list[dict[str, Any]], harvest: Harvest, analysis: d
                 rule["options"] = values.get(rule.get("field") or "", [])[:30]
 
 
-def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool = False) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool = False, variables: dict[str, Any] | None = None,
+          lasting: list[str] | None = None) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
     """Adds the Figma behaviours to the screens of the model. Returns the objects found in the mockups
     (those not already defined by an analysis or an import) and their starting records."""
     harvest = Harvest()
@@ -566,8 +601,14 @@ def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool 
     for screen in screens:
         if screen["id"] in derived:
             screen["behaviors"] = _merge(derived[screen["id"]], screen.get("behaviors") or {})
+    tables: list[dict[str, Any]] = []
+    rows: dict[str, list[dict[str, Any]]] = {}
     if direct:
+        tables, rows, kept = drawn_tables.apply(screens, variables or {}, set(harvest.order) | {FORM})
+        if lasting is not None:
+            lasting += kept
         _bind_details(screens)
+        _bind_rows(screens)
     known = {entity["name"] for entity in analysis.get("entities") or []}
     _select_options(screens, harvest, analysis)
     entities, seed = [], {}
@@ -577,6 +618,10 @@ def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool 
             continue
         entities.append({**item["entity"], "from_figma": True})
         seed[name] = item["records"]
+    for entity in tables:
+        if entity["name"] not in known:
+            entities.append(entity)
+            seed[entity["name"]] = rows[entity["name"]]
     return entities, seed
 
 
@@ -592,7 +637,7 @@ DATA_SYSTEM = (
 
 
 def data_prompt(model: dict[str, Any], context: str | None, count: int) -> str:
-    listed = {listing["entity"] for screen in model.get("screens") or [] for listing in ((screen.get("behaviors") or {}).get("lists") or {}).values()}
+    listed = {listing["entity"] for screen in model.get("screens") or [] for kind in ("lists", "tables") for listing in ((screen.get("behaviors") or {}).get(kind) or {}).values()}
     lines = []
     for entity in model.get("entities") or []:
         fields = ", ".join(f"{field['name']} ({field['type']}{': ' + ' / '.join(field['options']) if field.get('options') else ''})" for field in entity["fields"])

@@ -376,11 +376,11 @@ def delete_version(project_id: str, version_id: str) -> None:
         (project_dir(project_id) / "versions" / f"{version_id}.json").unlink(missing_ok=True)
 
 
-# --- User tests and their sessions: one file each, out of the reach of « Annuler » ---------------
+# --- User tests, their sessions and the comments received: one file each, out of the reach of « Annuler » ---------------
 
 
 def _record_path(project_id: str, folder: str, record_id: str) -> Path:
-    if folder not in ("tests", "sessions") or not SAFE_ID.match(record_id):
+    if folder not in ("tests", "sessions", "comments") or not SAFE_ID.match(record_id):
         raise NotFound(record_id)
     return project_dir(project_id) / folder / f"{record_id}.json"
 

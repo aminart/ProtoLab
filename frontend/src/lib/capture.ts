@@ -37,7 +37,7 @@ async function offscreen<T>(model: Model, screen: Screen, mode: "test" | "edit",
   document.body.appendChild(box);
   const root = createRoot(box);
   try {
-    root.render(createElement(Player, { model, initialScreen: screen.id, mode }));
+    root.render(createElement(Player, { model, initialScreen: screen.id, mode, asDrawn: true }));
     await nextFrame();
     await nextFrame();
     await new Promise((resolve) => setTimeout(resolve, 60));

@@ -4,6 +4,29 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.7.1] — 2026-12-30
+
+### Ajouté
+- **Données cohérentes partout** : une carte « Prochain rendez-vous » ou « Dernière commande » suit les ajouts et les annulations, et « 3 résultats » compte ce qui est vraiment affiché.
+- **Chercher, filtrer, trier** : le champ « Rechercher », les puces, « Trier par » et les titres des colonnes de la maquette agissent sur la liste, sans rien régler.
+- **Règles en français** : « Si motif est Suivi et praticien est Dr Martin, alors aller à Confirmation ». La suite de la phrase est proposée. Les règles savent aussi calculer, et un texte peut afficher un calcul. Elles remplacent « Ajouter un cas particulier » ; les cas déjà créés restent.
+- **Gestes du téléphone** : tirer pour actualiser, balayer depuis le bord pour revenir, balayer un élément ou le garder appuyé.
+- **Partager pour avis** : un fichier à envoyer, sur lequel on touche un endroit pour le commenter. Les commentaires reçus s’affichent à leur place, écran par écran, dans le menu « … ».
+- **Champs détectés tout seuls** : un cadre dessiné comme un champ (sous un libellé, ou avec un exemple comme « nom@exemple.fr ») se remplit dès l’import, quel que soit le nom de son calque.
+- **Tableaux de données** : les lignes dessinées une par une dans Figma (praticiens, rendez-vous, documents) deviennent des tableaux dans « Données et saisie ». On y change, ajoute ou supprime une ligne, et les écrans suivent, avec le dessin, les liens et les filtres de la maquette.
+- **Plusieurs réservations** : une ligne « Nouvelle réservation » faite de variables Figma se répète pour chaque réservation. Un élément ajouté a son propre détail et s’annule seul.
+- **Le prototype garde ses données** sur l’appareil d’une visite à l’autre, jusqu’à « Réinitialiser ». Jamais les mots de passe, et jamais dans un test utilisateur.
+
+### Corrigé
+- **Bordures** : l’épaisseur que Figma compte dans la mise en page prend sa place. Les écrans ne se tassent plus de quelques pixels du haut vers le bas.
+- **Blocs cachés dans Figma** par une variable : ils sont pâles dans l’éditeur et ne comptent plus dans la comparaison à Figma.
+- **Textes perdus à l’export** : Figma vide les textes que les interactions mettent dans des variables (motif, date, heure). ProtoLab les retrouve dans l’élément cliqué, et le plugin les exporte désormais.
+- **Écran de départ** : celui du flow Figma, sinon l’écran de connexion, plutôt que le premier de la page.
+- **Mot de passe** : un cadenas dessiné avant le texte n’est plus pris pour l’œil qui affiche le mot de passe.
+- Une rangée de filtres (« Tous · … ») n’est plus prise pour une liste de données.
+- Un menu de cartes qui mènent à des écrans différents n’est plus pris pour une liste de données.
+- Les liens proposés ne sautent plus les étapes à venir d’un parcours et ne prennent plus « Aller / Retour » pour un retour en arrière.
+
 ## [0.7.0] — 2026-12-30
 
 ### Ajouté

@@ -511,6 +511,11 @@ def _sizing(node: dict[str, Any], axis: str, parent_mode: str | None) -> str:
 def _container_style(node: dict[str, Any]) -> dict[str, str]:
     css: dict[str, str] = {"display": "flex", "flexDirection": "row" if node["layoutMode"] == "HORIZONTAL" else "column"}
     padding = [float(node.get(key) or 0) for key in ("paddingTop", "paddingRight", "paddingBottom", "paddingLeft")]
+    if node.get("strokesIncludedInLayout") and _visible(node.get("strokes")):
+        # The border takes its room in the layout, as in CSS; here it is drawn as a shadow, which takes none.
+        part = {"INSIDE": 1.0, "CENTER": 0.5}.get(node.get("strokeAlign") or "INSIDE", 0.0)
+        sides = node.get("individualStrokeWeights") or {}
+        padding = [value + part * float(sides.get(side, 0 if sides else node.get("strokeWeight")) or 0) for value, side in zip(padding, ("top", "right", "bottom", "left"))]
     if any(padding):
         css["padding"] = " ".join(_px(value) for value in padding)
     primary = node.get("primaryAxisAlignItems") or "MIN"
@@ -750,6 +755,8 @@ class Converter:
                         item["transition"] = transition
             elif kind == "SET_VARIABLE" and action.get("variableId"):
                 item = {"kind": "setvar", "variable": str(action["variableId"]), "value": expression(action.get("variableValue"))}
+                if item["value"] == {"lit": None}:
+                    item = None  # the text is missing from the export: the variable keeps its own
             elif kind == "SET_VARIABLE_MODE" and action.get("variableCollectionId") and action.get("variableModeId"):
                 item = {"kind": "setmode", "collection": str(action["variableCollectionId"]), "mode": str(action["variableModeId"])}
             elif kind == "CONDITIONAL":
@@ -1022,6 +1029,10 @@ def convert_screen(converter: Converter, frame: dict[str, Any]) -> dict[str, Any
     converter.root_box = _box(frame)
     root = converter.convert(frame) or {"id": str(frame.get("id")), "type": "box", "style": {}, "children": []}
     converter.root_box = None
+    # Imported here: it reads the same layers with the helpers of this module.
+    import drawn_fields
+
+    root = drawn_fields.apply(root, frame)
     overlay = _overlay_settings(frame)
     if overlay:
         root["overlay"] = overlay

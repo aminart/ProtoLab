@@ -39,9 +39,11 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
   const [confirmReset, setConfirmReset] = useState(false);
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(() => fromAddress(model));
-  const select: CSSProperties = { width: "100%", minHeight: 34, borderRadius: 6, border: "1px solid rgba(16,24,40,.18)", padding: "0 8px", font: `400 14px ${FONT}`, color: "#1D2939", background: "#FFFFFF" };
+  const select: CSSProperties = { width: "100%", boxSizing: "border-box", minHeight: 34, borderRadius: 6, border: "1px solid rgba(16,24,40,.18)", padding: "0 8px", font: `400 14px ${FONT}`, color: "#1D2939", background: "#FFFFFF" };
   const [device, setDevice] = useState<Device>("auto");
   const [vars, setVars] = useState<Record<string, string>>({});
+  /** A rule or a click may have changed them. */
+  const readVars = () => setVars(Object.fromEntries(Object.entries(player.current?.variables() ?? {}).map(([name, value]) => [name, String(value)])));
   const current = model.screens.find((item) => item.id === screen);
   const width = (current ? inFormat(current, device).width : undefined) ?? 390;
   const phone = usePhone(width);
@@ -75,12 +77,12 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
       <div style={phone ? { width: "100%" } : { width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
         boxShadow: width < 900 ? "0 0 0 1px rgba(16,24,40,.06), 0 12px 40px rgba(16,24,40,.12)" : undefined }}>
         <ScaledFrame width={width} maxScale={phone ? 2 : 1}>
-          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} height={phone?.height} />
+          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} height={phone?.height} remember />
         </ScaledFrame>
       </div>
 
       {phone && !open && (
-        <button type="button" aria-label="Session" onClick={() => setOpen(true)}
+        <button type="button" aria-label="Session" onClick={() => { readVars(); setOpen(true); }}
           style={{ position: "fixed", right: 0, top: "50%", zIndex: 10, width: 18, height: 64, marginTop: -32, padding: 0, border: 0, background: "transparent", display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
           <span style={{ width: 5, height: 44, marginRight: 2, borderRadius: 3, background: "rgba(102,112,133,.55)", boxShadow: "0 0 0 1px rgba(255,255,255,.5)" }} />
         </button>
@@ -158,7 +160,7 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
           </div>
         )}
         <div style={{ display: "flex", gap: 8, opacity: open || confirmReset ? 1 : 0.55 }}>
-          <button type="button" style={control} onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+          <button type="button" style={control} onClick={() => { readVars(); setOpen(!open); }} aria-expanded={open}>
             {phone ? "Fermer" : "Session"}
           </button>
           {phone && document.fullscreenEnabled && (

@@ -141,3 +141,26 @@ def read_data_file(filename: str, raw: bytes) -> list[dict[str, Any]]:
         dialect.delimiter = ";" if sample.count(";") > sample.count(",") else ","
     rows = list(csv.DictReader(io.StringIO(text), dialect=dialect))
     return [build_entity(stem, rows)]
+
+
+def edited_records(entity: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Records typed in the table of ProtoLab: the columns of the object only, one id each."""
+    records: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in rows[:MAX_RECORDS]:
+        record_id = str(row.get("id") or "")[:80]
+        count = len(records) + 1
+        while not record_id or record_id in seen:
+            record_id, count = f"{entity['name']}_n{count}", count + 1
+        seen.add(record_id)
+        record: dict[str, Any] = {"id": record_id}
+        for field in entity["fields"]:
+            value = row.get(field["name"])
+            if isinstance(value, str):
+                value = value.strip()[:2000]
+                coerced = _coerce(value, field["type"])
+                # « à définir » in a column of numbers: kept as typed.
+                value = coerced if coerced is not None else value
+            record[field["name"]] = value if isinstance(value, (str, int, float, bool)) else ""
+        records.append(record)
+    return records
