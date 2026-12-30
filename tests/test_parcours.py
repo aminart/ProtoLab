@@ -29,10 +29,12 @@ def test_buttons_wired_by_the_tree(client, mockup):
     cancel = next(nav for text, nav in wired.items() if text.startswith("Annuler"))
     assert send["source"] == "auto" and send["rule"] == "next" and send["screen"] == "ml_detail"
     assert cancel == {"kind": "back"}  # a Figma link always wins
-    view = client.get(f"/api/projects/{pid}/autowire").json()
-    assert view["rules"] == {"children": True, "back": True, "next": True} and view["counts"]["next"] >= 1
-    view = client.put(f"/api/projects/{pid}/autowire", json={"back": False, "next": False}).json()
-    assert view["counts"]["back"] == 0 and view["counts"]["next"] == 0
+    families = {item["id"]: item for item in client.get(f"/api/projects/{pid}/prototype").json()["automatic"]}
+    assert families["next"]["on"] and families["next"]["count"] >= 1
+    for family in ("back", "next"):
+        assert client.put(f"/api/projects/{pid}/automatic", json={"family": family, "on": False}).status_code == 200
+    after = {item["id"]: item for item in client.get(f"/api/projects/{pid}/prototype").json()["automatic"]}
+    assert not after["next"]["on"] and after["next"]["count"] == families["next"]["count"]  # still told, to be turned on again
     assert not any(nav.get("source") == "auto" for nav in navs(client, pid, "ml_new").values())
 
 

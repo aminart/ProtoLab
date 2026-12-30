@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+import automatic
 import project_store as store
 import user_tests as ops
 from api_common import assembly_of, open_project
@@ -138,7 +139,7 @@ def get_freshness(project_id: str, test_id: str) -> dict[str, bool]:
     project = open_project(project_id)
     _, frozen = _version(project, test["version_id"])
     library = store.load_global_library()
-    now = json.loads(json.dumps(build_model(project, assembly_of(project, library), library)))
+    now = json.loads(json.dumps(automatic.without(build_model(project, assembly_of(project, library), library))))
     if now.get("model_version") != frozen.get("model_version"):
         return {"changed": True}  # frozen by another version of ProtoLab: nothing can be told, a new copy is right for sure
     return {"changed": {key: value for key, value in now.items() if key not in STAMPS} != {key: value for key, value in frozen.items() if key not in STAMPS}}

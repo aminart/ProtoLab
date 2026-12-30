@@ -1,7 +1,7 @@
 import type { FileKind } from "./importFolder";
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, ReviewComment, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, ReviewComment, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -160,8 +160,8 @@ export const api = {
   prototypeSettings: (id: string) => request<PrototypeSettingsView>(`${project(id)}/settings`),
   setPrototypeSettings: (id: string, change: Partial<PrototypeSettingsView["settings"]>) => request<PrototypeSettingsView>(`${project(id)}/settings`, change, "PUT"),
   setVariables: (id: string, variables: Record<string, unknown>[]) => request<PrototypeSettingsView>(`${project(id)}/variables`, { variables }, "PUT"),
-  autowire: (id: string) => request<AutowireView>(`${project(id)}/autowire`),
-  setAutowire: (id: string, rules: Partial<AutowireView["rules"]>) => request<AutowireView>(`${project(id)}/autowire`, rules, "PUT"),
+  /** Turns on or off what ProtoLab does by itself: some behaviours of a screen, or a family everywhere. */
+  setAutomatic: (id: string, change: { on: boolean } & ({ screen: string; ids: string[] } | { family: string })) => request<{ on: boolean }>(`${project(id)}/automatic`, change, "PUT"),
   history: (id: string) => request<HistoryView>(`${project(id)}/history`),
   undoChange: (id: string, expected?: string) => request<HistoryView & { label: string }>(`${project(id)}/undo`, expected ? { expected } : {}),
   redoChange: (id: string) => request<HistoryView & { label: string }>(`${project(id)}/redo`, {}),

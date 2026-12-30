@@ -12,11 +12,12 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 ## Se repérer
 
-Une seule barre, en haut. À gauche, le nom du projet ouvre le menu de l’app : tous les projets, design system, paramètres, mode sombre. Au centre, **Prototype** et **Tests**. À droite, Annuler, Rétablir, **Essayer** (le prototype en plein écran, à partir de l’écran ouvert) et le menu **…** : composants, fichiers importés, profils de test, réglages du prototype, liens automatiques, interactions de l’écran, comparaison à la maquette, colonnes, exports en HTML ou en projet React.
+Une seule barre, en haut. À gauche, le nom du projet ouvre le menu de l’app : tous les projets, design system, paramètres, mode sombre. Au centre, **Prototype** et **Tests**. À droite, Annuler, Rétablir, **Essayer** (le prototype en plein écran, à partir de l’écran ouvert) et le menu **…** : composants, fichiers importés, profils de test, réglages du prototype, automatismes, interactions de l’écran, comparaison à la maquette, colonnes, exports en HTML ou en projet React.
 
 L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le plan ; le chiffre orange dit combien de points sont à corriger avant un test. Les composants s’ouvrent depuis l’élément choisi (« Modifier partout où il est utilisé »), depuis « Gérer les composants » ou depuis le menu **…**. « ← Écrans » ramène à l’écran. Un projet venu du plugin Figma a, à la place des composants, **Données et saisie** (menu **…**).
 
-- **Liens automatiques** (menu **…**) : les boutons sans lien Figma sont reliés d’après le plan. Trois règles, chacune désactivable : un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la fenêtre ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
+- **Automatismes** : ce que ProtoLab fait seul (champs, listes, recherche, fiche, panier, liens d’après le plan…) est expliqué et se désactive, à trois endroits. Dans le panneau de droite, « Automatique » donne une case et une raison par réaction de l’élément choisi. Dans le menu **…**, « Automatismes » donne une case par famille pour tout le prototype ; le nombre déplie les éléments concernés. Dans Essayer, « Pourquoi ? » explique ce qui vient de réagir. Désactivé, l’élément redevient comme dessiné dans Figma, dans les tests et les exports aussi. Le choix reste après un réimport et s’annule. Ce qui dépend d’une liste désactivée s’arrête avec elle.
+- **Liens d’après le plan** : les boutons sans lien Figma sont reliés seuls. Un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la fenêtre ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
 - **Actions en un clic** : dans le panneau de droite, un élément sélectionné reçoit son action d’un clic (aller à un écran, ouvrir une fenêtre, envoyer le formulaire, montrer une variante de l’écran, supprimer la ligne, revenir, afficher un message).
 - **Annuler / Rétablir** : les flèches en haut à droite, ou Ctrl+Z et Ctrl+Maj+Z (⌘ sur Mac), reviennent sur les 40 derniers changements du projet. Supprimer un écran, un import, des images, une bibliothèque ou un composant React s’annule aussi, par ces flèches ou par « Annuler » dans le message qui suit. L’import d’un fichier, lui, ne s’annule pas.
 - **Retrouver sa place** : chaque écran, vue, test et participant a son adresse. Le bouton Retour du navigateur revient à l’endroit précédent, et recharger la page n’en fait pas sortir.
@@ -55,7 +56,7 @@ L’export HTML ouvert sur un téléphone remplit l’écran quand la maquette e
 
 **Les règles.** Sélectionnez un bouton, puis « Ajouter une règle », écrite en français : « Si motif est Suivi et praticien est Dr Martin, alors aller à Confirmation, sinon afficher « Choisissez un autre motif » ». La suite possible est proposée sous la phrase. Une règle compare des champs, des données et des variables, calcule (« total = quantité × prix ») et dit où aller. Un texte peut aussi afficher un calcul (Plus de réglages › Affiche).
 
-**Les gestes.** Sur un téléphone, tirer vers le bas actualise et balayer depuis le bord gauche revient en arrière. Dans « Plus de réglages › Gestes », balayer un élément ou le garder appuyé peut supprimer sa ligne ou mener à un écran.
+**Les gestes.** Sur un téléphone, tirer vers le bas actualise et balayer depuis le bord gauche revient en arrière (à désactiver dans « Automatismes »). Dans « Plus de réglages › Gestes », balayer un élément ou le garder appuyé peut supprimer sa ligne ou mener à un écran.
 
 **Partager pour avis.** Dans le menu **…**, « Partager pour avis » télécharge un fichier HTML à envoyer. La personne l’essaie sans ProtoLab, touche un endroit pour le commenter, puis renvoie un petit fichier. Déposé dans **…** › Commentaires, il montre chaque commentaire à sa place sur son écran. Rien ne passe par un serveur.
 
@@ -448,7 +449,7 @@ Les maquettes de test (`tests/fixtures/*.json`) sont produites par `python tests
 
 ## Où est le code
 
-- **Backend** : `main.py` assemble l’app ; les routes sont dans les fichiers `*_api.py`, un par partie (Figma, écrans, éditeur, données, prototype et exports…). Ce qu’ils partagent est dans `api_common.py` et `overview.py`, ce que « Annuler » sait reprendre dans `changes.py`.
+- **Backend** : `main.py` assemble l’app ; les routes sont dans les fichiers `*_api.py`, un par partie (Figma, écrans, éditeur, données, prototype et exports…). Ce qu’ils partagent est dans `api_common.py` et `overview.py`, ce que « Annuler » sait reprendre dans `changes.py`. `automatic.py` recense ce qui réagit seul, avec sa raison, et retire ce qui est désactivé : un nouvel automatisme s’y ajoute.
 - **Lecteur** (`frontend/src/player`) : `Player.tsx` garde l’état et affiche les écrans. `screen/` dit ce que montre et fait un écran (`data`, `rules`, `texts`, `actions`, `drag`, puis les calques) ; les fichiers `use…` portent la navigation, les interactions Figma, l’animation et l’enregistrement des tests. `rules.ts`, `engine.ts`, `tables.ts` et `query.ts` calculent, sans affichage.
 
 ## Versions

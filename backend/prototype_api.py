@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+import automatic
 import export_react
 import fonts
 import project_store as store
@@ -39,7 +40,7 @@ def freeze(project_id: str, payload: VersionPayload) -> dict[str, Any]:
         "created_at": store.now(),
         "screens": len(model["screens"]),
     }
-    model["version"] = version
+    model = {**automatic.without(model), "version": version}
     store.save_version(project_id, version["id"], model)
     project.setdefault("versions", []).insert(0, version)
     store.save_project(project)
@@ -162,7 +163,7 @@ def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
         mime = store.IMAGE_TYPES.get(name.rsplit(".", 1)[-1].lower(), "image/png")
         return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
 
-    model = {**model, "images": {ref: inline(url) for ref, url in (model.get("images") or {}).items()}}
+    model = {**automatic.without(model), "images": {ref: inline(url) for ref, url in (model.get("images") or {}).items()}}
     model["images"] = {ref: url for ref, url in model["images"].items() if url}
     model["screens"] = [{**screen, "reference": None} for screen in model.get("screens") or []]
     model["fonts"] = [{**font, "url": f"data:{fonts.TYPES[path.suffix[1:]]};base64," + base64.b64encode(path.read_bytes()).decode()}

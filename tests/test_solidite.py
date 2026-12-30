@@ -22,7 +22,7 @@ def without(mockup, frame_id):
 
 
 def builds(client, pid):
-    for path in ("structure", "prototype", "tree", "components", "autowire", "history"):
+    for path in ("structure", "prototype", "tree", "components", "history"):
         response = client.get(f"/api/projects/{pid}/{path}")
         assert response.status_code == 200, (path, response.text[:300])
     return client.get(f"/api/projects/{pid}/prototype").json()

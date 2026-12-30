@@ -11,8 +11,9 @@ from __future__ import annotations
 import copy
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
+import automatic
 from ai_enrichment import KINDS, MAX_SPEC_CHARS, clean_analysis, clean_behaviors, slug
 from figma_reader import iter_nodes, outline, repeat_groups
 from openai_client import complete_json
@@ -375,16 +376,25 @@ def undo(project: dict[str, Any], screen_id: str, entry_id: str) -> dict[str, An
 
 
 def remove_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], kind: str, key: str,
-                    screens: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Removing one behaviour from the list of interactions: kept in the history, so undoable."""
-    behaviors = (project.get("behaviors") or {}).get(screen["id"]) or {}
-    if kind not in KINDS or key not in (behaviors.get(kind) or {}):
+                    screens: list[dict[str, Any]], read: Callable[[], list[dict[str, Any]]] = list) -> dict[str, Any] | None:
+    """Removing one behaviour: the one set by hand, and the one ProtoLab reads by itself in the mockup, turned
+    off. Kept in the history, so undoable. `read` gives what is automatic on the screen (automatic.py)."""
+    if kind not in KINDS:
         return None
+    behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
     nodes = {node["id"]: node for node in iter_nodes(root)}
     names = {item["id"]: item["name"] for item in screens}
     label = node_label(nodes[key]) if key in nodes else key
-    change = {"kind": kind, "key": key, "before": behaviors[kind].pop(key), "after": None, "label": _describe(kind, None, label, names)}
-    return record(project, screen["id"], f"Retirer : {label}", key, "Retiré.", [change], [])
+    changes = []
+    if key in (behaviors.get(kind) or {}):
+        changes.append({"kind": kind, "key": key, "before": behaviors[kind].pop(key), "after": None, "label": _describe(kind, None, label, names)})
+    # On an element with a link of its own, taking away the action chosen gives this link back.
+    if not (changes and kind == "actions" and (nodes.get(key) or {}).get("nav")):
+        changes += automatic.refuse(behaviors, read(), kind, key)
+    if not changes:
+        return None
+    behaviors["at"] = datetime.now(timezone.utc).isoformat()
+    return record(project, screen["id"], f"Retirer : {label}", key, "Retiré.", changes, [])
 
 
 def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], node_id: str, target: str | None,
@@ -424,7 +434,8 @@ def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, An
 
 
 def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str, Any], kind: str, key: str, value: dict[str, Any] | None,
-                 screens: list[dict[str, Any]], extra_entities: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                 screens: list[dict[str, Any]], extra_entities: list[dict[str, Any]] | None = None,
+                 read: Callable[[], list[dict[str, Any]]] = list) -> dict[str, Any]:
     """One behaviour set from the properties panel, checked like an answer of the model, kept in the
     history (undoable). `value` None removes it."""
     from ai_enrichment import clean_behaviors
@@ -435,27 +446,26 @@ def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str
     names = {item["id"]: item["name"] for item in screens}
     if key not in nodes:
         raise ValueError("Élément introuvable sur cet écran.")
+    if value is None:
+        entry = remove_behavior(project, screen, root, kind, key, screens, read)
+        if entry is None:
+            raise ValueError("Rien à retirer.")
+        return entry
     behaviors = project.setdefault("behaviors", {}).setdefault(screen["id"], {})
     before = (behaviors.get(kind) or {}).get(key)
     label = node_label(nodes[key])
-    if value is None:
-        if before is None:
-            raise ValueError("Rien à retirer.")
-        behaviors[kind].pop(key)
-        after = None
-    else:
-        known = (project.get("analysis") or {}).get("entities") or []
-        # Objects read in the mockups, and « saisie » (what was typed), count too.
-        entities = known + [entity for entity in extra_entities or [] if entity["name"] not in {item["name"] for item in known}]
-        item = {**value, ("container" if kind in ("lists", "queries") else "node"): key}
-        cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []},
-                                           {v["name"]: v for v in project.get("variables") or []})
-        after = cleaned[kind].get(key)
-        if after is None:
-            raise ValueError("Réglage incomplet ou incohérent : " + ("; ".join(dropped) if dropped else "vérifiez les valeurs choisies."))
-        if after == before:
-            raise ValueError("Rien n’a changé.")
-        behaviors.setdefault(kind, {})[key] = after
+    known = (project.get("analysis") or {}).get("entities") or []
+    # Objects read in the mockups, and « saisie » (what was typed), count too.
+    entities = known + [entity for entity in extra_entities or [] if entity["name"] not in {item["name"] for item in known}]
+    item = {**value, ("container" if kind in ("lists", "queries") else "node"): key}
+    cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []},
+                                       {v["name"]: v for v in project.get("variables") or []})
+    after = cleaned[kind].get(key)
+    if after is None:
+        raise ValueError("Réglage incomplet ou incohérent : " + ("; ".join(dropped) if dropped else "vérifiez les valeurs choisies."))
+    if after == before:
+        raise ValueError("Rien n’a changé.")
+    behaviors.setdefault(kind, {})[key] = after
     behaviors["at"] = datetime.now(timezone.utc).isoformat()
     change = {"kind": kind, "key": key, "before": before, "after": after, "label": _describe(kind, after, label, names)}
-    return record(project, screen["id"], change["label"], key, "Modifié dans les propriétés." if after else "Retiré.", [change], [])
+    return record(project, screen["id"], change["label"], key, "Modifié dans les propriétés.", [change], [])
