@@ -247,7 +247,7 @@ def _instance(tree: dict[str, Any], block: dict[str, Any], variant: dict[str, An
     texts = block["texts"]
 
     def visit(node: dict[str, Any], path: str) -> dict[str, Any]:
-        out = {name: value for name, value in node.items() if name not in ("nav", "reactions", "fixed", "overlay", "layout_copy", "layout_hidden")}
+        out = {name: value for name, value in node.items() if name not in ("nav", "reactions", "fixed", "dock", "overlay", "layout_copy", "layout_hidden")}
         out["id"] = block["id"] if node is tree else f"{block['id']}~{node['id']}"
         if out.get("input"):
             out["input"] = {**out["input"], **{name: (block["id"] if out["input"].get(name) == tree["id"] else f"{block['id']}~{out['input'][name]}")

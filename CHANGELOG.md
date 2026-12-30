@@ -5,6 +5,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Plein écran sur téléphone** : le fichier HTML exporté, ouvert sur un téléphone, remplit l’écran. La maquette s’adapte à sa taille, le menu du bas reste visible et seul le contenu défile. Les réglages de l’essai tiennent dans un trait discret au bord droit ; pendant un test, les boutons du participant passent au-dessus de la maquette.
+- **Menu immobile** : le menu du bas, reconnu même s’il n’est pas fixé dans Figma, ne bouge plus d’un écran à l’autre quand les deux écrans ont le même.
+- **Les deux écrans glissent ensemble**, comme dans une app, au lieu d’un seul ; « Retour » fait l’inverse et retrouve la page où on l’avait laissée. Les transitions Figma Move, Push et Slide (In et Out) ont chacune leur mouvement.
 - **Le détail suit l’élément cliqué** : cliquer « Paris » dans une liste ouvre l’écran de détail avec les textes et la photo de Paris, et les écrans suivants en parlent aussi (« Votre trajet vers Paris est réservé »). ProtoLab retrouve dans le détail dessiné les textes d’un élément de la liste. Une seule carte reliée dans Figma suffit pour toute la liste. Vaut aussi dans les exports HTML et React.
 - **Polices des maquettes** : Inter, Open Sans, Montserrat, DM Sans, Nunito, Nunito Sans, Work Sans, Source Sans 3, Manrope, Plus Jakarta Sans, Raleway, Rubik, Poppins et Lato sont livrées avec l’app et les exports. Une police absente est signalée ; son fichier s’ajoute avec le dossier, ou dans « Fichiers importés ».
 - **Boutons sans lien** : ils réagissent à l’appui, comme les autres.

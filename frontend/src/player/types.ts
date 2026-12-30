@@ -19,6 +19,8 @@ export interface PNode {
   change?: { click?: Record<string, string>; hover?: Record<string, string> };
   /** Stays in place while the screen scrolls: its box in the screen. */
   fixed?: { left: string; top: string; width: string; height: string };
+  /** The menu at the bottom of a phone screen, not fixed in Figma: its box in the screen. */
+  dock?: { left: string; top: string; width: string; height: string };
   /** Root of a screen that scrolls inside its frame. */
   scroll?: "vertical" | "horizontal" | "both";
   /** Root of a screen that opens over the current one. */

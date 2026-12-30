@@ -218,7 +218,7 @@ function initialState(model: Model, screen?: string | null, profile?: string | n
 /** The transitions set in ProtoLab, as Figma transitions. Back: the other way. */
 export function appTransition(kind: TransitionKind | undefined, backwards = false): Transition | null {
   if (kind === "fade") return { type: "DISSOLVE", direction: "", duration: 220 };
-  if (kind === "slide") return { type: "SLIDE_IN", direction: backwards ? "RIGHT" : "LEFT", duration: 280 };
+  if (kind === "slide") return { type: backwards ? "SLIDE_OUT" : "SLIDE_IN", direction: backwards ? "RIGHT" : "LEFT", duration: 340, easing: "cubic-bezier(.32,.72,0,1)" };
   if (kind === "smart") return { type: "SMART_ANIMATE", direction: "", duration: 420 };
   return null;
 }
@@ -248,6 +248,52 @@ function animation(transition: Transition | null | undefined): CSSProperties | u
   const name = moving ? { LEFT: "pl-in-left", RIGHT: "pl-in-right", TOP: "pl-in-up", BOTTOM: "pl-in-down" }[transition.direction] ?? "pl-fade" : "pl-fade";
   return { animation: `${name} ${duration}ms ${transition.easing ?? "cubic-bezier(.2,.7,.3,1)"} both` };
 }
+
+const DIRECTIONS: Record<string, [number, number]> = { LEFT: [-1, 0], RIGHT: [1, 0], TOP: [0, -1], BOTTOM: [0, 1] };
+const motionTime = (transition: Transition) => (transition.type === "SMART_ANIMATE" ? 200 : Math.max(80, Math.min(transition.duration || 300, 1500)));
+
+/** From one screen to the next, both move as in Figma: how far each travels, in % of the screen, and whether
+ * the one that leaves goes away over the other (« Retour »). */
+function crossing(transition: Transition): { enter: CSSProperties; leave: CSSProperties; leavesOver: boolean } {
+  const way = DIRECTIONS[transition.direction];
+  const [enter, leave] = (way && { MOVE_IN: [100, 0], SLIDE_IN: [100, 30], PUSH: [100, 100], MOVE_OUT: [0, 100], SLIDE_OUT: [30, 100] }[transition.type]) || [0, 0];
+  if (!way || (!enter && !leave)) return { enter: animation({ ...transition, direction: "" })!, leave: {}, leavesOver: false };
+  const timing = `${motionTime(transition)}ms ${transition.easing ?? "cubic-bezier(.2,.7,.3,1)"} both`;
+  const shift = (amount: number) => ({ "--pl-x": `${way[0] * amount}%`, "--pl-y": `${way[1] * amount}%` });
+  return {
+    enter: { ...shift(-enter), animation: `pl-enter ${timing}` } as CSSProperties,
+    leave: { ...shift(leave), animation: `pl-exit ${timing}` } as CSSProperties,
+    leavesOver: /OUT/.test(transition.type),
+  };
+}
+
+/** A bar that follows its screen travels as far as it: the width of the screen, not its own. */
+function barMotion(style: CSSProperties, bar: Bar): CSSProperties {
+  const { "--pl-x": x, "--pl-y": y } = style as Record<string, string | undefined>;
+  if (!x) return style;
+  const [across, down] = [parseFloat(x) / 100, parseFloat(y ?? "0") / 100];
+  return { ...style, "--pl-x": `calc(${across} * (${bar.style.width} + 2 * ${bar.style.left}))`, "--pl-y": `${down * 1000}px` } as CSSProperties;
+}
+
+/** How tall a screen has to be to show its content: a mockup drawn on a tall phone does not scroll for nothing. */
+function contentHeight(root: PNode, drawn: number): number {
+  // Stacked by Figma: the content itself says it.
+  if (root.style.display === "flex") return 0;
+  let bottom = 0;
+  let bar = 0;
+  for (const child of root.children ?? []) {
+    const top = parseFloat(String(child.style.top ?? ""));
+    const tall = parseFloat(String(child.style.height ?? ""));
+    if (child.dock ?? child.fixed) {
+      if (top > drawn / 2) bar = Math.max(bar, drawn - top);
+    } else if (Number.isFinite(top) && Number.isFinite(tall)) bottom = Math.max(bottom, top + tall);
+    else return drawn;
+  }
+  return Math.min(drawn, bottom + bar + 16);
+}
+
+/** A bar that stays in place while the screen scrolls, drawn beside the screen. */
+interface Bar { key: string; name: string; bottom: boolean; height: string; style: CSSProperties; node: ReactNode }
 
 const OVERLAY_ALIGN: Record<OverlaySettings["position"], CSSProperties> = {
   CENTER: { alignItems: "center", justifyContent: "center", padding: 16 },
@@ -288,7 +334,9 @@ function playerCss(primary: string): string {
 @keyframes pl-in-right{from{transform:translateX(-100%)}to{transform:none}}
 @keyframes pl-in-up{from{transform:translateY(100%)}to{transform:none}}
 @keyframes pl-in-down{from{transform:translateY(-100%)}to{transform:none}}
-@media (prefers-reduced-motion: reduce){.pl-anim{animation:none !important}}
+@keyframes pl-enter{from{transform:translate(var(--pl-x),var(--pl-y))}to{transform:none}}
+@keyframes pl-exit{from{transform:none}to{transform:translate(var(--pl-x),var(--pl-y))}}
+@media (prefers-reduced-motion: reduce){.pl-anim,.pl-bar{animation:none !important}.pl-leave{display:none}}
 `;
 }
 
@@ -330,7 +378,9 @@ export const Player = forwardRef<PlayerHandle, {
   device?: Device;
   /** What the participant of a user test does: never the values typed, only the names of the fields. */
   onEvent?: (event: PlayerEvent) => void;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent }, ref) {
+  /** On a phone: the height to fill, in px of the mockup. The screen scrolls inside, its bars stay in view. */
+  height?: number | null;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent, height = null }, ref) {
   const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
   // Element clicked while it loads (a button that turns), before its action runs.
   const [busy, setBusy] = useState<string | null>(null);
@@ -359,6 +409,20 @@ export const Player = forwardRef<PlayerHandle, {
   const touchDragged = useRef(false);
   const panning = useRef<{ el: HTMLElement; x: number; left: number; moved: boolean; snap: string; behavior: string } | null>(null);
   const editing = mode === "edit";
+  // The screen that goes away, kept while the next one comes in.
+  const [leaving, setLeaving] = useState<{ screen: string; transition: Transition } | null>(null);
+  const [shownScreen, setShownScreen] = useState(state.screen);
+  if (state.screen !== shownScreen) {
+    setShownScreen(state.screen);
+    setLeaving(!editing && !state.overlay && state.transition && state.transition.type !== "INSTANT" ? { screen: shownScreen, transition: state.transition } : null);
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setLeaving(null), motionTime(leaving.transition) + 60);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+  // How far down each screen was: « Retour » finds it there again.
+  const scrolls = useRef(new Map<string, number>());
   const stateRef = useRef(state);
   stateRef.current = state;
   useFonts(model);
@@ -383,7 +447,7 @@ export const Player = forwardRef<PlayerHandle, {
   /** Everything the participant sees, to tell two moments apart. */
   const look = () => {
     const root = rootRef.current;
-    return root ? root.innerHTML + [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((field) => `${field.value}|${field.checked}`).join("\n") : "";
+    return root ? [...root.children].filter((part) => !part.classList.contains("pl-leave")).map((part) => part.innerHTML).join("") + [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((field) => `${field.value}|${field.checked}`).join("\n") : "";
   };
   /** The click told as useful, or as without effect when the screen stayed the same. */
   const settle = (moved = false) => {
@@ -424,6 +488,19 @@ export const Player = forwardRef<PlayerHandle, {
     send({ type: "error", screen: id, node: refused[0], label });
   }, [state.errors]);
 
+  /** Where the whole screen is, even when only a part of it shows on a phone. */
+  const placeOf = (holder: HTMLElement, root: PNode | null | undefined) => {
+    const area = rootRef.current;
+    const drawn = screens.get(holder.dataset.plScreen ?? "");
+    if (!area || !drawn || holder.closest("[data-overlay]")) return holder.getBoundingClientRect();
+    const bar = holder.classList.contains("pl-bar");
+    const frame = area.getBoundingClientRect();
+    if (!height || root?.scroll) return frame;
+    const tall = drawn.height * (frame.width / Math.max(area.offsetWidth, 1));
+    const top = bar && holder.dataset.plSide === "bottom" ? frame.bottom - tall
+      : bar ? frame.top : holder.querySelector("[data-pl-id]")?.getBoundingClientRect().top ?? frame.top;
+    return new DOMRect(frame.left, top, frame.width, tall);
+  };
   /** User tests: where the participant clicks, and whether something answers there. */
   const recordClick = (target: EventTarget | null, point?: { x: number; y: number }, within?: PNode) => {
     if (!eventRef.current || !(target instanceof Element)) return;
@@ -437,13 +514,13 @@ export const Player = forwardRef<PlayerHandle, {
     if (id) walkNodes(root, (item) => { if (item.id === id) node = item; });
     // Beside everything: the name of the zone, not all the texts it holds.
     const spot = id === root?.id ? "" : node?.type === "text" ? drawnLabel(node) : node?.name ?? "";
-    const box = holder?.getBoundingClientRect();
+    const box = holder && placeOf(holder, root);
     const answers = within ? true : inside ? inside.getAttribute("aria-disabled") !== "true" : !holder && Boolean(target.closest("[data-overlay]"));
     settle();
     const event: PlayerEvent = {
       type: answers ? "click" : "miss", screen, ...(within ? { node: within.id } : id ? { node: id } : {}),
       label: within ? drawnLabel(within) : holder ? (answers ? drawnLabel(node) || (inside?.getAttribute("aria-label") ?? "") : spot) : "Hors de la fenêtre ouverte",
-      ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: (point.y - box.top) / box.height } : {}),
+      ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: Math.min(1, Math.max(0, (point.y - box.top) / box.height)) } : {}),
     };
     // A field takes the focus, and what a React component does inside its frame cannot be seen from here.
     const field = inside?.matches("input, select, textarea") || Boolean((inside ?? target).querySelector("iframe"));
@@ -484,6 +561,7 @@ export const Player = forwardRef<PlayerHandle, {
     const asOverlay = Boolean(options.overlay || next.overlay);
     if (options.transition === undefined) options = { ...options, transition: appTransition(model.settings?.transition) };
     if (options.transition?.type === "SMART_ANIMATE" && !asOverlay) snapshot();
+    if (!asOverlay) scrolls.current.delete(target);
     setState((current) => {
       if (asOverlay) return current.overlay === target ? current : { ...current, overlay: target, transition: options.transition ?? null };
       if (current.screen === target) return current.overlay ? { ...current, overlay: null } : current;
@@ -663,8 +741,14 @@ export const Player = forwardRef<PlayerHandle, {
   }, [state.screen, state.transition, editing]);
 
   useImperativeHandle(ref, () => ({
-    goTo: (screenId: string) => setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] })),
-    reset: () => setState(initialState(model, null, profile)),
+    goTo: (screenId: string) => {
+      scrolls.current.delete(screenId);
+      setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] }));
+    },
+    reset: () => {
+      scrolls.current.clear();
+      setState(initialState(model, null, profile));
+    },
     setVariable: (name: string, value: unknown) => setState((current) => ({ ...current, vars: { ...current.vars, [name]: value } })),
   }), [model, profile]);
 
@@ -702,8 +786,9 @@ export const Player = forwardRef<PlayerHandle, {
   }, [overlayScreen, editing]);
 
   /** Everything that draws and runs one screen: the current one, or the one open over it. */
-  const makeRenderer = (screen: Screen) => {
-  const fixedLayer: ReactNode[] = [];
+  const makeRenderer = (screen: Screen, over = false) => {
+  const bars: Bar[] = [];
+  const whole = Boolean(height) && !editing && !over;
   const nodesById = new Map<string, { node: PNode; parent: PNode | null }>();
   const indexNodes = (node: PNode | null | undefined, parent: PNode | null) => {
     if (!node) return;
@@ -1442,18 +1527,25 @@ export const Player = forwardRef<PlayerHandle, {
       original = { ...original, layout_hidden: false, style: { ...original.style, opacity: "0.3", outline: "1.5px dashed #98A2B3" } };
     }
     // A layer fixed while the screen scrolls: a hidden copy keeps its place, the layer is drawn above.
-    if (original.fixed && screen.root?.scroll && !ctx.inFixed && !ctx.record) {
+    // So is the menu at the bottom of a phone screen, in test: it does not move from a screen to the next.
+    const pinned = original.fixed && (screen.root?.scroll || (!editing && !over)) ? original.fixed : !editing && !over ? original.dock : undefined;
+    if (pinned && !ctx.inFixed && !ctx.record) {
       const key = ctx.key + original.id;
       const placed: PNode = { ...original, style: { ...original.style, position: "relative", width: "100%", height: "100%", margin: "0" } };
       delete placed.style.left;
       delete placed.style.top;
       delete placed.style.right;
       delete placed.style.bottom;
-      fixedLayer.push(
-        <div key={key + ":fixed"} style={{ position: "absolute", zIndex: 5, ...original.fixed }}>
-          {renderNode(placed, { ...ctx, inFixed: true })}
-        </div>,
-      );
+      const top = parseFloat(pinned.top);
+      const below = screen.height - top - parseFloat(pinned.height);
+      const bottom = below < top;
+      bars.push({
+        key, name: original.name.trim().toLowerCase(), bottom, height: pinned.height,
+        style: { position: "absolute", left: pinned.left, width: pinned.width, height: pinned.height, ...(bottom ? { bottom: below } : { top }) },
+        node: renderNode(placed, { ...ctx, inFixed: true }),
+      });
+      // Out of the flow, it takes no place: nothing to keep.
+      if (original.style.position === "absolute") return null;
       return <div key={key + ":spacer"} aria-hidden style={{ ...(original.style as CSSProperties), visibility: "hidden" }} />;
     }
     const other = swapped(original, ctx);
@@ -1832,23 +1924,44 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const draw = (): ReactNode => {
-    if (!screen.root) return <DeducedScreen screen={screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />;
-    const content = renderNode(screen.root, { key: "" });
-    const scroll = screen.root.scroll;
+    const root = screen.root;
+    const content = root
+      ? renderNode(whole && !root.scroll ? { ...root, style: { ...root.style, minHeight: `${Math.max(height!, contentHeight(root, screen.height))}px` } } : root, { key: "" })
+      : <DeducedScreen screen={whole ? { ...screen, height: height! } : screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />;
+    const scroll = root?.scroll ?? (whole ? "vertical" : undefined);
     if (!scroll) return content;
     return (
-      <div style={{ position: "relative", width: screen.width, height: screen.height, overflow: "hidden" }}>
-        <div style={{ width: "100%", height: "100%", overflowY: scroll === "horizontal" ? "hidden" : "auto", overflowX: scroll === "vertical" ? "hidden" : "auto" }}>{content}</div>
-        {fixedLayer}
+      <div style={{ position: "relative", width: screen.width, height: whole ? height! : screen.height, overflow: "hidden" }}>
+        <div
+          ref={(element) => {
+            if (!element || element.dataset.placed) return;
+            element.dataset.placed = "1";
+            element.scrollTop = scrolls.current.get(screen.id) ?? 0;
+          }}
+          onScroll={over || editing ? undefined : (event) => { if (event.target === event.currentTarget) scrolls.current.set(screen.id, event.currentTarget.scrollTop); }}
+          style={{ width: "100%", height: "100%", overscrollBehavior: whole ? "contain" : undefined, overflowY: scroll === "horizontal" ? "hidden" : "auto", overflowX: scroll === "vertical" ? "hidden" : "auto" }}
+        >
+          {content}
+        </div>
+        {(over || editing) && bars.map((bar) => <div key={bar.key + ":fixed"} style={{ ...bar.style, zIndex: 5 }}>{bar.node}</div>)}
       </div>
     );
   };
-  return draw;
+  return { draw, bars };
   };
 
   if (!mainScreen) {
     return <div style={{ padding: 24, fontFamily: "system-ui, sans-serif", color: "#475467" }}>Aucun écran à afficher.</div>;
   }
+  const main = makeRenderer(mainScreen);
+  const mainDrawn = main.draw();
+  const leavingScreen = leaving && leaving.transition.type !== "SMART_ANIMATE" ? scenarioState(screens.get(leaving.screen)) : undefined;
+  const left = leavingScreen && leavingScreen.id !== mainScreen.id ? makeRenderer(leavingScreen) : null;
+  const leftDrawn = left?.draw();
+  const motion = leaving ? crossing(leaving.transition) : null;
+  // The same bar on both screens: it stays still while they move behind it.
+  const alike = (bar: Bar, others: Bar[]) => others.some((other) => other.bottom === bar.bottom && other.name === bar.name && Math.abs(parseFloat(other.height) - parseFloat(bar.height)) <= 2);
+  const edge = "0 0 24px rgba(16,24,40,.14)";
   const settings = overlayScreen?.overlay ?? { position: "CENTER" as const, background: "rgba(16, 24, 40, 0.45)", close_outside: true };
   const closeOverlay = () => setState((current) => ({ ...current, overlay: null }));
 
@@ -1891,7 +2004,7 @@ export const Player = forwardRef<PlayerHandle, {
       ref={rootRef}
       className={`pl-root${showHotspots && !editing ? " pl-hotspots" : ""}${editing ? " pl-edit" : ""}`}
       data-screen={mainScreen.id}
-      style={{ position: "relative", overflow: "hidden", textAlign: "left" }}
+      style={{ position: "relative", overflow: "hidden", textAlign: "left", ...(height && !editing ? { height } : {}) }}
       onMouseLeave={() => setEditHover(null)}
       {...recorders}
       {...keyboard}
@@ -1902,9 +2015,27 @@ export const Player = forwardRef<PlayerHandle, {
         </span>
       )}
       <style>{playerCss(model.theme.primary)}</style>
-      <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
-        {makeRenderer(mainScreen)()}
+      <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={motion ? { position: "relative", zIndex: 1, ...(left && !motion.leavesOver ? { boxShadow: edge } : {}), ...motion.enter } : undefined}>
+        {mainDrawn}
       </div>
+      {left && (
+        <div key={`screen:${leavingScreen!.id}`} className="pl-leave" aria-hidden {...{ inert: "" }}
+          style={{ position: "absolute", top: 0, left: 0, zIndex: motion!.leavesOver ? 3 : 0, pointerEvents: "none", ...(motion!.leavesOver ? { boxShadow: edge } : {}), ...motion!.leave }}>
+          {leftDrawn}
+        </div>
+      )}
+      {!editing && main.bars.map((bar) => (
+        <div key={`bar:${bar.bottom}:${bar.name}`} data-pl-screen={state.screen} data-pl-side={bar.bottom ? "bottom" : "top"} className="pl-bar"
+          style={{ ...bar.style, zIndex: 5, ...(motion && left && !alike(bar, left.bars) ? { zIndex: 2, ...barMotion(motion.enter, bar) } : {}) }}>
+          {bar.node}
+        </div>
+      ))}
+      {left?.bars.filter((bar) => !alike(bar, main.bars)).map((bar) => (
+        <div key={`left:${bar.bottom}:${bar.name}`} className="pl-leave" aria-hidden {...{ inert: "" }}
+          style={{ ...bar.style, zIndex: motion!.leavesOver ? 4 : 0, pointerEvents: "none", ...barMotion(motion!.leave, bar) }}>
+          {bar.node}
+        </div>
+      ))}
       {alert && (
         <div role="alert" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "calc(100% - 24px)",
           background: "#B42318", color: "#FFFFFF", borderRadius: 10, padding: "10px 14px", font: `500 14px ${model.theme.font}`, boxShadow: "0 8px 24px rgba(16,24,40,.2)" }}>
@@ -1920,7 +2051,7 @@ export const Player = forwardRef<PlayerHandle, {
           data-overlay={overlayScreen.id}
         >
           <div className="pl-anim" data-pl-screen={overlayScreen.id} style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
-            {makeRenderer(overlayScreen)()}
+            {makeRenderer(overlayScreen, true).draw()}
           </div>
         </div>
       )}

@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "./Player";
+import { useBarColour, usePhone } from "./phone";
 import type { Device } from "./types";
 import type { Model, Scenario } from "./types";
 
@@ -43,6 +44,8 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
   const [vars, setVars] = useState<Record<string, string>>({});
   const current = model.screens.find((item) => item.id === screen);
   const width = (current ? inFormat(current, device).width : undefined) ?? 390;
+  const phone = usePhone(width);
+  useBarColour(model, screen, device, Boolean(phone));
   const twoFormats = model.screens.some((item) => item.alt);
 
   useEffect(() => {
@@ -68,15 +71,22 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#E4E7EC", display: "flex", justifyContent: "center", fontFamily: FONT }}>
-      <div style={{ width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
+    <div style={{ background: "#E4E7EC", display: "flex", justifyContent: "center", fontFamily: FONT, ...(phone ? { position: "fixed", inset: 0, overflow: "hidden", touchAction: "manipulation" } : { minHeight: "100vh" }) }}>
+      <div style={phone ? { width: "100%" } : { width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
         boxShadow: width < 900 ? "0 0 0 1px rgba(16,24,40,.06), 0 12px 40px rgba(16,24,40,.12)" : undefined }}>
-        <ScaledFrame width={width}>
-          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} />
+        <ScaledFrame width={width} maxScale={phone ? 2 : 1}>
+          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} height={phone?.height} />
         </ScaledFrame>
       </div>
 
-      <div style={{ position: "fixed", right: 12, bottom: 12, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 10 }}>
+      {phone && !open && (
+        <button type="button" aria-label="Session" onClick={() => setOpen(true)}
+          style={{ position: "fixed", right: 0, top: "50%", zIndex: 10, width: 18, height: 64, marginTop: -32, padding: 0, border: 0, background: "transparent", display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
+          <span style={{ width: 5, height: 44, marginRight: 2, borderRadius: 3, background: "rgba(102,112,133,.55)", boxShadow: "0 0 0 1px rgba(255,255,255,.5)" }} />
+        </button>
+      )}
+      {phone && open && <div style={{ position: "fixed", inset: 0, zIndex: 9 }} onClick={() => setOpen(false)} />}
+      <div style={{ position: "fixed", right: 12, bottom: 12, visibility: phone && !open ? "hidden" : undefined, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 10 }}>
         {open && (
           <div style={{ background: "#FFFFFF", borderRadius: 10, padding: 8, boxShadow: "0 8px 30px rgba(16,24,40,.18)", maxHeight: "60vh", overflow: "auto", minWidth: 240 }}>
             {(model.profiles?.length ?? 0) > 0 && (
@@ -149,10 +159,18 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
         )}
         <div style={{ display: "flex", gap: 8, opacity: open || confirmReset ? 1 : 0.55 }}>
           <button type="button" style={control} onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-            Session
+            {phone ? "Fermer" : "Session"}
           </button>
+          {phone && document.fullscreenEnabled && (
+            <button type="button" style={control} onClick={() => {
+              void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
+              setOpen(false);
+            }}>
+              Plein écran
+            </button>
+          )}
           <button type="button" style={{ ...control, ...(confirmReset ? { background: "#B42318", color: "#FFFFFF", borderColor: "#B42318" } : {}) }} onClick={reset}>
-            {confirmReset ? "Confirmer la réinitialisation" : "Réinitialiser"}
+            {confirmReset ? (phone ? "Confirmer" : "Confirmer la réinitialisation") : "Réinitialiser"}
           </button>
           {onExit && (
             <button type="button" style={control} onClick={onExit}>

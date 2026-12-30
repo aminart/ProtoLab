@@ -30,11 +30,15 @@ L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le 
 
 4. Dans le prototype, un écran de détail montre l’élément cliqué dans la liste. Seuls changent les textes et les photos présents à la fois dans la liste et dans le détail : une information dessinée seulement dans le détail reste la même pour tous.
 
+## Sur un téléphone
+
+L’export HTML ouvert sur un téléphone remplit l’écran quand la maquette est au format téléphone (500 px de large au plus). Le menu du bas reste en place : ProtoLab le reconnaît à son nom (« Tab bar », « Menu », « Navigation ») ou à sa rangée de 3 à 6 entrées courtes, sans qu’il soit fixé dans Figma. Le trait gris au bord droit ouvre les réglages de l’essai et, sur Android, « Plein écran » masque la barre du navigateur (l’iPhone ne le permet pas). Vérifié sur un téléphone simulé, pas encore sur un vrai.
+
 ## Un prototype vivant
 
 **Réglages du prototype** (menu **…**, en haut à droite de l’éditeur) règle le prototype entier :
 
-- **Transition entre écrans** : instantané, fondu, glissement (« Retour » repart vers la droite) ou intelligente. L’animation intelligente fait glisser et redimensionner les calques qui portent le même nom sur les deux écrans, et l’élément cliqué (une carte de la liste) devient celui de l’écran suivant. Les noms génériques (« Frame 12 », « Rectangle ») sont ignorés : nommez vos calques dans Figma. Une transition Figma, ou choisie sur un lien (Au clic › Animation), reste prioritaire.
+- **Transition entre écrans** : instantané, fondu, glissement (les deux écrans bougent ensemble, « Retour » repart vers la droite) ou intelligente. L’animation intelligente fait glisser et redimensionner les calques qui portent le même nom sur les deux écrans, et l’élément cliqué (une carte de la liste) devient celui de l’écran suivant. Les noms génériques (« Frame 12 », « Rectangle ») sont ignorés : nommez vos calques dans Figma. Une transition Figma, ou choisie sur un lien (Au clic › Animation), reste prioritaire.
 - **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans le scénario « Chargement lent »). S’il a une variante « Chargement » dans les composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans le plan.
 - **Variables** : oui/non, choix parmi des valeurs, ou nombre, avec leur valeur de départ (connecté, rôle, panier). Au clic › « Changer une variable » les modifie au clic (basculer, choisir une valeur, ajouter ou retirer 1), Plus de réglages › Visible affiche un élément selon elles. Pendant le test, le bouton Session, en bas à droite, permet de les changer à la main.
 
@@ -82,7 +86,7 @@ Limites :
 Le participant n’a pas besoin de ProtoLab : il reçoit un fichier, l’ouvre dans son navigateur et renvoie ses résultats.
 
 1. **Écrire la consigne** (« Que doit faire le participant ? »), puis **Télécharger le test à envoyer**. Le même fichier sert pour tous les participants. « Voir le test » le montre sans rien enregistrer.
-2. **Le participant** ouvre le fichier sur un ordinateur (pas essayé sur téléphone), lit la consigne, utilise le prototype, dit ce qui l’a gêné, puis télécharge un petit fichier de résultats qu’il renvoie. S’il ferme la page en cours de test, il reprend à la même tâche.
+2. **Le participant** ouvre le fichier sur un ordinateur ou un téléphone (vérifié sur un téléphone simulé seulement), lit la consigne, utilise le prototype, dit ce qui l’a gêné, puis télécharge un petit fichier de résultats qu’il renvoie. S’il ferme la page en cours de test, il reprend à la même tâche.
 3. **Déposer les fichiers reçus** dans l’onglet : qui a réussi, là où ça coince (échecs, clics sans effet, saisies refusées, commentaires), et le détail de chaque participant, où l’on ajoute ses notes et où l’on corrige un résultat. Export CSV dans « Chiffres détaillés et export ».
 
 Une tâche est réussie quand le participant arrive sur l’écran choisi dans « Plus de réglages » ; sans écran choisi, c’est lui qui dit avoir terminé. On y règle aussi l’écran de départ, le chemin attendu, le profil et la situation. Un projet Mapline donne des tests tout prêts, « Partir de » l’un de ses flows : il reste à écrire les consignes.
@@ -346,7 +350,7 @@ Repris de la maquette, sans rien à refaire :
 
 - **défilement** : une frame qui défile dans Figma défile dans son cadre ; les calques fixes (en-tête, barre d’onglets) restent en place, les calques « sticky » collent en haut ; un carrousel horizontal défile ;
 - **superpositions** : un lien « Open overlay » ouvre l’écran par-dessus, à la position et avec le fond réglés dans Figma ; un clic à côté le ferme si Figma le prévoit. Les fenêtres et messages Mapline s’ouvrent aussi par-dessus ;
-- **transitions** : fondu, glissement depuis un côté (Move in, Push, Slide in) ; Smart animate devient un fondu ;
+- **transitions** : fondu, glissement depuis un côté, avec le mouvement des deux écrans (Move, Push, Slide, In et Out) ; Smart animate devient un fondu ;
 - **composants interactifs** : « au clic / au survol, changer pour » une autre variante (accordéon, interrupteur, onglet) marche dans le prototype. Ces interactions sont lues dans la maquette et dans la bibliothèque (réimportez la bibliothèque pour les obtenir). Le chat peut aussi en créer : « ce bloc s’ouvre et se ferme au clic » ;
 - **textes à plusieurs styles** : un mot en gras, un lien souligné ;
 - **comparer** (bouton calques dans la barre de l’éditeur, avec un rendu Figma) : superposition avec transparence, mode différence, ou mesure de l’écart (part des pixels qui diffèrent, affichés en rouge). Avec un modèle qui lit les images, « Décrire les écarts » les liste par importance.

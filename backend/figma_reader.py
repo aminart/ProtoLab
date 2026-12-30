@@ -598,12 +598,50 @@ class Report:
         }
 
 
+MENU_BAR = re.compile(r"\b(tab ?bars?|bottom ?(nav|bar|navigation|tabs?)|nav ?bars?|navigation|menu|barre (d )?onglets?|barre (de )?navigation|barre du bas)\b")
+HOME_INDICATOR = re.compile(r"\bhome ?(indicator|bar)\b")
+
+
 class Converter:
     def __init__(self, figma: FigmaFile, report: Report | None = None) -> None:
         self.figma = figma
         self.report = report or Report()
         self.screen_name = ""
         self.root_box: dict[str, float] | None = None
+
+    def _place(self, box: dict[str, float]) -> dict[str, str]:
+        """A box, as its place in the screen."""
+        root = self.root_box or box
+        return {"left": _px(box["x"] - root["x"]), "top": _px(box["y"] - root["y"]), "width": _px(box["width"]), "height": _px(box["height"])}
+
+    def _docked(self, node: dict[str, Any], box: dict[str, float]) -> bool:
+        """The menu at the bottom of a phone screen: on a phone it stays there while the screen scrolls,
+        even when nobody fixed it in Figma. Known by its name, or by its row of short entries."""
+        root = self.root_box
+        if root is None or root["width"] > 500 or node.get("type") not in ("FRAME", "INSTANCE", "GROUP"):
+            return False
+        below = root["y"] + root["height"] - box["y"] - box["height"]
+        name = normalize(str(node.get("name") or ""))
+        if HOME_INDICATOR.search(name):
+            return box["height"] <= 50 and abs(below) <= 2
+        # Under it, at most the home indicator of the phone.
+        if not (40 <= box["height"] <= 120 and box["width"] >= root["width"] * 0.75 and -2 <= below <= 40):
+            return False
+        if box["y"] - root["y"] < root["height"] / 2:
+            return False
+        if MENU_BAR.search(name):
+            return True
+        row = [child for child in node.get("children") or [] if child.get("visible", True) is not False]
+        while len(row) == 1:
+            row = [child for child in row[0].get("children") or [] if child.get("visible", True) is not False]
+        entries = [child for child in row if child.get("type") in ("FRAME", "INSTANCE", "GROUP")]
+        if not 3 <= len(entries) <= 6 or len(entries) != len(row):
+            return False
+        boxes = [_box(entry) for entry in entries]
+        if max(item["width"] for item in boxes) > 2 * min(item["width"] for item in boxes) or max(item["y"] for item in boxes) - min(item["y"] for item in boxes) > 12:
+            return False
+        texts = [str(item.get("characters") or "") for entry in entries for item in iter_nodes(entry) if item.get("type") == "TEXT"]
+        return len(texts) <= len(entries) * 2 and all(len(text) <= 16 for text in texts)
 
     # Component behind an instance: name of its set ("Input"), its key, its variant properties.
     def component_info(self, node: dict[str, Any]) -> dict[str, Any] | None:
@@ -842,8 +880,9 @@ class Converter:
         # Fixed while the screen scrolls (header, tab bar), or sticky.
         behavior = node.get("scrollBehavior") or ("FIXED" if node.get("isFixed") else None)
         if behavior == "FIXED" and parent is not None and self.root_box is not None:
-            out["fixed"] = {key: _px(value) for key, value in (("left", box["x"] - self.root_box["x"]), ("top", box["y"] - self.root_box["y"]),
-                                                               ("width", box["width"]), ("height", box["height"]))}
+            out["fixed"] = self._place(box)
+        elif parent is not None and self._docked(node, box):
+            out["dock"] = self._place(box)
         elif behavior == "STICKY_SCROLLS" and parent_box is not None:
             style["position"] = "sticky"
             style["top"] = _px(max(0.0, box["y"] - parent_box["y"]))

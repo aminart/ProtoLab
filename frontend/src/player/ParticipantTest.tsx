@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Player, ScaledFrame, inFormat, type PlayerEvent } from "./Player";
+import { usePhone } from "./phone";
 import type { Device, Model, Scenario } from "./types";
 
 export interface ParticipantTask { id: string; title: string; instruction: string; start: string | null; goals: string[]; path: string[] }
@@ -40,6 +41,8 @@ const INK = "#101828";
 const MUTED = "#475467";
 const button: CSSProperties = { minHeight: 44, padding: "0 18px", borderRadius: 8, border: 0, background: "#0A1A8F", color: "#FFFFFF", font: `500 15px ${FONT}`, cursor: "pointer" };
 const quiet: CSSProperties = { ...button, background: "transparent", color: MUTED };
+/** Height of the buttons of the test above the mockup, on a phone. */
+const PHONE_BAR = 52;
 const small: CSSProperties = { minHeight: 40, padding: "0 12px", fontSize: 14 };
 
 const fresh = (): Progress => ({ run: Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join(""), started_at: null, index: 0, events: [], comment: "" });
@@ -175,6 +178,11 @@ export function ParticipantTest({ model, setup, preview = false }: { model: Mode
     setSaved(true);
   };
 
+  const current = model.screens.find((item) => item.id === screen);
+  const width = (current ? inFormat(current, setup.device).width : undefined) ?? 390;
+  // On a phone the buttons of the test are above the mockup, away from its menu.
+  const phone = usePhone(task && stage === "run" ? width : Infinity, PHONE_BAR);
+
   if (!task) {
     return (
       <Card title={preview ? "Fin du test" : "Merci ! Dernière étape"}>
@@ -205,20 +213,18 @@ export function ParticipantTest({ model, setup, preview = false }: { model: Mode
       </Card>
     );
   }
-  const current = model.screens.find((item) => item.id === screen);
-  const width = (current ? inFormat(current, setup.device).width : undefined) ?? 390;
   return (
-    <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", background: "#E4E7EC", fontFamily: FONT }}>
-      <div style={{ width: "100%", alignSelf: "flex-start", maxWidth: Math.max(width, 390), margin: width < 900 ? "24px 0 96px" : "0 0 72px" }}>
+    <div style={{ display: "flex", justifyContent: "center", background: "#E4E7EC", fontFamily: FONT, ...(phone ? { position: "fixed", inset: 0, overflow: "hidden", touchAction: "manipulation" } : { minHeight: "100vh" }) }}>
+      <div style={phone ? { width: "100%", marginTop: PHONE_BAR } : { width: "100%", alignSelf: "flex-start", maxWidth: Math.max(width, 390), margin: width < 900 ? "24px 0 96px" : "0 0 72px" }}>
         <ErrorBoundary resetKey={`${passage}:${task.id}`} fallback={<p role="alert" style={{ padding: 24, color: INK }}>Cet écran n’a pas pu s’afficher. Choisissez « Je n’y arrive pas » pour continuer.</p>}>
-          <ScaledFrame width={width}>
-            <Player key={`${passage}:${task.id}`} model={model} initialScreen={start} profile={setup.profile} scenario={setup.scenario} device={setup.device} onEvent={seen} />
+          <ScaledFrame width={width} maxScale={phone ? 2 : 1}>
+            <Player key={`${passage}:${task.id}`} model={model} initialScreen={start} profile={setup.profile} scenario={setup.scenario} device={setup.device} onEvent={seen} height={phone?.height} />
           </ScaledFrame>
         </ErrorBoundary>
       </div>
-      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, padding: 12, pointerEvents: "none" }}>
-        {help && <p style={{ ...sheet, margin: 0, maxWidth: 560, padding: 16, whiteSpace: "pre-wrap", fontSize: 15, lineHeight: 1.5, color: INK }}>{task.instruction}</p>}
-        <div style={{ ...sheet, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 4, padding: 6 }}>
+      <div style={{ position: "fixed", left: 0, right: 0, zIndex: 10, display: "flex", alignItems: "center", gap: 8, pointerEvents: "none", ...(phone ? { top: 0, flexDirection: "column-reverse" } : { bottom: 0, flexDirection: "column", padding: 12 }) }}>
+        {help && <p style={{ ...sheet, margin: phone ? "0 12px" : 0, maxWidth: 560, padding: 16, whiteSpace: "pre-wrap", fontSize: 15, lineHeight: 1.5, color: INK }}>{task.instruction}</p>}
+        <div style={{ ...sheet, display: "flex", justifyContent: "center", ...(phone ? { boxSizing: "border-box", width: "100%", height: PHONE_BAR, alignItems: "center", whiteSpace: "nowrap", border: 0, borderBottom: "1px solid #E4E7EC", borderRadius: 0, boxShadow: "none" } : { flexWrap: "wrap", gap: 4, padding: 6 }) }}>
           <button type="button" style={{ ...quiet, ...small }} aria-expanded={help} onClick={() => setHelp(!help)}>Consigne</button>
           <button type="button" style={{ ...quiet, ...small }} onClick={() => finish(true)}>Je n’y arrive pas</button>
           <button type="button" style={{ ...button, ...small }} onClick={() => finish(false)}>J’ai terminé</button>
