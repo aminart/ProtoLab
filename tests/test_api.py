@@ -119,7 +119,7 @@ def test_versions_and_export(client, mockup, context_md, spec_md, monkeypatch, t
     assert response.status_code == 200
     assert 'filename="portail-test-du-12.html"' in response.headers["content-disposition"]
     assert "window.__PROTOLAB_MODEL__" in response.text and "<\\/script>" in response.text
-    assert response.text.count("</script>") == 2
+    assert response.text.count("</script>") == 3
 
     assert client.delete(f"/api/projects/{pid}/versions/{version['id']}").json() == []
     assert client.get(f"/api/projects/{pid}/versions/{version['id']}").status_code == 404

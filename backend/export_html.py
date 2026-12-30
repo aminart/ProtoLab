@@ -14,6 +14,14 @@ class PlayerMissing(RuntimeError):
     pass
 
 
+# Previews of files (iPhone, some mail and Android viewers) run no script: without this, the page is
+# empty. The class set by the first script hides it, rather than <noscript>, which not all of them show.
+BLOCKED = (
+    '<div id="protolab-blocked"><p><b>Ce fichier ne peut pas s’ouvrir ici.</b></p>'
+    "<p>Ouvrez-le sur un ordinateur, ou sur un téléphone Android avec Chrome. Il ne fonctionne pas sur un iPhone ni un iPad.</p></div>"
+)
+
+
 def _script_safe(text: str) -> str:
     """The player's own code placed in a <script>: « </script> » cannot end it, and « <!-- » cannot
     make the browser look for its end further on."""
@@ -42,9 +50,13 @@ def build_html(model: dict[str, Any], title: str, test: dict[str, Any] | None = 
 <meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
 <meta name="generator" content="{APP_NAME} {VERSION}">
 <title>{html.escape(title)}</title>
-<style>html,body{{margin:0;min-height:100%;background:#E4E7EC}}</style>
+<style>html,body{{margin:0;min-height:100%;background:#E4E7EC}}
+#protolab-blocked{{box-sizing:border-box;max-width:600px;margin:0 auto;padding:48px 24px;color:#101828;font:400 18px/1.5 system-ui,-apple-system,Roboto,sans-serif}}
+.protolab-runs #protolab-blocked{{display:none}}</style>
+<script>document.documentElement.className="protolab-runs"</script>
 </head>
 <body>
+{BLOCKED}
 <div id="protolab-player"></div>
 <script>window.__PROTOLAB_MODEL__ = {data};{asked}</script>
 <script>{_script_safe(bundle)}</script>

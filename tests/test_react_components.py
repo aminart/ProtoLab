@@ -140,5 +140,5 @@ def test_the_export_holds_the_player_and_blocks_frames(tmp_path, monkeypatch):
     bundle.write_text('var a="<!-- <script>",b="</script>";', encoding="utf-8")
     monkeypatch.setattr(export_html, "player_bundle", lambda: bundle)
     page = export_html.build_html({"react": {"files": {"a.js": "'</script><!--<script>'"}}}, "T")
-    assert page.count("</script>") == 2 and "<!--" not in page
+    assert page.count("</script>") == 3 and "<!--" not in page
     assert "frame-src 'none'" in page

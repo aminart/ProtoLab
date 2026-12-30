@@ -206,7 +206,7 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
               const asked = await ready();
               if (!asked) return;
               await downloadTest(projectId, asked.id);
-              toast("success", "Test téléchargé. Envoyez ce fichier aux participants : le même sert pour tous.");
+              toast("success", "Test téléchargé. Envoyez ce fichier aux participants, à ouvrir sur un ordinateur ou un Android (pas sur un iPhone) : le même sert pour tous.");
             })}
             onPreview={() => void run("preview", async () => {
               const asked = await ready();

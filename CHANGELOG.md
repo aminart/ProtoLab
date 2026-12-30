@@ -4,6 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Corrigé
+- **Plus de page vide sur iPhone** : l’iPhone bloque les scripts des fichiers HTML reçus. Le prototype, le test et le fichier à commenter y affichent maintenant « Ce fichier ne peut pas s’ouvrir ici », avec les appareils à utiliser.
+
 ## [0.7.1] — 2026-12-30
 
 ### Ajouté
