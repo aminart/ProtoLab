@@ -22,6 +22,7 @@ from ai_enrichment import slug
 from context_reader import normalize
 from data_import import DATE, EMAIL, DataError, _number, build_entity
 from figma_reader import repeat_groups
+from memory import own_list_name
 
 BINDING = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 LIST_SUFFIX = re.compile(r"\[\s*\]$")
@@ -173,6 +174,7 @@ class Harvest:
         return result
 
 
+SUMMARY = re.compile(r"^(sous )?total( (ttc|ht|general|a payer))?$|^subtotal$")
 HANDLE = re.compile(r"\b(drag|handle|grip|grabber|poignee|reorder|reordonner|deplacer|glisser|drag indicator|dots six)\b")
 GENERIC_CONTAINER = re.compile(r"^(frame|group|groupe|container|conteneur|liste|list|items?|content|contenu|auto layout|stack|wrapper|section|body|rows?)\s*\d*$")
 
@@ -262,6 +264,8 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
         columns = [[str(text.get("text") or "").strip() for text in _texts(item)] for item in items]
         if all(len(set(column)) <= 1 for column in zip(*columns)):
             continue  # the same texts everywhere: decoration, not data
+        if any(SUMMARY.match(normalize(value)) for row in columns for value in row):
+            continue  # « Livraison 5 € », « Total 126 € »: the sum of a list, not a list
         fields: dict[str, str] = {}
         names: list[str] = []
         for index, text in enumerate(template_texts):
@@ -274,7 +278,7 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
             fields[text["id"]] = name
             names.append(name)
         own = slug(container.get("name", ""))
-        entity = own if own and not GENERIC_CONTAINER.match(own.replace("_", " ")) else slug(screen.get("name", "")) or "elements"
+        entity = own_list_name(screen.get("name", "")) or own if own and not GENERIC_CONTAINER.match(own.replace("_", " ")) else slug(screen.get("name", "")) or "elements"
         rows = [dict(zip(names, row)) for row in columns if len(row) == len(names)]
         harvest.add_rows(entity, rows)
         listing = {"entity": entity, "template": template["id"], "items": [item["id"] for item in items],

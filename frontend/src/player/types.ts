@@ -112,7 +112,12 @@ export interface Branch {
   field: string;
   op: ">" | ">=" | "<" | "<=" | "==" | "!=" | "empty" | "not_empty";
   value: unknown;
-  target: string;
+  target: string | null;
+  /** Where the value compared comes from, for a special case set on a button: what was typed under the name
+   * « field », a box of the screen, the number of items of a list, a variable. None: the record just made. */
+  from?: "typed" | "checked" | "count" | "variable";
+  /** Said instead of going on: under the field concerned, or in a message. */
+  message?: string;
 }
 
 export type TransitionKind = "none" | "fade" | "slide" | "smart";
@@ -126,11 +131,18 @@ export interface Variable {
 }
 
 export interface Action {
-  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select" | "variable";
+  type: "navigate" | "submit" | "delete" | "back" | "set" | "toggle" | "select" | "variable" | "collect" | "step";
   /** variable: which one, and how it changes. */
   variable?: string;
   op?: "set" | "toggle" | "add";
   value?: unknown;
+  /** collect: adds an item to the list « into » (a basket): where each of its fields is read, the field that
+   * counts, and the photo of each item of the catalogue. step: adds « value » to the number « field ». */
+  into?: string;
+  from?: Record<string, { field?: string; node?: string; value?: unknown }>;
+  quantity?: string | null;
+  photos?: { refs: (string | null)[]; originals: Record<string, unknown>[] };
+  field?: string;
   /** How the next screen comes in (else the setting of the prototype). */
   transition?: TransitionKind;
   /** toggle / select: the variant properties the component takes. */
@@ -161,12 +173,16 @@ export interface ListBinding {
   originals?: Record<string, unknown>[];
   /** Found by ProtoLab in the mockup, not set by hand. */
   auto?: boolean;
+  /** The photo of each item of the mockup: that of what was added takes its place. */
+  photo?: string[];
   /** Items reordered by drag and drop, and moved to another list of the screen (kanban). */
   sortable?: boolean;
 }
 
 /** Shown only when the condition holds: on a field of the chosen (or listed) item, for some profiles. */
 export interface Condition {
+  /** On the number of items of a list. */
+  count?: string;
   /** On a variable of the prototype. */
   variable?: string;
   entity?: string;
@@ -185,6 +201,14 @@ export interface TextBinding {
   chosen?: boolean;
   /** Number of items, or total of a numeric field. */
   aggregate?: "count" | "sum";
+  /** The number of pieces of each item, that multiplies it. */
+  times?: string;
+  /** What the mockup adds to the sum (delivery). */
+  extra?: number;
+  /** Read in the mockup of a basket: shown as drawn in the editor. */
+  live?: boolean;
+  /** Only the first word of what was typed (« Bonjour Camille »). */
+  first?: boolean;
   where?: { field: string; op: Branch["op"]; value: unknown };
 }
 
@@ -235,6 +259,8 @@ export interface Screen {
   states?: { id: string; name: string; scenario: "empty" | "error" | "loading" | null }[];
   /** For a state: the screen (card) it belongs to. */
   state_of?: string;
+  /** The order is placed here: this list is empty again once one leaves the screen. */
+  clears?: string;
   /** Opens over the current screen (modal, message, menu). */
   overlay?: OverlaySettings | null;
   /** Containers whose children repeat (lists, cards): the first child is the template. */
@@ -254,7 +280,7 @@ export interface Entity {
   label: string;
   /** Found in the mockups ({{…}} layers, lists): its records are the values of the mockup. */
   from_figma?: boolean;
-  fields: { name: string; label: string; type: string; options?: string[] }[];
+  fields: { name: string; label: string; type: string; options?: string[]; unit?: string; decimals?: number }[];
 }
 
 export type DataRecord = Record<string, unknown> & { id: string };
@@ -296,6 +322,8 @@ export interface Model {
   screens: Screen[];
   entities: Entity[];
   seed: Record<string, DataRecord[]>;
+  /** Lists filled during the test (the basket): empty, unless the test starts on them. */
+  starts_empty?: string[];
   theme: Theme;
   /** Test profiles (requester, manager…). */
   profiles?: Profile[];

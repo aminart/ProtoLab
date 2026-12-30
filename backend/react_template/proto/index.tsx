@@ -92,10 +92,12 @@ function createApp(setup: Setup, state: State, change: (update: (state: State) =
       change((now) => ({ ...now, data: { ...now.data, [name]: (now.data[name] ?? []).map((item) => (item.id === id ? { ...item, ...values } : item)) } }));
       go(branchTarget({ ...records(name).find((item) => item.id === id), ...values }, options.branches) ?? then);
     },
-    remove: (name: string, then?: string | null, id = record(name)?.id) => {
+    remove: (name: string, then?: string | null, row?: string) => {
+      const id = row ?? record(name)?.id;
       change((now) => ({ ...now, data: { ...now.data, [name]: (now.data[name] ?? []).filter((item) => item.id !== id) }, current: { ...now.current, [name]: "" } }));
       if (then) go(then);
-      else back();
+      // Une ligne retirée d'une liste : on reste sur la liste.
+      else if (row === undefined) back();
     },
   };
 }

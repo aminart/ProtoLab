@@ -278,7 +278,7 @@ class ScreenWriter:
         return ", ".join(value for key, value in props.items() if norm(value) != norm(str(first.get(key, "")))) if not _same(first, props) else ""
 
     def branches(self, action: dict[str, Any]) -> list[dict[str, Any]]:
-        return [{**{key: branch.get(key) for key in ("field", "op", "value")}, "target": self.screen_name(branch.get("target"))} for branch in action.get("branches") or [] if self.screen_name(branch.get("target"))]
+        return [{**{key: branch.get(key) for key in ("field", "op", "value")}, "target": self.screen_name(branch.get("target"))} for branch in action.get("branches") or [] if not branch.get("from") and self.screen_name(branch.get("target"))]
 
     def action(self, action: dict[str, Any], node: dict[str, Any], ctx: Context) -> list[str]:
         kind, entity, target = action["type"], action.get("entity"), self.screen_name(action.get("target"))
@@ -423,6 +423,9 @@ class ScreenWriter:
         binding = (self.behaviors.get("bindings") or {}).get(node["id"])
         if not binding:
             return None
+        # The basket that fills up stays as drawn in the React project (see the README).
+        if binding.get("live") or binding.get("first"):
+            return None
         entity, field = binding["entity"], binding.get("field")
         if entity == "saisie":
             return self.app(f"typed({', '.join([_js(field), _js(text), *([_js(binding['part'])] if binding.get('part') else [])])})")
@@ -444,7 +447,7 @@ class ScreenWriter:
         if rule.get("variable") in known and rule.get("op"):
             value = self.app(f"variable({_js(rule['variable'])})")
             tests.append(self.app(f"test({value}, {_js(rule['op'])}, {_literal(rule.get('value'))})"))
-        if rule.get("entity") and rule.get("field") and rule.get("op"):
+        if rule.get("entity") and rule.get("field") and rule.get("op"):  # a « count » rule: the basket, as drawn
             record = "item" if ctx.item and ctx.item["entity"] == rule["entity"] else self.app(f"record({_js(rule['entity'])})") + "?."
             tests.append(self.app(f"test({record}[{_js(rule['field'])}], {_js(rule['op'])}, {_literal(rule.get('value'))})"))
         return " && ".join(tests) or None

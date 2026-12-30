@@ -253,6 +253,25 @@ def _condition(item: dict[str, Any], entity_field: Any, profiles: set[str], vari
     return condition or None
 
 
+CASE_SOURCES = {"typed", "checked", "count", "variable"}
+
+
+def _case(branch: dict[str, Any], nodes: dict[str, Any], screen_ids: set[str], entities: set[str], variables: set[str]) -> dict[str, Any] | None:
+    """A special case set on a button: what was typed, a box, the number of items of a list or a variable,
+    compared to a value; then a message, or another screen."""
+    source, field = branch["from"], str(branch.get("field") or "")[:120]
+    known = {"typed": bool(field), "checked": field in nodes, "count": field in entities, "variable": field in variables}
+    if source not in CASE_SOURCES or not known[source] or branch.get("op") not in OPERATORS:
+        return None
+    target = branch.get("target") if branch.get("target") in screen_ids else None
+    message = str(branch.get("message") or "").strip()[:200]
+    value = branch.get("value")
+    if not target and not message:
+        return None
+    return {"from": source, "field": field, "op": branch["op"], "value": value[:200] if isinstance(value, str) else value if isinstance(value, (int, float, bool)) else None,
+            "target": target, **({"message": message} if message else {})}
+
+
 def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[dict[str, Any]],
                     screen_ids: set[str], profiles: set[str] | None = None,
                     variables: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
@@ -329,6 +348,13 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
             action["set"] = {slug(key): value for key, value in item["set"].items() if slug(key) in entity_fields[entity]}
         branches = []
         for branch in item.get("branches") or []:
+            if isinstance(branch, dict) and branch.get("from"):
+                case = _case(branch, nodes, screen_ids, set(entity_fields), set(variables))
+                if case:
+                    branches.append(case)
+                else:
+                    dropped.append("cas particulier incomplet ou sur un élément inconnu")
+                continue
             if not isinstance(branch, dict) or branch.get("op") not in OPERATORS or branch.get("target") not in screen_ids:
                 continue
             branch_field = slug(branch.get("field") or "")

@@ -9,9 +9,9 @@
  */
 import { useFonts } from "./fonts";
 import { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
+import { branchTarget, cloneSeed, coerce, compare, formatValue, parseNumber, validate } from "./engine";
 import { afterPress } from "./press";
-import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
+import type { Action, Branch, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
 import { adaptVariant, findVariant, layerIndex, norm, sameProps, targetProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
 import type { FrameClick, PropValue } from "./ReactFrame";
@@ -57,7 +57,7 @@ interface PlayerState {
 interface RenderContext {
   key: string;
   record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean;
-    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[];
+    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[]; photo?: string[];
     /** The item can be dragged: its list (container) and its place in it. */
     drag?: { list: string; index: number; vertical: boolean; last: boolean } };
   input?: PNode;
@@ -195,12 +195,22 @@ function mergeHandlers(first: Handlers, second: Handlers): Handlers {
   return merged;
 }
 
-function initialState(model: Model, screen?: string | null, profile?: string | null): PlayerState {
+/** The data at the start: as drawn, but for the basket, empty when the test does not start on it. */
+function startingData(model: Model, start: string): Record<string, DataRecord[]> {
+  const data = cloneSeed(model.seed);
+  const shown = model.screens.find((item) => item.id === start);
+  const listed = new Set(Object.values(shown?.behaviors.lists ?? {}).map((list) => list.entity));
+  for (const name of model.starts_empty ?? []) if (!listed.has(name)) data[name] = [];
+  return data;
+}
+
+function initialState(model: Model, screen?: string | null, profile?: string | null, drawn = false): PlayerState {
   const profileStart = model.profiles?.find((item) => item.id === profile)?.start;
+  const start = screen && model.screens.some((s) => s.id === screen) ? screen : profileStart ?? model.start ?? model.screens[0]?.id ?? "";
   return {
-    screen: screen && model.screens.some((s) => s.id === screen) ? screen : profileStart ?? model.start ?? model.screens[0]?.id ?? "",
+    screen: start,
     history: [],
-    data: cloneSeed(model.seed),
+    data: drawn ? cloneSeed(model.seed) : startingData(model, start),
     current: {},
     forms: {},
     errors: {},
@@ -264,6 +274,24 @@ function crossing(transition: Transition): { enter: CSSProperties; leave: CSSPro
     enter: { ...shift(-enter), animation: `pl-enter ${timing}` } as CSSProperties,
     leave: { ...shift(leave), animation: `pl-exit ${timing}` } as CSSProperties,
     leavesOver: /OUT/.test(transition.type),
+  };
+}
+
+/** Without auto layout in Figma, each item of a list is at its own place: the records take these places in order,
+ * and go on with the same step after the last one. Null: the list lays its items out itself. */
+function itemPlaces(items: PNode[]): ((index: number) => { left: number; top: number }) | null {
+  const at = items.map((item) => ({ left: parseFloat(String(item.style.left ?? "")), top: parseFloat(String(item.style.top ?? "")) }));
+  if (at.length < 2 || items.some((item) => item.style.position !== "absolute") || at.some((place) => !Number.isFinite(place.left) || !Number.isFinite(place.top))) return null;
+  // A grid: the period is a whole row.
+  const row = at.filter((place) => Math.abs(place.top - at[0].top) < 2).length;
+  const across = row === at.length;
+  const period = across ? 1 : row;
+  const step = across ? { left: at[1].left - at[0].left, top: 0 } : { left: 0, top: at[period].top - at[0].top };
+  return (index) => {
+    if (index < at.length) return at[index];
+    const turns = Math.floor((index - at.length) / period) + 1;
+    const from = at[at.length - period + ((index - at.length) % period)];
+    return { left: from.left + step.left * turns, top: from.top + step.top * turns };
   };
 }
 
@@ -381,7 +409,7 @@ export const Player = forwardRef<PlayerHandle, {
   /** On a phone: the height to fill, in px of the mockup. The screen scrolls inside, its bars stay in view. */
   height?: number | null;
 }>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent, height = null }, ref) {
-  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
+  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile, mode === "edit"));
   // Element clicked while it loads (a button that turns), before its action runs.
   const [busy, setBusy] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -409,11 +437,14 @@ export const Player = forwardRef<PlayerHandle, {
   const touchDragged = useRef(false);
   const panning = useRef<{ el: HTMLElement; x: number; left: number; moved: boolean; snap: string; behavior: string } | null>(null);
   const editing = mode === "edit";
+  const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, inFormat(screen, device)])), [model, device]);
   // The screen that goes away, kept while the next one comes in.
   const [leaving, setLeaving] = useState<{ screen: string; transition: Transition } | null>(null);
   const [shownScreen, setShownScreen] = useState(state.screen);
   if (state.screen !== shownScreen) {
     setShownScreen(state.screen);
+    const cleared = !editing && screens.get(shownScreen)?.clears;
+    if (cleared) setState((current) => ({ ...current, data: { ...current.data, [cleared]: [] } }));
     setLeaving(!editing && !state.overlay && state.transition && state.transition.type !== "INSTANT" ? { screen: shownScreen, transition: state.transition } : null);
   }
   useEffect(() => {
@@ -427,12 +458,11 @@ export const Player = forwardRef<PlayerHandle, {
   stateRef.current = state;
   useFonts(model);
 
-  const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, inFormat(screen, device)])), [model, device]);
   const entities = useMemo(() => new Map(model.entities.map((entity) => [entity.name, entity])), [model]);
 
   useEffect(() => {
     // A new model (regenerated prototype): keep the screen when it still exists, restart the data.
-    setState((current) => initialState(model, current.screen));
+    setState((current) => initialState(model, current.screen, undefined, editing));
   }, [model]);
 
   useEffect(() => {
@@ -565,7 +595,7 @@ export const Player = forwardRef<PlayerHandle, {
     setState((current) => {
       if (asOverlay) return current.overlay === target ? current : { ...current, overlay: target, transition: options.transition ?? null };
       if (current.screen === target) return current.overlay ? { ...current, overlay: null } : current;
-      return { ...current, screen: target, overlay: null, history: [...current.history, current.screen], transition: options.transition ?? null };
+      return { ...current, screen: target, overlay: null, failed: current.failed.filter((item) => item !== current.screen), history: [...current.history, current.screen], transition: options.transition ?? null };
     });
   }, [screens, model.settings?.transition, snapshot]);
 
@@ -769,9 +799,22 @@ export const Player = forwardRef<PlayerHandle, {
   // A test scenario shows the state of the screen drawn for it, when the tree has one
   // (« Mes demandes · vide » in the empty scenario), instead of emptying the screen itself.
   const scenarioState = (screen: Screen | undefined) => {
-    if (!screen || editing || scenario === "normal") return screen;
+    if (!screen || editing) return screen;
+    const card = (screen.state_of && screens.get(screen.state_of)) || screen;
+    const stateFor = (kind: Scenario) => {
+      const found = card.states?.find((item) => item.scenario === kind);
+      return found && screens.get(found.id);
+    };
+    // The basket: its empty state while there is nothing in it, whatever the scenario; filled, the screen itself.
+    const listed = Object.values(card.behaviors.lists ?? {}).map((list) => state.data[list.entity] ?? []);
+    const none = listed.length > 0 && listed.every((records) => !records.length);
+    if (none && stateFor("empty")) return stateFor("empty");
+    if (screen !== card && screen === stateFor("empty") && scenario !== "empty" && Object.values(card.behaviors.lists ?? {}).some((list) => model.starts_empty?.includes(list.entity))) return card;
+    // Refused by a special case of the button (« Mot de passe incorrect »).
+    if (state.failed.includes(card.id) && stateFor("error")) return stateFor("error");
+    if (scenario === "normal") return screen;
     // The « erreur » state shows once an action of the screen failed; « vide » and « chargement » at once.
-    if (scenario === "error" && !state.failed.includes(screen.id)) return screen;
+    if (scenario === "error") return screen;
     const drawn = screen.states?.find((item) => item.scenario === scenario);
     return (drawn && screens.get(drawn.id)) || screen;
   };
@@ -1086,6 +1129,66 @@ export const Player = forwardRef<PlayerHandle, {
     return errors;
   };
 
+  /** The first special case of a button that holds: what was typed, a box, a list, a variable. */
+  const caseOf = (branches: Branch[] | undefined): Branch | undefined => {
+    const now = stateRef.current;
+    const form = now.forms[screen.id] ?? {};
+    return branches?.find((branch) => {
+      if (!branch.from) return false;
+      const own = Object.entries(screen.behaviors.fields ?? {}).find(([, rule]) => rule.field === branch.field);
+      const value = branch.from === "typed" ? (own ? fieldValue(own[0], form, now.typed, own[1]) : now.typed[branch.field] ?? "")
+        : branch.from === "checked" ? (form[branch.field] ? "oui" : "")
+        : branch.from === "count" ? (now.data[branch.field] ?? []).length || (branch.op === "empty" || branch.op === "not_empty" ? "" : 0)
+        : now.vars[branch.field];
+      return compare(typeof value === "boolean" ? String(value) : value, branch.op, branch.value);
+    });
+  };
+
+  /** A special case says no: its message under the field, and the « erreur » state of the screen if it is drawn. */
+  const refuse = (branch: Branch) => {
+    const card = screen.state_of ?? screen.id;
+    const drawn = screens.get(card)?.states?.some((item) => item.scenario === "error");
+    const field = branch.from === "typed" ? Object.entries(screen.behaviors.fields ?? {}).find(([, rule]) => rule.field === branch.field)?.[0] : undefined;
+    if (!field && !drawn) return setAlert(branch.message ?? "");
+    setState((current) => ({
+      ...current,
+      ...(drawn ? { failed: [...new Set([...current.failed, card])] } : {}),
+      ...(field ? { errors: { ...current.errors, [screen.id]: { [field]: branch.message ?? "" } } } : {}),
+    }));
+  };
+
+  /** « Ajouter au panier »: the item clicked, or the one the screen shows, goes to the list; twice, it counts for two. */
+  const collect = (action: Action, record: DataRecord | undefined, nodeId?: string) => {
+    const into = action.into!;
+    const source = action.entity ? record ?? chosenRecord(action.entity) : undefined;
+    const kinds = new Map(entities.get(into)?.fields.map((field) => [field.name, field.type]));
+    const made: Record<string, unknown> = {};
+    for (const [name, from] of Object.entries(action.from ?? {})) {
+      const layer = from.node ? nodesById.get(from.node)?.node : undefined;
+      const drawn = action.entity && !source && from.field ? model.seed[action.entity]?.[0] : undefined;
+      const item = source ?? (layer ? undefined : drawn);
+      const text = from.value !== undefined ? String(from.value) : item && from.field ? formatValue(item[from.field], entities.get(action.entity!), from.field) : layer ? textOf(layer, { key: "" }) : "";
+      const number = kinds.get(name) === "number" ? (item && from.field && typeof item[from.field] === "number" ? item[from.field] : parseNumber(text)) : null;
+      made[name] = number ?? text;
+    }
+    const photo = action.photos?.refs[source ? originalIndex(source, action.photos.originals) : 0];
+    if (photo) made._photo = photo;
+    const counted = action.quantity;
+    setState((current) => {
+      const list = current.data[into] ?? [];
+      const same = list.find((item) => Object.entries(made).every(([name, value]) => String(item[name] ?? "") === String(value ?? "")));
+      if (same && !counted) return current;
+      const next = same
+        ? list.map((item) => (item === same ? { ...item, [counted!]: (Number(item[counted!]) || 0) + 1 } : item))
+        : [...list, { ...made, ...(counted ? { [counted]: 1 } : {}), id: `${into}_${Date.now().toString(36)}_${list.length}` } as DataRecord];
+      return { ...current, data: { ...current.data, [into]: next } };
+    });
+    const nav = nodeId ? nodesById.get(nodeId)?.node.nav : undefined;
+    const special = caseOf(action.branches);
+    const target = special?.target ?? action.target;
+    if (target) go(target, { overlay: nav?.screen === target && nav?.overlay, transition: action.transition ? appTransition(action.transition) : undefined });
+  };
+
   const runAction = (action: Action, record?: DataRecord, nodeId?: string) => {
     const snapshot = stateRef.current;
     const entity = action.entity;
@@ -1119,6 +1222,23 @@ export const Player = forwardRef<PlayerHandle, {
       });
       return action.target ? go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined }) : undefined;
     }
+    if (action.type === "collect" && action.into) return collect(action, record, nodeId);
+    if (action.type === "step" && entity && action.field) {
+      const id = record?.id ?? snapshot.current[entity];
+      const field = action.field;
+      setState((current) => ({
+        ...current,
+        data: { ...current.data, [entity]: (current.data[entity] ?? []).flatMap((item) => {
+          if (item.id !== id) return [item];
+          const next = (Number(item[field]) || 0) + Number(action.value ?? 1);
+          return next > 0 ? [{ ...item, [field]: next }] : [];
+        }) },
+      }));
+      return;
+    }
+    const special = action.type === "navigate" ? caseOf(action.branches) : undefined;
+    if (special?.message) return refuse(special);
+    if (special?.target) return go(special.target);
     if (action.type === "navigate") return go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined });
     if (action.type === "back") return back();
     if (action.type === "submit") {
@@ -1137,6 +1257,11 @@ export const Player = forwardRef<PlayerHandle, {
         setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: errors } }));
         return;
       }
+      const card = screen.state_of ? screens.get(screen.state_of) : undefined;
+      // The drawing of an error has no link of its own: its button does what that of the screen does.
+      const twin = card && Object.values(card.behaviors.actions ?? {}).find((item) => item.type === "submit" && (item.target || item.branches?.length));
+      const wanted = caseOf(action.branches?.length ? action.branches : twin?.branches);
+      if (wanted?.message) return refuse(wanted);
       const values = snapshot.forms[screen.id] ?? {};
       let next = snapshot.data;
       let current = snapshot.current;
@@ -1151,13 +1276,14 @@ export const Player = forwardRef<PlayerHandle, {
         current = { ...snapshot.current, [entity]: String(created.id) };
       }
       // Without a target of its own, « Envoyer » goes where its link says (the next card of the tree).
-      const target = branchTarget(created, action.branches) ?? action.target ?? (nodeId ? nodesById.get(nodeId)?.node.nav?.screen : undefined) ?? null;
+      const target = wanted?.target ?? branchTarget(created, action.branches) ?? action.target ?? (nodeId ? nodesById.get(nodeId)?.node.nav?.screen : undefined) ?? twin?.target ?? null;
       setState((state) => ({
         ...state,
         data: next,
         current,
         forms: { ...state.forms, [screen.id]: {} },
         errors: { ...state.errors, [screen.id]: {} },
+        failed: state.failed.filter((item) => item !== (screen.state_of ?? screen.id)),
         ...(target && screens.has(target) ? { screen: target, history: [...state.history, state.screen] } : {}),
       }));
       return;
@@ -1170,7 +1296,8 @@ export const Player = forwardRef<PlayerHandle, {
         data: { ...state.data, [entity]: (state.data[entity] ?? []).filter((item) => item.id !== recordId) },
         current: { ...state.current, [entity]: "" },
       }));
-      return action.target ? go(action.target) : back();
+      // A line removed from its list: one stays on the list.
+      return action.target ? go(action.target) : record ? undefined : back();
     }
     if (action.type === "set") {
       setState((state) => ({
@@ -1301,6 +1428,7 @@ export const Player = forwardRef<PlayerHandle, {
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
     if (condition.profiles?.length && !(profile && condition.profiles.includes(profile))) return false;
+    if (condition.count && condition.op && !editing && !compare((state.data[condition.count] ?? []).length, condition.op, condition.value)) return false;
     // A condition on a variable that no longer exists is ignored (the element stays visible).
     if (condition.variable && condition.op && condition.variable in state.vars && !compare(state.vars[condition.variable] as never, condition.op, condition.value)) return false;
     if (condition.entity && condition.field && condition.op) {
@@ -1339,9 +1467,10 @@ export const Player = forwardRef<PlayerHandle, {
   const aggregate = (binding: TextBinding): string => {
     let records = emptyData ? [] : state.data[binding.entity] ?? [];
     if (binding.where) records = records.filter((record) => compare(record[binding.where!.field], binding.where!.op, binding.where!.value));
-    if (binding.aggregate === "count") return records.length.toLocaleString("fr-FR");
-    const total = records.reduce((sum, record) => sum + (typeof record[binding.field] === "number" ? (record[binding.field] as number) : Number(record[binding.field]) || 0), 0);
-    return formatValue(total, entities.get(binding.entity), binding.field);
+    const pieces = (record: DataRecord) => (binding.times ? Number(record[binding.times]) || 1 : 1);
+    if (binding.aggregate === "count") return records.reduce((sum, record) => sum + pieces(record), 0).toLocaleString("fr-FR");
+    const total = records.reduce((sum, record) => sum + pieces(record) * (typeof record[binding.field] === "number" ? (record[binding.field] as number) : parseNumber(String(record[binding.field] ?? "")) ?? 0), 0);
+    return formatValue(Math.round((total + (records.length ? binding.extra ?? 0 : 0)) * 100) / 100, entities.get(binding.entity), binding.field);
   };
 
   const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(fieldValue(nodeId, values, state.typed, rule), rule) !== null);
@@ -1382,10 +1511,19 @@ export const Player = forwardRef<PlayerHandle, {
     if (ctx.record && listField) return formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
     if (binding?.entity === "saisie") {
       // {{nom}}: what was typed in the field « nom », else the text of the mockup.
-      const typed = state.typed[binding.field]?.trim() ? state.typed[binding.field] : null;
-      return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
+      let typed = state.typed[binding.field]?.trim() || null;
+      if (typed && /^\d{4}-\d{2}-\d{2}$/.test(typed)) typed = new Date(`${typed}T12:00`).toLocaleDateString("fr-FR");
+      if (typed && binding.first) typed = typed.split(/\s+/)[0];
+      return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, () => typed!) : typed;
     }
-    if (binding?.aggregate) return aggregate(binding);
+    if (binding?.live && editing) return text;
+    if (binding?.aggregate) {
+      const shown = aggregate(binding);
+      if (!binding.part || !text.includes(binding.part)) return shown;
+      const whole = text.replace(binding.part, () => shown);
+      // « 2 articles », « 1 article ».
+      return binding.aggregate === "count" ? whole.replace(/^(\D*(\d+)\s+)([^\d\s]+?)s?(?=\s|$|\))/u, (_, before, count, word) => `${before}${word}${Number(count) > 1 ? "s" : ""}`) : whole;
+    }
     const record = binding?.chosen ? chosenRecord(binding.entity) : binding ? currentRecord(binding.entity) : undefined;
     if (!binding || !record) return text;
     const shown = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
@@ -1465,7 +1603,9 @@ export const Player = forwardRef<PlayerHandle, {
         field,
         <button key={ctx.key + node.id + ":eye"} type="button" aria-label={revealed[inputNode.id] ? "Masquer le mot de passe" : "Afficher le mot de passe"}
           onClick={(event) => { event.stopPropagation(); setRevealed((current) => ({ ...current, [inputNode.id]: !current[inputNode.id] })); }}
-          style={{ border: 0, background: "transparent", padding: 2, marginLeft: 4, cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex" }}>
+          style={{ border: 0, background: "transparent", padding: 2, marginLeft: 4, cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex",
+            // Without auto layout, the field does not place it at its end.
+            ...(node.style.position === "absolute" ? { position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)" } : {}) }}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
             {revealed[inputNode.id] ? null : <path d="M4 4l16 16" />}
@@ -1705,7 +1845,7 @@ export const Player = forwardRef<PlayerHandle, {
     const image = typeof node.image === "object" ? node.image : null;
     const picture = behaviors.pictures?.[node.id];
     const followed = picture && chosenRecord(picture.entity);
-    const imageRef = (followed && picture.refs[originalIndex(followed, picture.originals)]) || image?.ref;
+    const imageRef = (ctx.record?.photo?.includes(node.id) && (ctx.record.record._photo as string | undefined)) || (followed && picture.refs[originalIndex(followed, picture.originals)]) || image?.ref;
     const imageUrl = imageRef ? model.images?.[imageRef] : undefined;
     if (imageUrl) {
       const layer = `url("${imageUrl}")`;
@@ -1752,16 +1892,32 @@ export const Player = forwardRef<PlayerHandle, {
             );
           }
           const vertical = (node.style.flexDirection ?? "column") !== "row";
+          const place = itemPlaces(list.items.map((id) => nodesById.get(id)?.node).filter((item): item is PNode => Boolean(item)));
           records.forEach((record, index) => {
             const drag = list.sortable && !editing ? { list: node.id, index, vertical, last: index === records.length - 1 } : undefined;
-            children.push(renderNode(template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals, drag } }));
+            const at = place?.(index);
+            children.push(renderNode(at ? { ...template, style: { ...template.style, left: `${at.left}px`, top: `${at.top}px` } } : template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals, photo: list.photo, drag } }));
           });
         } else if (!list.items.includes(child.id)) {
           children.push(renderNode(child, childCtx));
         }
       }
     } else {
-      children = (node.children ?? []).map((child) => renderNode(child, childCtx));
+      // Without auto layout, a list longer than drawn pushes down what is under it.
+      const pushes = editing || ctx.record ? [] : (node.children ?? []).flatMap((child) => {
+        const inner = behaviors.lists?.[child.id];
+        const place = inner && child.style.position === "absolute" ? itemPlaces(inner.items.map((id) => nodesById.get(id)?.node).filter((item): item is PNode => Boolean(item))) : null;
+        const more = place && inner ? listRecords(inner).length - inner.items.length : 0;
+        const by = more > 0 ? place!(inner!.items.length + more - 1).top - place!(inner!.items.length - 1).top : 0;
+        return by > 0 ? [{ from: parseFloat(String(child.style.top)) + parseFloat(String(child.style.height)) - 2, by }] : [];
+      });
+      const pushed = (child: PNode) => pushes.reduce((sum, push) => sum + (child.style.position === "absolute" && !child.dock && !child.fixed && parseFloat(String(child.style.top)) >= push.from ? push.by : 0), 0);
+      children = (node.children ?? []).map((child) => {
+        const by = pushes.length ? pushed(child) : 0;
+        return renderNode(by ? { ...child, style: { ...child.style, top: `${parseFloat(String(child.style.top)) + by}px` } } : child, childCtx);
+      });
+      const grown = pushes.reduce((sum, push) => sum + push.by, 0);
+      if (grown && node.id === screen.root?.id) style = { ...style, minHeight: `${(parseFloat(String(style.minHeight)) || 0) + grown}px` };
     }
 
     const bundle = model.react;

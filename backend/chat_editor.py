@@ -60,7 +60,7 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
                          .get(value.get("op", "set"), f"met « {value.get('variable')} » à {value.get('value')}")) + (f", puis {target}" if target else ""),
         }.get(value.get("type", ""), value.get("type", ""))
         if value.get("branches"):
-            what += " (" + ", ".join(f"si {b['field']} {b['op']} {b.get('value', '')} → {screens.get(b['target'], b['target'])}".strip() for b in value["branches"]) + ")"
+            what += " (" + ", ".join(f"si {b['field']} {b['op']} {b.get('value', '')} → {b.get('message') or screens.get(b['target'], b['target'])}".strip() for b in value["branches"]) + ")"
         if value.get("disabled_until_valid"):
             what += " · désactivé tant que le formulaire est incomplet"
         return f"« {label} » {what}"
@@ -396,7 +396,7 @@ def set_link(project: dict[str, Any], screen: dict[str, Any], root: dict[str, An
     else:
         if target == "back":
             after = {"type": "back", "target": None, "entity": None}
-        elif before and before.get("type") in ("submit", "delete", "set"):
+        elif before and (before.get("type") in ("submit", "delete", "set") or (before.get("type") == "navigate" and before.get("branches"))):
             after = {**before, "target": target}
         else:
             after = {"type": "navigate", "target": target, "entity": None}

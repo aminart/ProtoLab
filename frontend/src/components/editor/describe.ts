@@ -60,9 +60,11 @@ export function describeAction(action: Action, names: Map<string, string>): stri
     set: `modifie l’élément choisi${target ? `, puis ${target}` : ""}`,
     toggle: `bascule vers ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")} et revient au clic suivant`,
     select: `passe à ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")}, les voisins reviennent`,
+    collect: `ajoute l’élément à « ${action.into} »${target ? `, puis ${target}` : ""}`,
+    step: `${Number(action.value) < 0 ? "retire" : "ajoute"} 1`,
     variable: `${action.op === "toggle" ? `bascule « ${action.variable} »` : action.op === "add" ? `ajoute ${String(action.value ?? 1)} à « ${action.variable} »` : `met « ${action.variable} » à ${String(action.value)}`}${target ? `, puis ${target}` : ""}`,
   }[action.type];
-  const branches = (action.branches ?? []).map((b) => `si ${b.field} ${b.op} ${String(b.value ?? "")} → ${names.get(b.target) ?? b.target}`);
+  const branches = (action.branches ?? []).map((b) => `si ${b.field} ${b.op} ${String(b.value ?? "")} → ${b.message ? `« ${b.message} »` : names.get(b.target ?? "") ?? b.target}`);
   return [what, ...branches, action.disabled_until_valid ? "désactivé tant que le formulaire est incomplet" : ""].filter(Boolean).join(" · ");
 }
 
@@ -139,7 +141,7 @@ export function wiredTargets(screen: Screen): Set<string> {
   });
   for (const action of Object.values(screen.behaviors.actions ?? {})) {
     if (action.target) targets.add(action.target);
-    for (const branch of action.branches ?? []) targets.add(branch.target);
+    for (const branch of action.branches ?? []) if (branch.target) targets.add(branch.target);
   }
   for (const list of Object.values(screen.behaviors.lists ?? {})) if (list.target) targets.add(list.target);
   return targets;

@@ -27,6 +27,7 @@ import fonts
 import free_screens
 import react_components
 import layout as layout_ops
+import memory
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
 from wording import plural
@@ -515,6 +516,13 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         })
     # Data and fields read in the Figma layers ({{…}}, lists, labels): the base the behaviours set in ProtoLab refine.
     figma_entities, figma_seed = figma_data.apply(screens, analysis, bool(project.get("direct")))
+    starts_empty: list[str] = []
+    if project.get("direct"):
+        # What one types, chooses or adds is found again further on; « Panier vide » is a state of « Panier ».
+        if result.source not in ("tree", "mapline"):
+            memory.pair_states(screens)
+        known = {entity["name"] for entity in analysis.get("entities") or []}
+        starts_empty = [name for name in memory.apply(screens, behaviors) if name not in known]
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
         for module in result.modules
@@ -548,6 +556,9 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "seed": {**figma_seed, **(analysis.get("seed") or {})},
         "theme": theme_from([project.get("library"), global_library]),
     }
+    if starts_empty:
+        # The basket: empty when the test starts elsewhere, then filled by what is added.
+        model["starts_empty"] = starts_empty
     # The components as set in ProtoLab: the variant of each state, the animation, the changes of look.
     model["components"] = model_components(component_catalog(model, project.get("components")))
     model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}

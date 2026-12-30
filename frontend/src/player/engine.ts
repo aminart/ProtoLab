@@ -59,15 +59,17 @@ export function compare(left: unknown, op: Branch["op"], right: unknown): boolea
 
 export function branchTarget(record: Record<string, unknown>, branches: Branch[] | undefined): string | null {
   for (const branch of branches ?? []) {
-    if (compare(record[branch.field], branch.op, branch.value)) return branch.target;
+    if (!branch.from && compare(record[branch.field], branch.op, branch.value)) return branch.target;
   }
   return null;
 }
 
 export function formatValue(value: unknown, entity: Entity | undefined, field: string): string {
   if (value === undefined || value === null) return "";
-  const type = entity?.fields.find((item) => item.name === field)?.type;
+  const known = entity?.fields.find((item) => item.name === field);
+  const type = known?.type;
   if (type === "number" && typeof value === "number") {
+    if (known?.unit) return `${value.toLocaleString("fr-FR", known.decimals ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 })} ${known.unit}`;
     const label = entity?.fields.find((item) => item.name === field)?.label ?? "";
     const formatted = value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
     return /€|eur|montant|prix|tarif|co[uû]t/i.test(label + field) ? `${formatted} €` : formatted;
