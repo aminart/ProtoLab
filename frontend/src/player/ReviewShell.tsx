@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "./Player";
+import { fold } from "./query";
 import { useBarColour, usePhone } from "./phone";
 import type { Model } from "./types";
 
@@ -96,7 +97,7 @@ export function ReviewShell({ model, setup }: { model: Model; setup: ReviewSetup
     setSaved(null);
   };
   const download = () => {
-    const name = `commentaires-${kept.author.normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || kept.run.slice(0, 6)}.json`;
+    const name = `commentaires-${fold(kept.author.normalize("NFC")).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || kept.run.slice(0, 6)}.json`;
     const url = URL.createObjectURL(new Blob([JSON.stringify({ format: "protolab-commentaires", project: setup.project, run: kept.run, author: kept.author,
       comments: comments.map((item) => ({ ...item, screen_name: nameOf(item.screen) })) })], { type: "application/json" }));
     const link = document.createElement("a");

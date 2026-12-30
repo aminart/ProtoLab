@@ -85,6 +85,13 @@ describe("readRule", () => {
   });
   it.each([
     ["Si poids > 3, alors revenir", "« poids » n’est ni un champ, ni une variable, ni une donnée."],
+    ["Si le poids > 3, alors revenir", "« poids » n’est ni un champ, ni une variable, ni une donnée."],
+    ["Si l’âge > 3, alors revenir", "« âge » n’est ni un champ, ni une variable, ni une donnée."],
+    ["Si montant > 3 et de la remise > 2, alors revenir", "« remise » n’est ni un champ, ni une variable, ni une donnée."],
+    ["mettre le poids à 3", "« poids » n’est ni une action, ni une variable."],
+    ["la remise = 3", "« remise » n’est ni une action, ni une variable."],
+    ["Si le", "Il manque la suite."],
+    ["Si le > 3, alors revenir", "Il manque la suite."],
     ["Si le motif est Conseil", "Il manque « alors »."],
     ["Si le motif, alors revenir", "Il manque la comparaison : est, n’est pas, contient, >, <…"],
     ["aller à Nulle part", "Quel écran ?"],

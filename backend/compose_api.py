@@ -239,10 +239,12 @@ class ReactFiles(BaseModel):
 def add_react_files(project_id: str, payload: ReactFiles) -> dict[str, Any]:
     project = open_project(project_id)
     stored = store.read_react(project)
+    before = dict(stored)
     try:
         project["react"] = react.add_files(project.get("react"), stored, payload.files, store.now())
     except react.ReactError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    removals.keep_code(project_id, {item["path"]: before.get(item["path"]) for item in payload.files})
     store.write_react(project_id, stored)
     store.save_project(project)
     return _react_view(project)

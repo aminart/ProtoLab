@@ -25,7 +25,7 @@ UNDOABLE = [
     ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/fonts/[^/]+$", "Police retirée"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
     ("DELETE", r"/context$", "Document de contexte retiré"), ("DELETE", r"/specs/[^/]+$", "Spec retirée"),
     ("DELETE", r"/library/files/[^/]+$", "Fichier de bibliothèque retiré"), ("DELETE", r"/library$", "Bibliothèque retirée"),
-    ("DELETE", r"/react/files$", "Fichier React retiré"),
+    ("POST", r"/react/files$", "Code React enregistré"), ("DELETE", r"/react/files$", "Fichier React retiré"),
 ]
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
 

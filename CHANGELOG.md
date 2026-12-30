@@ -11,6 +11,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Ce qui est désactivé redevient comme dessiné, partout, le reste après un réimport Figma et s’annule.
 
 ### Corrigé
+- **Code React enregistré ou importé** : il s’annule, avec les flèches ou « Annuler » dans le message. L’ancien code n’est plus perdu.
+- Fichier de commentaires : « Léa » donne « commentaires-lea.json », et non plus « commentaires-le-a.json ».
+- Règle mal écrite : le message cite le mot inconnu (« poids »), et non plus son article (« le »).
 - « Le texte de la maquette », « Aucune action », « Les éléments de la maquette », « Retirer les règles » et la croix des interactions refusaient de retirer ce que ProtoLab avait lu seul dans la maquette.
 
 ### Interne

@@ -63,14 +63,14 @@ test("le fichier pour avis garde un commentaire à l’endroit touché", async (
   const title = (await shown(page).getByText("Bienvenue à la pépinière").boundingBox())!;
   await page.mouse.click(title.x + 20, title.y + 10);
   await page.getByLabel("Votre commentaire").fill("Titre trop long");
-  await page.getByLabel("Votre nom").fill("Tom Test");
+  await page.getByLabel("Votre nom").fill("Léa Test");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("button", { name: "Commentaire 1" })).toBeVisible();
   await page.getByRole("button", { name: "Envoyer (1)" }).click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Télécharger mes commentaires" }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe("commentaires-tom-test.json");
+  expect(file.suggestedFilename()).toBe("commentaires-lea-test.json");
   const { comments } = JSON.parse(readFileSync(await file.path(), "utf8"));
   expect(comments).toMatchObject([{ screen: shop.screens.Connexion, text: "Titre trop long" }]);
   expect(comments[0].y).toBeGreaterThan(0.08);
