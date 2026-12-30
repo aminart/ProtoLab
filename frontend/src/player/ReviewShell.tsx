@@ -8,7 +8,7 @@ import { Player, ScaledFrame, inFormat, type PlayerHandle } from "./Player";
 import { useBarColour, usePhone } from "./phone";
 import type { Model } from "./types";
 
-/** What the file is made with (backend/main.py, export_review). */
+/** What the file is made with (backend/prototype_api.py, export_review). */
 export interface ReviewSetup {
   project: string;
   /** One per file made. */

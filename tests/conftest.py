@@ -72,12 +72,12 @@ class FakeLLM:
 
 @pytest.fixture
 def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
-    import main
+    import api_common
     import openai_client
 
     llm = FakeLLM()
     monkeypatch.setattr(openai_client, "get_openai_client", lambda: llm)
-    monkeypatch.setattr(main, "_require_llm", lambda: None)
+    monkeypatch.setattr(api_common, "is_custom_configured", lambda: True)
     return llm
 
 

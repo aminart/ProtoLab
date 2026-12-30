@@ -1,6 +1,6 @@
 """The comments sent back on a prototype shared as one file: a file of comments per person, read here.
 
-The file shared (« Partager pour avis », main.py) keeps the comments in the browser of the person, who
+The file shared (« Partager pour avis », prototype_api.py) keeps the comments in the browser of the person, who
 downloads them and sends them back. Sent again with more comments, the file completes what was received."""
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import project_store as store
+from api_common import open_project
 
 router = APIRouter(prefix="/api/projects/{project_id}/comments")
 
@@ -23,13 +24,6 @@ _ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 
 class CommentsError(ValueError):
     pass
-
-
-def _project(project_id: str) -> None:
-    try:
-        store.load_project(project_id)
-    except store.NotFound as exc:
-        raise HTTPException(status_code=404, detail="Projet introuvable.") from exc
 
 
 def _text(value: Any, limit: int) -> str:
@@ -67,14 +61,14 @@ def _view(project_id: str) -> dict[str, Any]:
 
 @router.get("")
 def list_comments(project_id: str) -> dict[str, Any]:
-    _project(project_id)
+    open_project(project_id)
     return _view(project_id)
 
 
 @router.post("")
 def import_comments(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """One file refused does not stop the others."""
-    _project(project_id)
+    open_project(project_id)
     added, errors = 0, []
     for file in files[:200]:
         try:
@@ -106,7 +100,7 @@ class CommentChange(BaseModel):
 
 @router.patch("/{file_id}/{comment_id}")
 def change_comment(project_id: str, file_id: str, comment_id: str, payload: CommentChange) -> dict[str, Any]:
-    _project(project_id)
+    open_project(project_id)
     try:
         record = store.load_record(project_id, "comments", file_id)
         item = next(item for item in record["items"] if item["id"] == comment_id)

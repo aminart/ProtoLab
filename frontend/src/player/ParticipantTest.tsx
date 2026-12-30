@@ -11,7 +11,7 @@ import { usePhone } from "./phone";
 import type { Device, Model, Scenario } from "./types";
 
 export interface ParticipantTask { id: string; title: string; instruction: string; start: string | null; goals: string[]; path: string[] }
-/** What the file of a participant is made with (backend/main.py, export_test). */
+/** What the file of a participant is made with (backend/prototype_api.py, export_test). */
 export interface ParticipantSetup {
   project: string;
   test: string;

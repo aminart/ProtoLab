@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Interne
+- Tests du lecteur : la logique (Vitest) et des parcours dans un vrai navigateur, dans l’app et sur un fichier exporté (Playwright), lancés à chaque pull request.
+- `Player.tsx` et `main.py` découpés par sujet, sans changement pour l’utilisateur.
+
 ## [0.7.1] — 2026-12-30
 
 ### Ajouté
