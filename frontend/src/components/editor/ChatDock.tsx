@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, History, Loader2, Sparkles, Undo2, X } from "luci
 import type { PNode } from "../../player/types";
 import { plural } from "../../lib/files";
 import type { ChatEntry } from "../../lib/types";
+import { AiStatus } from "../AiStatus";
 import { nodeLabel } from "./describe";
 
 const SUGGESTIONS_SCREEN = [
@@ -16,13 +17,15 @@ const SUGGESTIONS_SELECTION = ["est obligatoire", "ouvre le détail de l’élé
  * Demander une modification à l'IA : une ligne sous l'écran. Elle porte sur l'élément choisi, sinon
  * sur l'écran entier. Les échanges s'ouvrent au-dessus ; chaque changement s'annule.
  */
-export function ChatDock({ history, selection, onClearSelection, onSend, onUndo, busy, llmReady, onSettings }: {
+export function ChatDock({ history, selection, onClearSelection, onSend, onUndo, busy, failure, llmReady, onSettings }: {
   history: ChatEntry[];
   selection: PNode | null;
   onClearSelection: () => void;
   onSend: (message: string) => Promise<boolean>;
   onUndo: (entry: ChatEntry) => void;
   busy: boolean;
+  /** Pourquoi la dernière demande n'a pas abouti. */
+  failure: string | null;
   llmReady: boolean;
   onSettings: () => void;
 }) {
@@ -33,7 +36,11 @@ export function ChatDock({ history, selection, onClearSelection, onSend, onUndo,
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [history.length, busy, open]);
+  }, [history.length, busy, failure, open]);
+
+  useEffect(() => {
+    if (failure) setOpen(true);
+  }, [failure]);
 
   const send = async () => {
     const message = draft.trim();
@@ -103,11 +110,11 @@ export function ChatDock({ history, selection, onClearSelection, onSend, onUndo,
               </div>
             ))}
             {busy && (
-              <div className="flex items-center gap-2 self-start rounded-xl border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink-muted">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                Le modèle prépare les changements…
+              <div className="self-stretch rounded-xl border border-line bg-surface-2 px-3 py-2" aria-live="off">
+                <AiStatus place="chat" />
               </div>
             )}
+            {failure && !busy && <p role="alert" className="self-stretch rounded-xl border border-line bg-surface-2 px-3 py-2 text-[13px] leading-normal text-danger-text">{failure}</p>}
           </div>
         </div>
       )}
@@ -132,7 +139,7 @@ export function ChatDock({ history, selection, onClearSelection, onSend, onUndo,
             event.preventDefault();
             void send();
           }} />
-        {history.length > 0 && !open && (
+        {(history.length > 0 || busy || failure) && !open && (
           <button type="button" className="nn-icon-btn" aria-label="Demandes précédentes" title="Demandes précédentes" onClick={() => setOpen(true)}><History className="h-4 w-4" aria-hidden /></button>
         )}
         <button type="submit" className="btn-primary h-9 min-h-0 w-9 shrink-0 px-0" aria-label="Envoyer" disabled={busy || !draft.trim()}>

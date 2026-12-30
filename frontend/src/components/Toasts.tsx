@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { AiStatusCard } from "./AiStatus";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 type ToastTone = "success" | "error" | "info";
@@ -34,6 +35,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback(
     (tone: ToastTone, message: string, action?: ToastAction) => {
       const id = Date.now() + Math.random();
+      // Stopping a request to the AI is a choice, not a failure.
+      if (message.includes("Demande arrêtée")) tone = "info";
       setToasts((current) => [...current, { id, tone, message, action }]);
       window.setTimeout(() => dismiss(id), tone === "error" || action ? 10000 : 4000);
     },
@@ -43,7 +46,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-[88px] right-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
+        <AiStatusCard />
         {toasts.map((toast) => {
           const { icon: Icon, className } = STYLES[toast.tone];
           return (

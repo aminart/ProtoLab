@@ -102,7 +102,7 @@ def _failure(field: str | None, title: str, message: str) -> dict[str, Any]:
     return {"ok": False, "field": field, "title": title, "message": message}
 
 
-def _diagnose(exc: Exception, settings: EffectiveSettings) -> dict[str, Any]:
+def diagnose(exc: Exception, settings: EffectiveSettings) -> dict[str, Any]:
     local = settings.is_local
     if _is_certificate_error(exc):
         advice = (
@@ -290,7 +290,7 @@ def run_capability_checks(candidate: Any) -> list[dict[str, Any]]:
             checks.append(probe(client, candidate.model))
         except (openai.OpenAIError, httpx.HTTPError, ssl.SSLError, OSError) as exc:
             name = {"_probe_output_length": "Longueur de réponse", "_probe_json_mode": "Mode JSON", "_probe_vision": "Images"}.get(probe.__name__, "Taille de prompt")
-            checks.append(_check(name, False, f"Test impossible : {_diagnose(exc, candidate)['title']}"))
+            checks.append(_check(name, False, f"Test impossible : {diagnose(exc, candidate)['title']}"))
     return checks
 
 
@@ -317,7 +317,7 @@ def test_connection(payload: SettingsPayload) -> dict[str, Any]:
         result: dict[str, Any] = {"ok": True, "field": None, "title": "Connexion opérationnelle", "message": f"modèle {candidate.model}"}
         result["checks"] = run_capability_checks(candidate)
     except (openai.OpenAIError, httpx.HTTPError, ssl.SSLError, OSError) as exc:
-        result = _diagnose(exc, candidate)
+        result = diagnose(exc, candidate)
 
     result.update({"at": tested_at, "model": candidate.model, "kind": candidate.kind})
     save_test_result(result)

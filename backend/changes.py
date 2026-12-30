@@ -30,6 +30,9 @@ UNDOABLE = [
 PROJECT_PATH = re.compile(r"^/api/projects/[a-z0-9_-]+(/.*)$")
 
 
+# Long requests to the model that save nothing: the project stays editable while they run.
+READ_ONLY = re.compile(r"/(screens/[^/]+/(describe|fidelity)|react/write|match)$")
+
 PROJECT_LOCKS: dict[str, asyncio.Lock] = {}
 
 
@@ -43,7 +46,7 @@ async def name_the_change(request, call_next):
         label = next((name for method, pattern, name in UNDOABLE if method == request.method and re.search(pattern, match.group(1))), None)
     token = store.CHANGE.set({"label": label} if label else None)
     try:
-        if match and changing:
+        if match and changing and not READ_ONLY.search(match.group(1)):
             project_id = request.url.path.split("/")[3]
             async with PROJECT_LOCKS.setdefault(project_id, asyncio.Lock()):
                 return await call_next(request)

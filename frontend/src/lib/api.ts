@@ -1,3 +1,4 @@
+import { AiStopped, followAi, type AiPlace } from "./aiCalls";
 import type { FileKind } from "./importFolder";
 import type { Model, ReactBundle } from "../player/types";
 import type {
@@ -23,18 +24,21 @@ async function parseError(response: Response): Promise<Error> {
   } catch {
     // Non-JSON error body: keep the status message.
   }
-  return new Error(detail);
+  return response.status === 499 ? new AiStopped(detail) : new Error(detail);
 }
 
-async function request<T>(path: string, body?: unknown, method?: string): Promise<T> {
+async function request<T>(path: string, body?: unknown, method?: string, headers?: Record<string, string>): Promise<T> {
   const response = await call(path, {
     method: method ?? (body === undefined ? "GET" : "POST"),
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw await parseError(response);
   return response.json() as Promise<T>;
 }
+
+/** Une demande à l'IA : suivie pendant que le modèle travaille, elle peut être arrêtée. */
+const askAi = <T>(path: string, body: unknown, place: AiPlace = "other") => followAi(place, (id) => request<T>(path, body, "POST", { "X-AI-Request": id }));
 
 /** Name sent with a file: its path inside the chosen folder when there is one ("tokens/button.json"). */
 export function fileLabel(file: File): string {
@@ -82,7 +86,7 @@ export const api = {
   renameProject: (id: string, name: string) => request<ProjectOverview>(project(id), { name }, "PATCH"),
   setDirect: (id: string, direct: boolean) => request<ProjectOverview>(project(id), { direct }, "PATCH"),
   renameData: (id: string, entity: string, change: { label?: string; fields?: Record<string, string> }) => request<{ ok: boolean }>(`${project(id)}/data/${encodeURIComponent(entity)}/labels`, change, "PUT"),
-  generateData: (id: string, count: number) => request<{ analysis: AnalysisSummary | null; generated: Record<string, number>; warnings: string[] }>(`${project(id)}/data/generate`, { count }),
+  generateData: (id: string, count: number) => askAi<{ analysis: AnalysisSummary | null; generated: Record<string, number>; warnings: string[] }>(`${project(id)}/data/generate`, { count }),
   deleteProject: (id: string) => request<{ ok: boolean }>(project(id), undefined, "DELETE"),
 
   uploadContext: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/context`, file),
@@ -115,11 +119,11 @@ export const api = {
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/links`, { node, target }),
 
   chatHistory: (id: string, screenId: string) => request<ChatEntry[]>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`),
-  chat: (id: string, screenId: string, message: string, selection: string | null, image: string | null = null) =>
-    request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection, image }),
+  chat: (id: string, screenId: string, message: string, selection: string | null, image: string | null = null, place: AiPlace = "chat") =>
+    askAi<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat`, { message, selection, image }, place),
   describeFidelity: (id: string, screenId: string, image: string) =>
-    request<{ differences: { zone: string; description: string; importance: string }[] }>(`${project(id)}/screens/${encodeURIComponent(screenId)}/fidelity`, { image }),
-  matchScreens: (id: string, images: Record<string, string>) => request<MatchResult>(`${project(id)}/match`, { images }),
+    askAi<{ differences: { zone: string; description: string; importance: string }[] }>(`${project(id)}/screens/${encodeURIComponent(screenId)}/fidelity`, { image }),
+  matchScreens: (id: string, images: Record<string, string>) => askAi<MatchResult>(`${project(id)}/match`, { images }),
   undo: (id: string, screenId: string, entryId: string) => request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/chat/${entryId}/undo`, {}),
   removeBehavior: (id: string, screenId: string, kind: string, key: string) =>
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors/${kind}/${encodeURIComponent(key)}`, undefined, "DELETE"),
@@ -141,12 +145,12 @@ export const api = {
   saveAdded: (id: string, screenId: string, blocks: FreeBlock[]) => request<{ blocks: FreeBlock[] }>(`${project(id)}/added/${screenId}`, { blocks }, "PUT"),
   changeText: (id: string, screenId: string, node: string, text: string) => request<{ text: string }>(`${project(id)}/texts/${screenId}`, { node, text }, "PUT"),
   setEditable: (id: string, screenId: string, node: string, on: boolean) => request<{ node: string }>(`${project(id)}/editable/${screenId}`, { node, on }, "PUT"),
-  describeBlocks: (id: string, screenId: string, text: string) => request<{ blocks: FreeBlock[]; left_out: string[] }>(`${project(id)}/screens/${screenId}/describe`, { text }),
+  describeBlocks: (id: string, screenId: string, text: string) => askAi<{ blocks: FreeBlock[]; left_out: string[] }>(`${project(id)}/screens/${screenId}/describe`, { text }),
   deleteFreeScreen: (id: string, screenId: string) => request<FreeScreensView>(`${project(id)}/free-screens/${screenId}`, undefined, "DELETE"),
   react: (id: string) => request<ReactView>(`${project(id)}/react`),
   reactBundle: (id: string) => request<ReactBundle>(`${project(id)}/react/bundle`),
   reactSource: (id: string, path: string) => request<{ path: string; source: string }>(`${project(id)}/react/source?path=${encodeURIComponent(path)}`),
-  writeReact: (id: string, wish: { text: string; path: string | null; source: string | null; error: string }) => request<{ source: string; reply: string; name: string }>(`${project(id)}/react/write`, wish),
+  writeReact: (id: string, wish: { text: string; path: string | null; source: string | null; error: string }) => askAi<{ source: string; reply: string; name: string }>(`${project(id)}/react/write`, wish, "react"),
   convertToReact: (id: string, key: string) => request<{ name: string; path: string; source: string; props: ReactLink["props"]; notes: string[] }>(`${project(id)}/react/convert/${encodeURIComponent(key)}`, {}),
   readReact: (id: string, path: string, source: string) => request<{ components: ReactComponentInfo[] }>(`${project(id)}/react/read`, { path, source }),
   addReactFiles: (id: string, files: { path: string; source: string; code: string }[]) => request<ReactView>(`${project(id)}/react/files`, { files }),

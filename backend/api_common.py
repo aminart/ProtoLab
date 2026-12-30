@@ -7,12 +7,16 @@ import unicodedata
 import zipfile
 from typing import Any
 
+import httpx
+import openai
 from fastapi import HTTPException, UploadFile
 
 import project_store as store
 import screen_homes
+from ai_activity import Stopped
 from openai_client import get_missing_settings, is_custom_configured, ModelAnswerError, vision_enabled
 from prototype_builder import assemble, Assembly
+from settings_store import get_effective_settings
 
 def open_project(project_id: str) -> dict[str, Any]:
     try:
@@ -86,12 +90,24 @@ def require_llm() -> None:
         )
 
 
+def _delay(seconds: float) -> str:
+    return f"{round(seconds / 60)} min" if seconds >= 120 else f"{round(seconds)} s"
+
+
 def model_error(exc: Exception) -> HTTPException:
+    from settings_api import diagnose
+
+    if isinstance(exc, Stopped):
+        return HTTPException(status_code=499, detail="Demande arrêtée. Rien n’a changé.")
     if isinstance(exc, ModelAnswerError):
         return HTTPException(status_code=502, detail=f"Réponse du modèle inexploitable : {exc}")
     name = type(exc).__name__
     if "Timeout" in name:
-        return HTTPException(status_code=504, detail="Le modèle n’a pas répondu à temps. Réessayez, ou augmentez le délai dans Paramètres.")
+        return HTTPException(status_code=504, detail=f"Le modèle n’a donné aucun signe pendant {_delay(get_effective_settings().timeout)}. Réessayez, ou augmentez le délai dans Paramètres.")
+    if isinstance(exc, httpx.HTTPError):
+        return HTTPException(status_code=502, detail="La connexion au modèle s’est interrompue avant la fin de sa réponse. Vérifiez que le service tourne encore, puis réessayez.")
+    if isinstance(exc, openai.APIConnectionError) or isinstance(exc, openai.APIStatusError) and exc.status_code in (401, 403, 404):
+        return HTTPException(status_code=502, detail=diagnose(exc, get_effective_settings())["message"])
     return HTTPException(status_code=502, detail=f"Échec de l’appel au modèle : {exc}")
 
 

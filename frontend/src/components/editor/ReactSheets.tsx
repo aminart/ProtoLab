@@ -9,6 +9,7 @@ import type { Model, PropRule, ReactBundle } from "../../player/types";
 import { layerIndex, norm } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ErrorBoundary } from "../ErrorBoundary";
+import { AiStatus } from "../AiStatus";
 import { useToast } from "../Toasts";
 import { BusyButton } from "../ui";
 import { previewModel, standalone } from "./componentPreview";
@@ -137,7 +138,7 @@ export function SourceEditor({ projectId, path, start, known, bundle, font, busy
             <button type="button" className="btn-ghost btn-sm self-start" onClick={onSettings}><Sparkles className="h-4 w-4" aria-hidden />Connecter une IA pour décrire le composant</button>
           )}
           <div aria-live="polite" className="flex flex-col gap-2 empty:hidden">
-            {writing && <p className="hint">L’IA écrit le code. Avec un modèle local, cela peut prendre quelques minutes.</p>}
+            {writing && <div aria-live="off"><AiStatus place="react" /></div>}
             {before && !writing && (
               <p className="flex flex-wrap items-center gap-3 text-[13px] text-ink-body">
                 {reply && <span className="min-w-0 flex-1">{reply}</span>}
