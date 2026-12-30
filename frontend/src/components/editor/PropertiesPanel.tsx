@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2 } from "lucide
 import type { FreeBlock, FreeScreensView } from "../../lib/types";
 import type { Action, Condition, Entity, FieldRule, GestureAction, Gestures, Query, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, layerLabel, nodeKind, nodeLabel, walk } from "./describe";
+import { AutomaticSection, automaticFor } from "./Automatic";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
@@ -109,13 +110,15 @@ export interface BlockEditing {
  * des données, visibilité, taille) est replié. Chaque réglage est vérifié, s'inscrit dans
  * l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent, onVariable }: {
+export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onAutomatic, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent, onVariable }: {
   model: Model;
   screen: Screen;
   node: PNode;
   editing: BlockEditing | null;
   onSelect: (node: PNode) => void;
   onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
+  /** Turns on or off what the element does by itself. */
+  onAutomatic: (ids: string[], on: boolean) => Promise<void>;
   /** The text of a layer of Figma, or of a component. */
   onText: (id: string, text: string) => Promise<void>;
   /** The element becomes a field one types in, or a plain element again. */
@@ -163,7 +166,9 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   };
   // Fields and lists have something of their own to set first; a click on a text is rare.
   const clickFirst = Boolean(action || node.nav || behaviors.rules?.[node.id]) || (!table && node.type !== "text" && !group && node.role !== "input" && (node.role !== undefined || Boolean(node.component || node.react) || !(node.children?.length)));
-  const editable = !isRoot && !group && canBeField(screen, node);
+  const alone = automaticFor(screen, node);
+  // Recognised as a field: the same switch, with its reason, among what is automatic.
+  const editable = !isRoot && !group && canBeField(screen, node) && !alone.some((item) => item.family === "fields");
   // A field with a link of Figma, or an action: a click leaves the screen before one can type.
   const typing = node.role === "input" && !node.nav && !action && !node.reactions?.some((reaction) => reaction.trigger === "click");
   const typeIn = (
@@ -214,6 +219,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
         </div>
       )}
 
+      <AutomaticSection items={alone} onChange={(item, on) => onAutomatic([item.id], on)} />
       {editable && !rare && typeIn}
       {clickFirst && click}
       {node.role === "input" && (

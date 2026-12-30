@@ -125,9 +125,20 @@ function Workspace() {
     };
   }, [played, projectId, toast]);
 
+  /** « Pourquoi ? »: the prototype goes on where it was, with or without what one turned off. */
+  const automatic = async (screen: string, ids: string[], on: boolean) => {
+    if (!projectId) return;
+    try {
+      await api.setAutomatic(projectId, { screen, ids, on });
+      setTest(await api.prototype(projectId));
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
   if (playing) {
     if (!test) return <main className="px-7 py-12 text-ink-muted">Chargement du prototype…</main>;
-    return <TestShell model={test} start={played ? null : tryFrom} onExit={() => leave({ page: "editor", project: projectId })} />;
+    return <TestShell model={test} start={played ? null : tryFrom} onExit={() => leave({ page: "editor", project: projectId })} onAutomatic={played || !projectId ? undefined : automatic} />;
   }
 
   const llmReady = Boolean(health?.configured);

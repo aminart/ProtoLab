@@ -4,6 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **Automatismes expliqués** : un élément qui réagit tout seul dit pourquoi, dans la partie « Automatique » du panneau de droite, avec une case pour le désactiver.
+- **« Automatismes »** dans le menu « … » remplace « Liens automatiques » : une case par famille pour tout le prototype, et les éléments concernés. Les gestes du téléphone s’y règlent aussi.
+- **« Pourquoi ? »** dans Essayer explique ce qui vient de réagir et permet de le désactiver sur place. Absent des tests et des fichiers exportés.
+- Ce qui est désactivé redevient comme dessiné, partout, le reste après un réimport Figma et s’annule.
+
+### Corrigé
+- « Le texte de la maquette », « Aucune action », « Les éléments de la maquette », « Retirer les règles » et la croix des interactions refusaient de retirer ce que ProtoLab avait lu seul dans la maquette.
+
 ### Interne
 - Tests du lecteur : la logique (Vitest) et des parcours dans un vrai navigateur, dans l’app et sur un fichier exporté (Playwright), lancés à chaque pull request.
 - `Player.tsx` et `main.py` découpés par sujet, sans changement pour l’utilisateur.

@@ -1,20 +1,21 @@
-import { useEffect, useState } from "react";
-import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, MessageSquare, PanelLeft, Play, Redo2, Send, Settings2, Undo2, Users, Workflow } from "lucide-react";
-import { api } from "../../lib/api";
-import { plural } from "../../lib/files";
-import type { AutowireView, ProjectOverview, Structure } from "../../lib/types";
+import { useState } from "react";
+import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, MessageSquare, PanelLeft, Play, Redo2, Send, Settings2, Undo2, Users, Zap } from "lucide-react";
+import type { ProjectOverview, Structure } from "../../lib/types";
+import type { Model } from "../../player/types";
 import { Menu, MenuEntry, MenuLine } from "../ui";
+import { AutomaticFamilies } from "./Automatic";
 import { PrototypeSettings } from "./PrototypeSettings";
 import { ProfilesPanel, SourcesPanel } from "./SourcesPanel";
 
-type Panel = "sources" | "profiles" | "settings" | "wiring";
+type Panel = "sources" | "profiles" | "settings" | "automatic";
 
 /**
  * À droite de la barre du haut : Annuler, Rétablir, « Essayer », et le menu « … » de tout ce qui sert
  * de temps en temps. C'est la seule barre de l'éditeur.
  */
-export function EditorActions({ project, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onCompare, wide, onWide, onChanged, onRemoved, onExport, onShare, comments, exporting, missingFonts }: {
+export function EditorActions({ project, model, structure, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onElement, onFamily, onCompare, wide, onWide, onChanged, onRemoved, onExport, onShare, comments, exporting, missingFonts }: {
   project: ProjectOverview;
+  model: Model;
   structure: Structure;
   history: { undo: string[]; redo: string[] };
   onUndo: () => void;
@@ -25,6 +26,10 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
   componentsTodo: number;
   /** Absent when no screen is shown. */
   onInteractions?: () => void;
+  /** Shows an element on its screen. */
+  onElement: (screen: string, node: string) => void;
+  /** Turns a family of automatic behaviours on or off, everywhere. */
+  onFamily: (family: string, on: boolean) => Promise<void>;
   /** Absent without an image of the screen in Figma. */
   onCompare?: () => void;
   /** The columns are folded, to leave the room to the screen. */
@@ -65,7 +70,7 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
             {panel === "sources" && <><p className="text-sm font-bold text-ink">Fichiers importés</p><SourcesPanel project={project} missingFonts={missingFonts} onChanged={onChanged} onRemoved={onRemoved} /></>}
             {panel === "profiles" && <ProfilesPanel project={project} structure={structure} onChanged={onChanged} onRemoved={onRemoved} />}
             {panel === "settings" && <PrototypeSettings projectId={project.id} onChanged={onChanged} />}
-            {panel === "wiring" && <Autowire projectId={project.id} onChanged={onChanged} />}
+            {panel === "automatic" && <AutomaticFamilies model={model} onFamily={onFamily} onElement={(screen, node) => { close(); onElement(screen, node); }} />}
           </div>
         ) : (
           <>
@@ -75,7 +80,7 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
             <MenuEntry icon={<Files className={icon} />} onClick={() => setPanel("sources")}>Fichiers importés</MenuEntry>
             <MenuEntry icon={<Users className={icon} />} onClick={() => setPanel("profiles")}>Profils de test</MenuEntry>
             <MenuEntry icon={<Settings2 className={icon} />} onClick={() => setPanel("settings")}>Réglages du prototype</MenuEntry>
-            <MenuEntry icon={<Workflow className={icon} />} onClick={() => setPanel("wiring")}>Liens automatiques</MenuEntry>
+            <MenuEntry icon={<Zap className={icon} />} onClick={() => setPanel("automatic")}>Automatismes</MenuEntry>
             {(onInteractions || onCompare || onWide) && <MenuLine />}
             {onInteractions && <MenuEntry icon={<ListChecks className={icon} />} onClick={() => { close(); onInteractions(); }}>Interactions de l’écran</MenuEntry>}
             {onCompare && <MenuEntry icon={<Layers className={icon} />} onClick={() => { close(); onCompare(); }}>Comparer à Figma</MenuEntry>}
@@ -90,41 +95,5 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
         )}
       </Menu>
     </>
-  );
-}
-
-function Autowire({ projectId, onChanged }: { projectId: string; onChanged: () => Promise<void> | void }) {
-  const [wiring, setWiring] = useState<AutowireView | null>(null);
-
-  useEffect(() => {
-    api.autowire(projectId).then(setWiring).catch(() => setWiring(null));
-  }, [projectId]);
-
-  const rule = async (key: "children" | "back" | "next", value: boolean) => {
-    setWiring(await api.setAutowire(projectId, { [key]: value }));
-    await onChanged();
-  };
-  const rules: { key: "children" | "back" | "next"; label: string; hint: string }[] = [
-    { key: "children", label: "Un bouton au nom d’une carte enfant y est relié", hint: "« Nouvelle demande » → la carte Nouvelle demande" },
-    { key: "back", label: "Retour, Annuler, Fermer reviennent en arrière", hint: "à la carte parente, ou ferment la fenêtre" },
-    { key: "next", label: "Valider, Envoyer, Enregistrer avancent", hint: "à la première carte enfant, sinon à la carte suivante" },
-  ];
-  return (
-    <div>
-      <p className="text-sm font-bold text-ink">Reliés par le plan {wiring && <span className="font-normal text-ink-muted">· {plural(wiring.total, "lien", "liens")}</span>}</p>
-      <p className="hint mt-0.5">Les boutons sans lien Figma sont reliés d’après le plan. Un lien choisi à la main reste prioritaire.</p>
-      <div className="mt-3 flex flex-col gap-3">
-        {rules.map((item) => (
-          <label key={item.key} className="flex cursor-pointer items-start gap-2.5 text-[13px]">
-            <input type="checkbox" className="mt-0.5" checked={wiring?.rules[item.key] ?? true} disabled={!wiring} onChange={(event) => void rule(item.key, event.target.checked)} />
-            <span>
-              <span className="text-ink">{item.label}</span>
-              {wiring && <span className="ml-1 text-ink-subtle">({wiring.counts[item.key] ?? 0})</span>}
-              <span className="block text-[12px] text-ink-subtle">{item.hint}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </div>
   );
 }

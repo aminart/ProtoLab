@@ -297,6 +297,30 @@ export interface Link {
   source?: LinkSource;
 }
 
+/** Something ProtoLab does by itself on a screen, and why. Only in the editor and « Essayer », never in a test nor an export. */
+export interface AutomaticItem {
+  /** What it does and where: « submit:4:8 ». */
+  id: string;
+  node: string;
+  /** The other layers that take part: the chips of a filter, the texts of a card. */
+  nodes?: string[];
+  family: string;
+  label: string;
+  why: string;
+  on: boolean;
+  /** Why it cannot be turned on here: its whole family is off, or the list it follows. */
+  held?: string;
+}
+
+/** The same for the whole prototype. */
+export interface AutomaticFamily {
+  id: string;
+  group: string;
+  label: string;
+  on: boolean;
+  count: number;
+}
+
 export interface Screen {
   id: string;
   name: string;
@@ -329,6 +353,7 @@ export interface Screen {
   layout_changes?: string[];
   /** Render of the frame by Figma, for the comparison. */
   reference?: string | null;
+  automatic?: AutomaticItem[];
 }
 
 export interface Entity {
@@ -402,6 +427,7 @@ export interface Model {
   /** Composants réglés dans ProtoLab : variante de chaque état, animation, retouches d’apparence. */
   components?: Record<string, import("./components").ComponentSetting>;
   react?: ReactBundle;
+  automatic?: AutomaticFamily[];
   version?: { id: string; label: string; created_at: string; screens: number };
 }
 

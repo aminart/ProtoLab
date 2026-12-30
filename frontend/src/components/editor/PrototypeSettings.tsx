@@ -94,14 +94,6 @@ export function PrototypeSettings({ projectId, onChanged }: { projectId: string;
           </section>
 
           <section className="flex flex-col gap-2 border-t border-line pt-3">
-            <h3 className="text-sm font-bold text-ink">Gestes du téléphone</h3>
-            <label className="flex items-center gap-2 text-[13px] text-ink">
-              <input type="checkbox" checked={view.settings.gestures} onChange={(event) => void save({ gestures: event.target.checked })} />
-              Tirer une liste pour l’actualiser, glisser depuis le bord gauche pour revenir
-            </label>
-          </section>
-
-          <section className="flex flex-col gap-2 border-t border-line pt-3">
             <h3 className="text-sm font-bold text-ink">Variables</h3>
             <p className="hint">Connecté, rôle, panier… Un bouton les change (Au clic › Changer une variable), un élément s’affiche selon elles (Visible). En test, on les change à la main.</p>
             {drafts.map((item, index) => (

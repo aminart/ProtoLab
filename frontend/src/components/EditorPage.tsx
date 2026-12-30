@@ -270,6 +270,23 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     }
   };
 
+  /** Turns on or off what ProtoLab does by itself. */
+  const setAutomatic = async (change: Parameters<typeof api.setAutomatic>[1]) => {
+    try {
+      await blocks.flush();
+      await api.setAutomatic(projectId, change);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+  /** Shows an element on its screen, once this one is there. */
+  const openElement = (target: string, nodeId: string) => {
+    setIdeas(null);
+    pick(target);
+    window.setTimeout(() => setSelected(nodeId), 80);
+  };
+
   /** A number a rule changes (« total = quantité × prix »), created as it is written. */
   const createVariable = async (name: string) => {
     try {
@@ -598,6 +615,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     {bar && createPortal(
       <EditorActions
         project={project}
+        model={model}
         structure={structure}
         history={changes}
         onUndo={() => void stepHistory(true)}
@@ -610,6 +628,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         }}
         componentsTodo={componentsTodo}
         onInteractions={view === "screens" && screen?.root ? () => setAside("interactions") : undefined}
+        onElement={openElement}
+        onFamily={(family, on) => setAutomatic({ family, on })}
         onCompare={view !== "fidelity" && model.screens.some((item) => item.root && !item.free) ? () => void blocks.flush().then(() => setView("fidelity")) : undefined}
         wide={!column}
         onWide={view === "screens" ? () => setColumn(!column) : undefined}
@@ -854,6 +874,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
             } : null}
             onSelect={setSelection}
             onSet={(kind, key, value) => setBehavior(kind, key, value)}
+            onAutomatic={(ids, on) => setAutomatic({ screen: screen.id, ids, on })}
             onText={write}
             onEditable={setEditable}
             onStep={step}

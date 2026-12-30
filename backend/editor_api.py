@@ -1,17 +1,19 @@
 """Routes of the editor: behaviours, links, chat and fidelity, screen by screen."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+import automatic
 import chat_editor
 import link_ideas
 import project_store as store
 import reimport_choice
 from ai_enrichment import enrich_screen
 from api_common import assembly_of, capture, model_error, open_project, require_llm
+from compose_api import change_editable, Editable
 from openai_client import vision_enabled
 from prototype_builder import build_model
 from screens_api import structure
@@ -41,6 +43,20 @@ def _screen_context(project: dict[str, Any], screen_id: str) -> tuple[dict[str, 
 # --- Behaviours -------------------------------------------------------------------------------------
 
 
+def _refused(project: dict[str, Any], screen_id: str) -> dict[str, Any]:
+    """What the designer turned off on a screen (automatic.py): it outlives what is set there."""
+    marks = ((project.get("behaviors") or {}).get(screen_id) or {}).get("off")
+    return {"off": marks} if marks else {}
+
+
+def _read_alone(project: dict[str, Any], screen_id: str) -> Callable[[], list[dict[str, Any]]]:
+    """What reacts by itself on a screen, as the project is when it is asked."""
+    def read() -> list[dict[str, Any]]:
+        model = build_model(project, assembly_of(project), store.load_global_library())
+        return next((screen["automatic"] for screen in model["screens"] if screen["id"] == screen_id), [])
+    return read
+
+
 @router.post("/screens/{screen_id}/enrich")
 def enrich(project_id: str, screen_id: str) -> dict[str, Any]:
     project = open_project(project_id)
@@ -62,7 +78,8 @@ def enrich(project_id: str, screen_id: str) -> dict[str, Any]:
         behaviors, dropped = enrich_screen(screen, root, specs.get(screen["spec"] or ""), entities, screens, excerpt)
     except Exception as exc:  # noqa: BLE001
         raise model_error(exc) from exc
-    project.setdefault("behaviors", {})[screen_id] = {**behaviors, "dropped": dropped, "at": store.now()}
+    kept = _refused(project, screen_id)
+    project.setdefault("behaviors", {})[screen_id] = {**behaviors, **kept, "dropped": dropped, "at": store.now()}
     store.save_project(project)
     return {"screen": screen_id, "counts": {key: len(value) for key, value in behaviors.items()}, "dropped": dropped}
 
@@ -70,7 +87,10 @@ def enrich(project_id: str, screen_id: str) -> dict[str, Any]:
 @router.delete("/screens/{screen_id}/behaviors")
 def clear_behaviors(project_id: str, screen_id: str) -> dict[str, Any]:
     project = open_project(project_id)
+    kept = _refused(project, screen_id)
     (project.get("behaviors") or {}).pop(screen_id, None)
+    if kept:
+        project["behaviors"][screen_id] = kept
     store.save_project(project)
     return structure(project_id)
 
@@ -92,7 +112,7 @@ def set_behavior(project_id: str, screen_id: str, payload: BehaviorPayload) -> d
     if model.get("typed_fields"):
         extra.append({"name": "saisie", "label": "Saisie", "fields": [{"name": item["name"], "label": item["label"], "type": "text"} for item in model["typed_fields"]]})
     try:
-        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens, extra)
+        entry = chat_editor.set_behavior(project, screen, root, payload.kind, payload.key, payload.value, screens, extra, _read_alone(project, screen_id))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     store.save_project(project)
@@ -103,11 +123,48 @@ def set_behavior(project_id: str, screen_id: str, payload: BehaviorPayload) -> d
 def remove_behavior(project_id: str, screen_id: str, kind: str, key: str) -> dict[str, Any]:
     project = open_project(project_id)
     screen, root, screens, _ = _screen_context(project, screen_id)
-    entry = chat_editor.remove_behavior(project, screen, root, kind, key, screens)
+    entry = chat_editor.remove_behavior(project, screen, root, kind, key, screens, _read_alone(project, screen_id))
     if entry is None:
         raise HTTPException(status_code=404, detail="Comportement introuvable.")
     store.save_project(project)
     return entry
+
+
+class AutomaticPayload(BaseModel):
+    on: bool
+    # Behaviours of a screen (« submit:4:8 »), or a family for the whole prototype.
+    screen: str = ""
+    ids: list[str] = []
+    family: str | None = None
+
+
+@router.put("/automatic")
+def set_automatic(project_id: str, payload: AutomaticPayload) -> dict[str, bool]:
+    """Turns on or off what ProtoLab does by itself."""
+    project = open_project(project_id)
+    if payload.family:
+        try:
+            automatic.set_family(project, payload.family, payload.on)
+        except automatic.Unknown as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        store.save_project(project)
+        return {"on": payload.on}
+    items = [item for item in _read_alone(project, payload.screen)() if item["id"] in payload.ids]
+    if not items or len(items) < len(set(payload.ids)):
+        raise HTTPException(status_code=404, detail="Cet élément ne réagit plus tout seul.")
+    held = next((item["held"] for item in items if item.get("held")), None)
+    if held:
+        raise HTTPException(status_code=422, detail=held)
+    field = next((item["node"] for item in items if item["id"].startswith("field:")), None)
+    if field:
+        # Its switch was there before: « Champ à remplir ».
+        change_editable(project_id, payload.screen, Editable(node=field, on=payload.on))
+        return {"on": payload.on}
+    behaviors = project.setdefault("behaviors", {}).setdefault(payload.screen, {})
+    for item in items:
+        automatic.set_one(behaviors, item["id"], payload.on)
+    store.save_project(project)
+    return {"on": payload.on}
 
 
 # --- Links ------------------------------------------------------------------------------------------

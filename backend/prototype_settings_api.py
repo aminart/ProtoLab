@@ -1,4 +1,4 @@
-"""Routes of the settings of a prototype: links made alone, transitions, variables, test profiles."""
+"""Routes of the settings of a prototype: transitions, variables, test profiles."""
 from __future__ import annotations
 
 import re
@@ -9,48 +9,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import project_store as store
-from api_common import assembly_of, open_project
-from figma_reader import iter_nodes
+from api_common import open_project
 from overview import overview
-from prototype_builder import build_model
 
 router = APIRouter(prefix="/api/projects/{project_id}")
-
-def _autowire_view(project: dict[str, Any]) -> dict[str, Any]:
-    from prototype_builder import autowire_rules
-
-    model = build_model(project, assembly_of(project), store.load_global_library())
-    counts = {"children": 0, "back": 0, "next": 0}
-    for screen in model["screens"]:
-        for node in iter_nodes(screen.get("root") or {}):
-            nav = node.get("nav") or {}
-            if nav.get("from_flow"):
-                kind = nav.get("rule") or "children"
-                counts[kind] = counts.get(kind, 0) + 1
-    return {"rules": autowire_rules(project), "counts": counts, "total": sum(counts.values())}
-
-
-@router.get("/autowire")
-def get_autowire(project_id: str) -> dict[str, Any]:
-    return _autowire_view(open_project(project_id))
-
-
-class AutowirePayload(BaseModel):
-    children: bool | None = None
-    back: bool | None = None
-    next: bool | None = None
-
-
-@router.put("/autowire")
-def set_autowire(project_id: str, payload: AutowirePayload) -> dict[str, Any]:
-    project = open_project(project_id)
-    rules = dict(project.get("autowire") or {})
-    for key in ("children", "back", "next"):
-        if getattr(payload, key) is not None:
-            rules[key] = getattr(payload, key)
-    project["autowire"] = rules
-    store.save_project(project)
-    return _autowire_view(project)
 
 
 # --- Settings of the prototype and its variables -------------------------------------------------

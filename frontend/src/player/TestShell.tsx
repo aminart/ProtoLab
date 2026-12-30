@@ -7,7 +7,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "./Player";
 import { useBarColour, usePhone } from "./phone";
 import type { Device } from "./types";
-import type { Model, Scenario } from "./types";
+import type { AutomaticItem, Model, Scenario } from "./types";
+import type { PlayerEvent } from "./useRecorder";
+import { follow, type Reaction } from "./why";
 
 export const SCENARIOS: [Scenario, string][] = [
   ["normal", "Comme prévu"],
@@ -33,11 +35,27 @@ const control: CSSProperties = {
   font: `500 13px ${FONT}`, cursor: "pointer", boxShadow: "0 1px 2px rgba(16,24,40,.08)",
 };
 
-export function TestShell({ model, start = null, onExit }: { model: Model; /** Where to begin, instead of the first screen. */ start?: string | null; onExit?: () => void }) {
+export function TestShell({ model, start = null, onExit, onAutomatic }: {
+  model: Model;
+  /** Where to begin, instead of the first screen. */
+  start?: string | null;
+  onExit?: () => void;
+  /** Turns on or off what the prototype does by itself. In ProtoLab only: neither in a version, nor in an exported file. */
+  onAutomatic?: (screen: string, ids: string[], on: boolean) => Promise<void>;
+}) {
   const player = useRef<PlayerHandle>(null);
   const [screen, setScreen] = useState(start ?? model.start ?? model.screens[0]?.id ?? "");
   const [confirmReset, setConfirmReset] = useState(false);
   const [open, setOpen] = useState(false);
+  const [why, setWhy] = useState(false);
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const lately = useRef<Reaction[]>([]);
+  const explains = Boolean(onAutomatic && model.automatic);
+  const onEvent = useCallback((event: PlayerEvent) => {
+    lately.current = follow(model, lately.current, event);
+    // The last reaction stays, until another one.
+    if (lately.current.length) setReactions(lately.current);
+  }, [model]);
   const [session, setSession] = useState(() => fromAddress(model));
   const select: CSSProperties = { width: "100%", boxSizing: "border-box", minHeight: 34, borderRadius: 6, border: "1px solid rgba(16,24,40,.18)", padding: "0 8px", font: `400 14px ${FONT}`, color: "#1D2939", background: "#FFFFFF" };
   const [device, setDevice] = useState<Device>("auto");
@@ -77,7 +95,7 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
       <div style={phone ? { width: "100%" } : { width: "100%", maxWidth: Math.max(width, 390), alignSelf: "flex-start", margin: width < 900 ? "24px 0 72px" : 0,
         boxShadow: width < 900 ? "0 0 0 1px rgba(16,24,40,.06), 0 12px 40px rgba(16,24,40,.12)" : undefined }}>
         <ScaledFrame width={width} maxScale={phone ? 2 : 1}>
-          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} height={phone?.height} remember />
+          <Player key={`${session.profile}`} ref={player} model={model} initialScreen={session.profile ? null : start} onScreenChange={onScreenChange} profile={session.profile} scenario={session.scenario} device={device} height={phone?.height} remember onEvent={explains ? onEvent : undefined} />
         </ScaledFrame>
       </div>
 
@@ -87,9 +105,10 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
           <span style={{ width: 5, height: 44, marginRight: 2, borderRadius: 3, background: "rgba(102,112,133,.55)", boxShadow: "0 0 0 1px rgba(255,255,255,.5)" }} />
         </button>
       )}
-      {phone && open && <div style={{ position: "fixed", inset: 0, zIndex: 9 }} onClick={() => setOpen(false)} />}
+      {phone && open && <div style={{ position: "fixed", inset: 0, zIndex: 9 }} onClick={() => { setOpen(false); setWhy(false); }} />}
       <div style={{ position: "fixed", right: 12, bottom: 12, visibility: phone && !open ? "hidden" : undefined, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 10 }}>
-        {open && (
+        {why && explains && <Why model={model} reactions={reactions} onChange={onAutomatic!} />}
+        {open && !why && (
           <div style={{ background: "#FFFFFF", borderRadius: 10, padding: 8, boxShadow: "0 8px 30px rgba(16,24,40,.18)", maxHeight: "60vh", overflow: "auto", minWidth: 240 }}>
             {(model.profiles?.length ?? 0) > 0 && (
               <label style={{ display: "block", padding: "4px 8px 8px", font: `500 12px ${FONT}`, color: "#667085" }}>
@@ -159,8 +178,13 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
             ))}
           </div>
         )}
-        <div style={{ display: "flex", gap: 8, opacity: open || confirmReset ? 1 : 0.55 }}>
-          <button type="button" style={control} onClick={() => { readVars(); setOpen(!open); }} aria-expanded={open}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "calc(100vw - 24px)", gap: 8, opacity: open || why || confirmReset ? 1 : 0.55 }}>
+          {explains && (
+            <button type="button" style={control} onClick={() => { setWhy(!why); if (!phone) setOpen(false); }} aria-expanded={why}>
+              Pourquoi ?
+            </button>
+          )}
+          <button type="button" style={control} onClick={() => { readVars(); setWhy(false); setOpen(!(open && (phone || !why))); }} aria-expanded={open && !why}>
             {phone ? "Fermer" : "Session"}
           </button>
           {phone && document.fullscreenEnabled && (
@@ -181,6 +205,37 @@ export function TestShell({ model, start = null, onExit }: { model: Model; /** W
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Ce qui vient de réagir tout seul, et pourquoi, avec de quoi le désactiver. */
+function Why({ model, reactions, onChange }: { model: Model; reactions: Reaction[]; onChange: (screen: string, ids: string[], on: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const rows = reactions.flatMap((reaction) => {
+    const known = model.screens.find((screen) => screen.id === reaction.screen)?.automatic ?? [];
+    const items = reaction.ids.map((id) => known.find((item) => item.id === id)).filter((item): item is AutomaticItem => Boolean(item));
+    return items.length ? [{ reaction, items }] : [];
+  });
+  return (
+    <div role="region" aria-label="Pourquoi ?" style={{ width: 320, maxWidth: "calc(100vw - 24px)", boxSizing: "border-box", background: "#FFFFFF", borderRadius: 10, padding: 14, boxShadow: "0 8px 30px rgba(16,24,40,.18)", maxHeight: "60vh", overflow: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ font: `600 14px ${FONT}`, color: "#1D2939" }}>{rows.length ? "Ce qui vient de réagir tout seul" : "Rien n’a encore réagi tout seul"}</div>
+      {rows.map(({ reaction, items }) => {
+        const held = items.find((item) => item.held)?.held;
+        return (
+          <label key={`${reaction.screen}:${reaction.ids[0]}`} style={{ display: "flex", alignItems: "flex-start", gap: 8, font: `400 14px/1.4 ${FONT}`, color: "#1D2939", cursor: held ? undefined : "pointer" }}>
+            <input type="checkbox" style={{ marginTop: 3 }} checked={items.some((item) => item.on)} disabled={busy || Boolean(held)}
+              onChange={(event) => {
+                setBusy(true);
+                void onChange(reaction.screen, items.map((item) => item.id), event.target.checked).finally(() => setBusy(false));
+              }} />
+            <span>
+              {items[0].label}
+              <span style={{ display: "block", font: `400 13px/1.4 ${FONT}`, color: "#667085" }}>{held ?? items[0].why}</span>
+            </span>
+          </label>
+        );
+      })}
     </div>
   );
 }

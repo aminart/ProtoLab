@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ai_enrichment import KINDS
+from automatic import Automatic
 from context_reader import ContextDocument, normalize, read_context
 from figma_reader import repeat_groups
 from figma_reader import Converter, FigmaError, Report, convert_screen, default_page_id, iter_nodes, list_pages, load_figma
@@ -490,8 +491,12 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     rules = autowire_rules(project)
     # Wiring by the tree: only when the structure has a tree of screens (tree or sitemap).
     places = _tree_places([screen for screen in result.screens if not screen["excluded"]]) if result.source in ("tree", "mapline") else {}
+    # What each link would be with all the rules at work: a rule turned off still says what it would do.
+    every = {**AUTOWIRE_DEFAULT, "back": bool(places), "next": bool(places)}
     if not places:
         rules = {**rules, "back": False, "next": False}
+    automatic = Automatic(project)
+    names = {screen["id"]: screen["name"] for screen in result.screens}
     screens = []
     for screen in result.screens:
         if screen["excluded"]:
@@ -499,6 +504,13 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         root = result.roots.get(screen["frame"] or "")
         frame = result.frames.get(screen["frame"] or "") or {}
         active_links = [link for link in screen["links"] if link["target"] in {s["id"] for s in result.screens if not s["excluded"]}]
+        layout = (project.get("layout") or {}).get(screen["id"])
+        drawn = None
+        if root:
+            known = automatic.fields(screen["id"], root, bool(frame.get("free")))
+            wired = [layout_ops.apply(_resolve_navigation(known, {**screen, "links": active_links}, frame_to_screen, places.get(screen["id"]), at_work), layout)
+                     for at_work in ([rules] if rules == every else [rules, every])]
+            drawn = automatic.dock(screen["id"], automatic.links(screen["id"], wired[0], wired[-1], names))
         screens.append({
             "id": screen["id"],
             "name": screen["name"],
@@ -506,9 +518,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "kind": "figma" if root else "deduced",
             "width": frame.get("width") or 390,
             "height": frame.get("height") or 844,
-            "root": layout_ops.apply(_resolve_navigation(root, {**screen, "links": active_links}, frame_to_screen, places.get(screen["id"]), rules),
-                                     (project.get("layout") or {}).get(screen["id"])) if root else None,
-            "layout_changes": layout_ops.differences(root, (project.get("layout") or {}).get(screen["id"])),
+            "root": drawn,
+            "layout_changes": layout_ops.differences(root, layout),
             "links": [{"target": link["target"], "label": link["label"], "conditions": link["conditions"], "source": link.get("source") or "flow"} for link in active_links],
             "note": (screen.get("mapline") or {}).get("note") or "",
             "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}
@@ -528,10 +539,15 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     if project.get("direct"):
         # What one types, chooses or adds is found again further on; « Panier vide » is a state of « Panier ».
         if result.source not in ("tree", "mapline"):
+            planned = {screen["id"] for screen in screens if screen.get("state_of")}
             memory.pair_states(screens)
+            automatic.states(screens, planned)
         known = {entity["name"] for entity in analysis.get("entities") or []}
         starts_empty = [name for name in memory.apply(screens, behaviors) if name not in known]
         living_data.apply(screens, (analysis.get("entities") or []) + figma_entities, {**figma_seed, **(analysis.get("seed") or {})}, lasting, figma_variables, behaviors)
+    all_entities = figma_data.apply_labels(figma_data.drawn_tables.in_order((analysis.get("entities") or []) + figma_entities, screens), project.get("data_labels") or {})
+    all_seed = {**figma_seed, **(analysis.get("seed") or {})}
+    starts_empty = automatic.read(screens, all_entities, all_seed, starts_empty)
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
         for module in result.modules
@@ -561,8 +577,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "start": result.start,
         "modules": [module for module in modules if module["screens"]],
         "screens": screens,
-        "entities": figma_data.apply_labels(figma_data.drawn_tables.in_order((analysis.get("entities") or []) + figma_entities, screens), project.get("data_labels") or {}),
-        "seed": {**figma_seed, **(analysis.get("seed") or {})},
+        "entities": all_entities,
+        "seed": all_seed,
         "theme": theme_from([project.get("library"), global_library]),
     }
     if starts_empty:
@@ -591,6 +607,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         mapping = _same_layers(screen["root"], resolved)
         marks = ((project.get("layout") or {}).get(source["id"]) or {}).get("editable") or {}
         resolved = editable.apply(resolved, {mapping[node_id]: on for node_id, on in marks.items() if node_id in mapping})
+        resolved = automatic.alike(screen["id"], resolved, mapping)
         screen["alt"] = {
             "width": frame.get("width") or 1440, "height": frame.get("height") or 900, "root": resolved,
             "behaviors": _remap(screen["behaviors"], mapping),
@@ -602,6 +619,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         model["react"] = react
     model["font_families"] = fonts.families([model["screens"], model["variants"]])
     model["fonts"] = fonts.for_model(project, model["font_families"])
+    automatic.tell(model)
     return model
 
 
