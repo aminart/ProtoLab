@@ -434,11 +434,22 @@ ProtoLab n’écoute que sur `127.0.0.1` et n’accepte de modifications que de 
 ## Tests
 
 ```bash
-python -m pytest                         # le modèle n’est jamais appelé (fixture fake_llm)
+python -m pytest                         # le backend ; le modèle n’est jamais appelé (fixture fake_llm)
 cd frontend && npx tsc --noEmit -p . && npm run build
+npm test                                 # la logique du lecteur : règles, calculs, tableaux, recherche (Vitest)
+npm run test:types                       # les types des tests
+npx playwright install chromium          # une fois
+npm run test:e2e                         # le lecteur dans un vrai navigateur : dans l’app et dans un fichier exporté
 ```
 
+Les parcours Playwright demandent `npm run build` avant, et le Python du projet (`PYTHON` choisit un autre exécutable, `E2E_CHROMIUM` un Chromium déjà installé). Ils démarrent ProtoLab sur le port 8731, dans un dossier de données temporaire.
+
 Les maquettes de test (`tests/fixtures/*.json`) sont produites par `python tests/make_fixtures.py`.
+
+## Où est le code
+
+- **Backend** : `main.py` assemble l’app ; les routes sont dans les fichiers `*_api.py`, un par partie (Figma, écrans, éditeur, données, prototype et exports…). Ce qu’ils partagent est dans `api_common.py` et `overview.py`, ce que « Annuler » sait reprendre dans `changes.py`.
+- **Lecteur** (`frontend/src/player`) : `Player.tsx` garde l’état et affiche les écrans. `screen/` dit ce que montre et fait un écran (`data`, `rules`, `texts`, `actions`, `drag`, puis les calques) ; les fichiers `use…` portent la navigation, les interactions Figma, l’animation et l’enregistrement des tests. `rules.ts`, `engine.ts`, `tables.ts` et `query.ts` calculent, sans affichage.
 
 ## Versions
 

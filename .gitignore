@@ -3,6 +3,8 @@ __pycache__/
 frontend/dist/
 frontend/dist-player/
 *.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
 .pytest_cache/
 .venv/
 .env

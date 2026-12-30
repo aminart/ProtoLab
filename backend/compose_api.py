@@ -15,30 +15,12 @@ import free_screens
 import project_store as store
 import react_components as react
 import removals
-import screen_homes
+from api_common import assembly_of, open_project, save_screens
 from figma_reader import iter_nodes
-from prototype_builder import Assembly, assemble, build_model
+from prototype_builder import Assembly, build_model
 from library_reader import merged_components, theme_from
 
 router = APIRouter(prefix="/api/projects/{project_id}")
-
-
-def _project(project_id: str) -> dict[str, Any]:
-    try:
-        return store.load_project(project_id)
-    except store.NotFound as exc:
-        raise HTTPException(status_code=404, detail="Projet introuvable.") from exc
-
-
-def _assembly(project: dict[str, Any], global_library: dict[str, Any] | None) -> Assembly:
-    context = store.read_text(project["id"], "context.md") if project.get("context") else None
-    return assemble(project, context, store.read_specs(project), store.read_figma_files(project), global_library, store.read_mapline(project), store.read_react(project))
-
-
-def _save_screens(project: dict[str, Any]) -> None:
-    """As in main.py: a screen added, renamed or removed can change which mockup a planned screen shows."""
-    screen_homes.settle(project, _assembly(project, store.load_global_library()).screens)
-    store.save_project(project)
 
 
 # --- Screens composed in ProtoLab ------------------------------------------------------------------------
@@ -47,9 +29,9 @@ def _save_screens(project: dict[str, Any]) -> None:
 @router.get("/free-screens")
 def list_screens(project_id: str) -> dict[str, Any]:
     """The screens, and what they can be made of: the components of the libraries and of the mockups."""
-    project = _project(project_id)
+    project = open_project(project_id)
     global_library = store.load_global_library()
-    result = _assembly(project, global_library)
+    result = assembly_of(project, global_library)
     in_screens = {screen["frame"]: screen["id"] for screen in result.screens if screen["frame"]}
     return {"screens": [{**screen, "screen": in_screens.get(free_screens.frame_id(screen["id"]))} for screen in project.get("free_screens") or []],
             "added": {screen_id: layout["added"] for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added")},
@@ -86,13 +68,13 @@ def _cleaned(raw: dict[str, Any], screen_id: str) -> dict[str, Any]:
 
 @router.post("/free-screens")
 def create_screen(project_id: str, payload: NewScreen) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     screens = project.setdefault("free_screens", [])
     if len(screens) >= free_screens.MAX_SCREENS:
         raise HTTPException(status_code=422, detail=f"{free_screens.MAX_SCREENS} écrans libres au plus.")
     screen = _cleaned(payload.model_dump(), store.new_id())
     screens.append(screen)
-    _save_screens(project)
+    save_screens(project)
     return list_screens(project_id) | {"created": screen["id"]}
 
 
@@ -105,21 +87,21 @@ def _position(project: dict[str, Any], screen_id: str) -> int:
 
 @router.put("/free-screens/{screen_id}")
 def update_screen(project_id: str, screen_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     index = _position(project, screen_id)
     screen = _cleaned(payload, screen_id)
     if screen != project["free_screens"][index]:
         renamed = screen["name"] != project["free_screens"][index]["name"]
         project["free_screens"][index] = screen
-        (_save_screens if renamed else store.save_project)(project)
+        (save_screens if renamed else store.save_project)(project)
     return screen
 
 
 @router.delete("/free-screens/{screen_id}")
 def delete_screen(project_id: str, screen_id: str) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     project["free_screens"].pop(_position(project, screen_id))
-    _save_screens(project)
+    save_screens(project)
     return list_screens(project_id)
 
 
@@ -139,8 +121,8 @@ class Added(BaseModel):
 @router.put("/added/{screen_id}")
 def update_added(project_id: str, screen_id: str, payload: Added) -> dict[str, Any]:
     """The blocks added to a mockup, all of them, each with its place."""
-    project = _project(project_id)
-    result = _assembly(project, store.load_global_library())
+    project = open_project(project_id)
+    result = assembly_of(project)
     screen = next((item for item in result.screens if item["id"] == screen_id), None)
     if screen is None or screen["frame"] not in result.roots:
         raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
@@ -167,8 +149,8 @@ class NewText(BaseModel):
 @router.put("/texts/{screen_id}")
 def change_text(project_id: str, screen_id: str, payload: NewText) -> dict[str, Any]:
     """The text of a layer, written on the screen itself: in its block, or over the text of Figma."""
-    project = _project(project_id)
-    result = _assembly(project, store.load_global_library())
+    project = open_project(project_id)
+    result = assembly_of(project)
     screen = next((item for item in result.screens if item["id"] == screen_id), None)
     root = result.roots.get((screen or {}).get("frame") or "")
     if root is None:
@@ -205,11 +187,11 @@ class Editable(BaseModel):
 @router.put("/editable/{screen_id}")
 def change_editable(project_id: str, screen_id: str, payload: Editable) -> dict[str, Any]:
     """Makes a layer a field one types in, in the tests as in the prototype, or a plain layer again."""
-    project = _project(project_id)
+    project = open_project(project_id)
     layouts = project.get("layout") or {}
     layout = layouts.get(screen_id) or {}
     plain = {**project, "layout": {**layouts, screen_id: {key: value for key, value in layout.items() if key != "editable"}}}
-    result = _assembly(plain, store.load_global_library())
+    result = assembly_of(plain)
     screen = next((item for item in result.screens if item["id"] == screen_id), None)
     root = result.roots.get((screen or {}).get("frame") or "")
     if root is None:
@@ -234,7 +216,7 @@ def change_editable(project_id: str, screen_id: str, payload: Editable) -> dict[
 
 def _react_view(project: dict[str, Any]) -> dict[str, Any]:
     global_library = store.load_global_library()
-    result = _assembly(project, global_library)
+    result = assembly_of(project, global_library)
     model = build_model(project, result, global_library)
     library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
     figma = react.figma_components([root for frame, root in result.roots.items()], component_ops.catalog(model, project.get("components"), library))
@@ -245,7 +227,7 @@ def _react_view(project: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/react")
 def get_react(project_id: str) -> dict[str, Any]:
-    return _react_view(_project(project_id))
+    return _react_view(open_project(project_id))
 
 
 class ReactFiles(BaseModel):
@@ -255,7 +237,7 @@ class ReactFiles(BaseModel):
 
 @router.post("/react/files")
 def add_react_files(project_id: str, payload: ReactFiles) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     stored = store.read_react(project)
     try:
         project["react"] = react.add_files(project.get("react"), stored, payload.files, store.now())
@@ -269,9 +251,9 @@ def add_react_files(project_id: str, payload: ReactFiles) -> dict[str, Any]:
 @router.post("/react/convert/{key}")
 def convert_to_react(project_id: str, key: str) -> dict[str, Any]:
     """The code of a component of Figma, with the rules that link them. Nothing is saved: the editor shows it first."""
-    project = _project(project_id)
+    project = open_project(project_id)
     global_library = store.load_global_library()
-    model = build_model(project, _assembly(project, global_library), global_library)
+    model = build_model(project, assembly_of(project, global_library), global_library)
     library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
     item = next((item for item in component_ops.catalog(model, project.get("components"), library) if item["key"] == key), None)
     if item is None:
@@ -295,14 +277,14 @@ def read_react_draft(project_id: str, payload: ReactDraft) -> dict[str, Any]:
     """The components of a file being written, for its preview. Nothing is saved."""
     if len(payload.source) > react.MAX_FILE:
         raise HTTPException(status_code=422, detail="Ce fichier est trop lourd (3 Mo au plus).")
-    stored = store.read_react(_project(project_id))
+    stored = store.read_react(open_project(project_id))
     others = [item["source"] for path, item in stored.items() if path != payload.path and path.lower().endswith(react.CODE)]
     return {"components": react.read_file(payload.path, payload.source, others)}
 
 
 @router.get("/react/source")
 def react_source(project_id: str, path: str) -> dict[str, str]:
-    stored = store.read_react(_project(project_id))
+    stored = store.read_react(open_project(project_id))
     if path not in stored:
         raise HTTPException(status_code=404, detail="Fichier introuvable.")
     return {"path": path, "source": stored[path]["source"]}
@@ -311,13 +293,13 @@ def react_source(project_id: str, path: str) -> dict[str, str]:
 @router.get("/react/bundle")
 def react_bundle(project_id: str) -> dict[str, Any]:
     """Every component, for the previews (the player only gets those the prototype uses)."""
-    project = _project(project_id)
+    project = open_project(project_id)
     return react.player_bundle(project.get("react") or {}, store.read_react(project), project.get("react_links") or {})
 
 
 @router.delete("/react/files")
 def delete_react_file(project_id: str, path: str) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     if path not in store.read_react(project):
         raise HTTPException(status_code=404, detail="Fichier introuvable.")
     removals.take_away(project, "react", path)
@@ -331,7 +313,7 @@ class ExtraProps(BaseModel):
 
 @router.put("/react/components/{component_id}/props")
 def set_extra_props(project_id: str, component_id: str, payload: ExtraProps) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     component = next((item for item in (project.get("react") or {}).get("components") or [] if item["id"] == component_id), None)
     if component is None:
         raise HTTPException(status_code=404, detail="Composant introuvable.")
@@ -353,7 +335,7 @@ class LinkPayload(BaseModel):
 @router.put("/react/links/{key}")
 def set_link(project_id: str, key: str, payload: LinkPayload) -> dict[str, Any]:
     """Links a component of Figma to a React one (component null: keep the Figma layers)."""
-    project = _project(project_id)
+    project = open_project(project_id)
     if len(key) > 200:
         raise HTTPException(status_code=422, detail="Composant Figma inconnu.")
     try:
@@ -367,7 +349,7 @@ def set_link(project_id: str, key: str, payload: LinkPayload) -> dict[str, Any]:
 
 @router.delete("/react/links/{key}")
 def delete_link(project_id: str, key: str) -> dict[str, Any]:
-    project = _project(project_id)
+    project = open_project(project_id)
     if (project.get("react_links") or {}).pop(key, None) is not None:
         store.save_project(project)
     return _react_view(project)
