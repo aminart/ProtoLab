@@ -3,7 +3,7 @@
 - « Prochain rendez-vous », « Dernière commande »: a card drawn for one record shows the next one, or the
   last one, whatever is booked or cancelled meanwhile;
 - « 3 résultats », « 2 rendez-vous à venir » count what is really there;
-- a field « Rechercher », the chips « Tous · Cardiologie · Pédiatrie », a « Trier par » and the headings of
+- a field « Rechercher », the chips « Tous · Pneumologie · Pédiatrie », a « Trier par » and the headings of
   a table act on the list beside them.
 
     behaviors["digests"][card id] = {"entity", "which": "next" | "last", "instead": id of the card shown when there is none}
@@ -52,7 +52,7 @@ def _acts(node: dict[str, Any], behaviors: dict[str, Any]) -> bool:
 
 
 def _root_of(word: str) -> str:
-    """« Cardiologies » and « cardiologie », « terminées » and « terminé »."""
+    """« Pneumologies » and « pneumologie », « terminées » and « terminé »."""
     return re.sub(r"e*s?$", "", word) if len(word) > 3 else word
 
 
@@ -161,7 +161,7 @@ def _digests(screens: list[dict[str, Any]], sources: list[Source], lasting: list
                         dated = any(DAY.match(normalize(str(record[field]))) or re.match(r"\d{4}-\d{2}-\d{2}", str(record[field])) for field in fields)
                         if len(fields) >= 2 and (dated or len(fields) >= 3):
                             alike = len(_words(said) & _words(source.entity["label"]))
-                            # A list « Passés et annulés » does not hold the next one.
+                            # A list « Terminés ou annulés » does not hold the next one.
                             later = bool(NEXT.search(normalize(source.entity["label"]))) and which == "next"
                             choices.append(((len(fields), later, alike), source, found))
                 if choices:
@@ -227,7 +227,7 @@ def _look(node: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def _chips(source: Source, behaviors: dict[str, Any], used: set[str]) -> dict[str, Any] | None:
-    """« Tous · Cardiologie · Pédiatrie »: side by side, the values of one column of the list."""
+    """« Tous · Pneumologie · Pédiatrie »: side by side, the values of one column of the list."""
     values = {field["name"]: [_plain(record.get(field["name"])) for record in source.records if _plain(record.get(field["name"]))] for field in source.entity["fields"]}
     for row in _walk(source.screen["root"]):
         options = [child for child in row.get("children") or [] if len(_texts(child)) == 1 and child["id"] not in used]

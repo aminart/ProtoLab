@@ -16,7 +16,7 @@ def _on(node, *actions):
 
 VARIABLES = {"meta": {"variableCollections": {"c": {"id": "c", "name": "rdv", "defaultModeId": "m", "modes": [{"modeId": "m", "name": "M"}]}}, "variables": {
     key: {"id": key, "name": key, "resolvedType": "STRING", "variableCollectionId": "c", "valuesByMode": {"m": value}}
-    for key, value in {"motif": "Consultation de cardiologie", "qui": "Dr Alice Morel", "jour": "Mardi 5 janvier 2027", "heure": "14:30", "libre": "Abc"}.items()}}}
+    for key, value in {"motif": "Consultation de pneumologie", "qui": "Dr Alice Morel", "jour": "Mardi 2 mars 2027", "heure": "14:30", "libre": "Abc"}.items()}}}
 
 
 def _row(node_id, *texts):
@@ -26,10 +26,10 @@ def _row(node_id, *texts):
 def _booking():
     slots = {"id": "3:5", "name": "Colonnes", "type": "FRAME", "children": [
         {"id": f"3:{day}", "name": "Colonne", "type": "FRAME", "children": [_row(f"3:{day}d", name, f"0{day}"), _on(_row(f"3:{day}h", hour), _set("jour"), _set("heure"))]}
-        for day, name, hour in ((4, "Lun.", "11:00"), (7, "Jeu.", "9:30"))]}
+        for day, name, hour in ((1, "Lun.", "11:00"), (4, "Jeu.", "9:30"))]}
     return {**_export("RDV", [
-        _at(_frame("2:1", "Motif", [_on(_row("2:2", "Suivi de cardiologie", "15 min"), _set("motif")), _on(_row("2:3", "Consultation de médecine générale", "30 min"), _set("motif"))]), 0),
-        _at(_frame("2:20", "Praticien", [_on(_row("2:21", "Dr Paul Girard", "Médecine générale · Bâtiment A"), _set("qui"), _set("motif")), _on(_row("2:22", "Autre"), _set("libre"))]), 500),
+        _at(_frame("2:1", "Motif", [_on(_row("2:2", "Suivi de pneumologie", "15 min"), _set("motif")), _on(_row("2:3", "Consultation de chirurgie générale", "30 min"), _set("motif"))]), 0),
+        _at(_frame("2:20", "Praticien", [_on(_row("2:21", "Dr Paul Girard", "Chirurgie générale · Bâtiment A"), _set("qui"), _set("motif")), _on(_row("2:22", "Autre"), _set("libre"))]), 500),
         _at(_frame("3:1", "Créneau", [{"id": "3:2", "name": "Zone", "type": "FRAME", "children": [slots]}]), 1000),
         _at(_frame("1:1", "Connexion", [_on(_button("1:9", "Entrer dans l’essai"), _set("motif"), _set("jour"))]), 1500),
     ]), "variables": VARIABLES}
@@ -48,9 +48,9 @@ def test_the_lost_texts_are_found_in_what_is_clicked():
     payload = _booking()
     assert lost_values.restore(payload) == 10
     assert _values(payload) == {
-        "2:2": ["Suivi de cardiologie"], "2:3": ["Consultation de médecine générale"], "2:21": ["Dr Paul Girard", "Consultation de médecine générale"],
-        "2:22": [None], "3:4h": ["Lundi 4 janvier 2027", "11:00"], "3:7h": ["Jeudi 7 janvier 2027", "9:30"],
-        "1:9": ["Consultation de cardiologie", "Mardi 5 janvier 2027"]}
+        "2:2": ["Suivi de pneumologie"], "2:3": ["Consultation de chirurgie générale"], "2:21": ["Dr Paul Girard", "Consultation de chirurgie générale"],
+        "2:22": [None], "3:1h": ["Lundi 1 mars 2027", "11:00"], "3:4h": ["Jeudi 4 mars 2027", "9:30"],
+        "1:9": ["Consultation de pneumologie", "Mardi 2 mars 2027"]}
     # What the export says is never replaced.
     payload["nodes"]["2:1"]["document"]["children"][0]["interactions"][0]["actions"][0]["variableValue"]["value"] = "Écrit"
     lost_values.restore(payload)

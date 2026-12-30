@@ -15,7 +15,7 @@ export const fold = (text: string): string => [...text].map((char) => {
 const MONTHS = ["janv", "fevr", "mars", "avr", "mai", "juin", "juil", "aout", "sept", "oct", "nov", "dec"];
 const DAY = 86400000;
 
-/** « Lundi 4 janvier 2027 », « 04/01/2027 », « demain », « 09:30 »: a number that goes up with time. Null: not a date. */
+/** « Lundi 1 mars 2027 », « 04/01/2027 », « demain », « 09:30 »: a number that goes up with time. Null: not a date. */
 export function dateOf(value: unknown): number | null {
   const text = fold(String(value ?? "")).replace(/[. ]+/g, " ").trim();
   const near = { "avant-hier": -2, hier: -1, "aujourd'hui": 0, demain: 1, "apres-demain": 2 }[text];
@@ -62,7 +62,7 @@ export function compareValues(a: unknown, b: unknown): number {
   return byText.compare(String(a ?? ""), String(b ?? ""));
 }
 
-/** Every word asked for is somewhere in the record: « dr cardio » finds « Dr Morel · Cardiologie ». */
+/** Every word asked for is somewhere in the record: « dr pneumo » finds « Dr Morel · Pneumologie ». */
 export function matches(record: DataRecord, asked: string): boolean {
   const said = fold(Object.entries(record).filter(([name]) => name !== "id" && !name.startsWith("_")).map(([, value]) => String(value ?? "")).join(" "));
   return fold(asked).split(" ").filter(Boolean).every((word) => said.includes(word));

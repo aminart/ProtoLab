@@ -61,7 +61,7 @@ export function rewrite(text: string, changes: [string, string][]): string {
   const escaped = changes.map(([drawn]) => drawn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join("|")})(?![\\p{L}\\p{N}])`, "giu"), (match) => {
     const value = changes.find(([drawn]) => drawn.toLowerCase() === match.toLowerCase())?.[1] ?? match;
-    // « Consultation de cardiologie », from « Cardiologie ».
+    // « Consultation de pneumologie », from « Pneumologie ».
     const lower = match[0] === match[0].toLowerCase() && match[0] !== match[0].toUpperCase();
     return lower && !/^\p{Lu}\S*\s+\p{Lu}/u.test(value) ? value.charAt(0).toLowerCase() + value.slice(1) : value;
   });
@@ -89,7 +89,7 @@ export function rewriteActions(actions: FigmaAction[], changes: [string, string]
   }));
 }
 
-/** Whether a row shows now. In a filtered list (« Cardiologie »), a record goes with the rows of its kind. */
+/** Whether a row shows now. In a filtered list (« Pneumologie »), a record goes with the rows of its kind. */
 export function rowShown(table: TableBinding, view: RowView, read: Read): boolean {
   if (view.row.created) return true;
   const rows = drawnRows(table);
@@ -110,7 +110,7 @@ export function allTables(model: Model): { screen: string; table: TableBinding }
   return model.screens.flatMap((screen) => Object.values(screen.behaviors.tables ?? {}).map((table) => ({ screen: screen.id, table })));
 }
 
-/** The record that moves to another table (« Passés et annulés »), as its row there is drawn. */
+/** The record that moves to another table (« Terminés ou annulés »), as its row there is drawn. */
 export function movedTo(record: DataRecord, from: TableRow, to: TableRow, id: string): DataRecord {
   const moved: DataRecord = { id };
   for (const [name, drawn] of Object.entries(to.values)) {
