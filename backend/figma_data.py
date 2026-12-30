@@ -22,6 +22,7 @@ from ai_enrichment import slug
 from context_reader import normalize
 from data_import import DATE, EMAIL, DataError, _number, build_entity
 from figma_reader import repeat_groups
+from memory import own_list_name
 
 BINDING = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 LIST_SUFFIX = re.compile(r"\[\s*\]$")
@@ -173,6 +174,7 @@ class Harvest:
         return result
 
 
+SUMMARY = re.compile(r"^(sous )?total( (ttc|ht|general|a payer))?$|^subtotal$")
 HANDLE = re.compile(r"\b(drag|handle|grip|grabber|poignee|reorder|reordonner|deplacer|glisser|drag indicator|dots six)\b")
 GENERIC_CONTAINER = re.compile(r"^(frame|group|groupe|container|conteneur|liste|list|items?|content|contenu|auto layout|stack|wrapper|section|body|rows?)\s*\d*$")
 
@@ -255,11 +257,15 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
         template_texts = _texts(template) if template else []
         if len(items) < 2 or not template_texts or len({_skeleton(item) for item in items}) > 1:
             continue
-        if len({_navigation_target(item) for item in items}) > 1:
+        # Often only the first card is linked in Figma: the others lead to the same screen.
+        targets = {_navigation_target(item) for item in items} - {None}
+        if len(targets) > 1:
             continue  # a menu: each item leads somewhere else
         columns = [[str(text.get("text") or "").strip() for text in _texts(item)] for item in items]
         if all(len(set(column)) <= 1 for column in zip(*columns)):
             continue  # the same texts everywhere: decoration, not data
+        if any(SUMMARY.match(normalize(value)) for row in columns for value in row):
+            continue  # « Livraison 5 € », « Total 126 € »: the sum of a list, not a list
         fields: dict[str, str] = {}
         names: list[str] = []
         for index, text in enumerate(template_texts):
@@ -272,11 +278,11 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
             fields[text["id"]] = name
             names.append(name)
         own = slug(container.get("name", ""))
-        entity = own if own and not GENERIC_CONTAINER.match(own.replace("_", " ")) else slug(screen.get("name", "")) or "elements"
+        entity = own_list_name(screen.get("name", "")) or own if own and not GENERIC_CONTAINER.match(own.replace("_", " ")) else slug(screen.get("name", "")) or "elements"
         rows = [dict(zip(names, row)) for row in columns if len(row) == len(names)]
         harvest.add_rows(entity, rows)
         listing = {"entity": entity, "template": template["id"], "items": [item["id"] for item in items],
-                   "fields": fields, "target": _navigation_target(template), "auto": True}
+                   "fields": fields, "target": next(iter(targets), None), "auto": True}
         swaps = _swaps(items)
         if swaps:
             # Photos, icons, colours, variants that change from one item to the next: each record shows
@@ -407,6 +413,113 @@ def _link_forms_to_lists(screens: list[dict[str, Any]], derived: dict[str, dict[
                     break
 
 
+def _plain(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _next_screens(screen: dict[str, Any]) -> list[str]:
+    """The screens the elements of a screen lead to, lists aside."""
+    actions = (screen.get("behaviors") or {}).get("actions") or {}
+    found = [action.get("target") for action in actions.values() if isinstance(action, dict)]
+    found += [_navigation_target(node) for node in _walk(screen.get("root")) if node["id"] not in actions]
+    return [target for target in dict.fromkeys(found) if target]
+
+
+def _shows(text: str, value: str) -> bool:
+    """« Trajet vers Lyon » says « Lyon »."""
+    return len(value) >= 3 and _number(value) is None and bool(re.search(rf"(?<!\w){re.escape(value)}(?!\w)", text))
+
+
+def _bind_details(screens: list[dict[str, Any]]) -> None:
+    """The screen a list opens shows the item that was clicked: its texts and photos found in the item of
+    the mockup it was drawn for change with the choice. So do the screens that follow (« Votre trajet
+    à Lyon est réservé »). Before any choice, the mockup is shown as drawn."""
+    by_id = {screen["id"]: screen for screen in screens if screen.get("root")}
+    for screen in list(by_id.values()):
+        behaviors = screen.get("behaviors") or {}
+        nodes = {node["id"]: node for node in _walk(screen["root"])}
+        for listing in (behaviors.get("lists") or {}).values():
+            template = nodes.get(listing.get("template") or "")
+            fields = listing.get("fields") or {}
+            action = (behaviors.get("actions") or {}).get(listing.get("template") or "") or {}
+            target = listing.get("target") or action.get("target") or (_navigation_target(template) if template else None)
+            if not template or not fields or target not in by_id or target == screen["id"]:
+                continue
+            names = [fields.get(text["id"]) for text in _texts(template)]
+            items = [nodes[item] for item in listing.get("items") or [] if item in nodes and len(_texts(nodes[item])) == len(names)]
+            rows = [{name: _plain(text.get("text")) for name, text in zip(names, _texts(item)) if name} for item in items]
+            if len(rows) < 2:
+                continue
+            drawn = _bind_screen(by_id[target], listing["entity"], rows, items, None)
+            if drawn is None:
+                continue
+            # The screens reached from there keep speaking of the same item.
+            seen, waiting = {screen["id"], target}, _next_screens(by_id[target])
+            while waiting:
+                following = waiting.pop(0)
+                if following in seen or following not in by_id:
+                    continue
+                seen.add(following)
+                lists = ((by_id[following].get("behaviors") or {}).get("lists") or {}).values()
+                if any(other.get("entity") == listing["entity"] for other in lists):
+                    continue
+                _bind_screen(by_id[following], listing["entity"], rows, items, drawn)
+                waiting += _next_screens(by_id[following])
+
+
+def _bind_screen(screen: dict[str, Any], entity: str, rows: list[dict[str, str]], items: list[dict[str, Any]], drawn: int | None) -> int | None:
+    """Ties the texts and photos of a screen to the item it was drawn for; returns the place of that item
+    in the list, None when the screen says nothing of any of them."""
+    behaviors = screen.setdefault("behaviors", {})
+    inside = {id(node) for container in _walk(screen["root"]) if container["id"] in (behaviors.get("lists") or {}) for node in _walk(container)}
+    texts, pictures = [], []
+
+    def collect(node: dict[str, Any]) -> None:
+        # What a field holds is typed by the user.
+        if id(node) in inside or node.get("role") in ("input", "checkbox"):
+            return
+        if node.get("type") == "text" and node["id"] not in (behaviors.get("bindings") or {}) and not (node.get("vars") or {}).get("text"):
+            texts.append(node)
+        if isinstance(node.get("image"), dict):
+            pictures.append(node)
+        for child in node.get("children") or []:
+            collect(child)
+
+    collect(screen["root"])
+
+    def read(row: dict[str, str]) -> dict[str, dict[str, Any]]:
+        found: dict[str, dict[str, Any]] = {}
+        for node in texts:
+            text = _plain(node.get("text"))
+            whole = next((field for field, value in row.items() if value and value == text), None)
+            part = None if whole else max((field for field, value in row.items() if _shows(text, value)), key=lambda field: len(row[field]), default=None)
+            if whole or part:
+                found[node["id"]] = {"entity": entity, "field": whole or part, "chosen": True, **({"part": row[part]} if part else {})}
+        return found
+
+    def telling(index: int, found: dict[str, dict[str, Any]]) -> int:
+        """How many texts name this item and no other one: a status shared by all says nothing."""
+        return sum(sum(row[item["field"]] == rows[index][item["field"]] for row in rows) == 1 for item in found.values())
+
+    refs = [[node["image"].get("ref") for node in _walk(item) if isinstance(node.get("image"), dict)] for item in items]
+    photos = [{ref for ref in own if ref and sum(ref in other for other in refs) == 1} for own in refs]
+    best, score, chosen = None, 0, {}
+    for index in range(len(rows)) if drawn is None else [drawn]:
+        found = read(rows[index])
+        points = telling(index, found) + sum(node["image"].get("ref") in photos[index] for node in pictures)
+        if points > score:
+            best, score, chosen = index, points, found
+    if best is None:
+        return None
+    if chosen:
+        behaviors["bindings"] = {**(behaviors.get("bindings") or {}), **chosen}
+    for node in pictures:
+        if node["image"].get("ref") in photos[best]:
+            place = refs[best].index(node["image"]["ref"])
+            behaviors.setdefault("pictures", {})[node["id"]] = {"entity": entity, "refs": [own[place] if place < len(own) else None for own in refs], "originals": rows}
+    return best
+
+
 def _merge(base: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
     """The behaviours set in ProtoLab (chat, Properties) win over those read in Figma, element by element."""
     merged = {kind: dict(value) for kind, value in base.items()}
@@ -453,6 +566,8 @@ def apply(screens: list[dict[str, Any]], analysis: dict[str, Any], direct: bool 
     for screen in screens:
         if screen["id"] in derived:
             screen["behaviors"] = _merge(derived[screen["id"]], screen.get("behaviors") or {})
+    if direct:
+        _bind_details(screens)
     known = {entity["name"] for entity in analysis.get("entities") or []}
     _select_options(screens, harvest, analysis)
     entities, seed = [], {}

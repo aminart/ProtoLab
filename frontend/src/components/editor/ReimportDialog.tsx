@@ -74,10 +74,16 @@ export function ReimportDialog({ diff, keep, onKeep, onApply, onCancel, busy }: 
       <div className="card flex max-h-[88vh] w-full max-w-[720px] flex-col overflow-hidden shadow-xl">
         <div className="border-b border-line px-5 py-4">
           <h2 id="reimport-title" className="text-[17px] font-bold text-ink">Que reprendre de Figma ?</h2>
-          <p className="hint mt-1">Coché : pris dans Figma. Décoché : l’écran garde ce qu’il a. Rien n’est appliqué avant validation ; les liens, interactions et réglages des composants sont gardés.{diff.unchanged > 0 && ` ${plural(diff.unchanged, "écran", "écrans")} sans changement.`}</p>
+          <p className="hint mt-1">Coché : pris dans Figma. Décoché : l’écran garde ce qu’il a. Rien n’est appliqué avant validation ; vos liens et réglages sont gardés.{diff.unchanged > 0 && ` ${plural(diff.unchanged, "écran", "écrans")} sans changement.`}</p>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
           {nothing && <p className="text-sm text-ink-muted">Aucun changement par rapport aux maquettes actuelles.</p>}
+          {diff.to_check > 0 && (
+            <div className="rounded-lg bg-warning-soft p-3 text-[13px] text-ink-body">
+              <p className="flex items-center gap-2 text-sm font-semibold text-ink"><AlertTriangle className="h-4 w-4 text-warning-text" aria-hidden />{plural(diff.to_check, "interaction à refaire", "interactions à refaire")} si vous prenez tout</p>
+              <p className="mt-1">Absents de la nouvelle maquette : {(diff.lost ?? []).map((item) => `« ${item.label} » (${item.screen})`).join(", ")}{diff.to_check > (diff.lost ?? []).length ? "…" : ""}</p>
+            </div>
+          )}
           {diff.conflicts.map((conflict, index) => (
             <div key={index} className="flex flex-col gap-2 rounded-lg bg-warning-soft p-3">
               <p className="flex items-center gap-2 text-sm font-semibold text-ink"><AlertTriangle className="h-4 w-4 text-warning-text" aria-hidden />{conflict.component}{conflict.path ? ` · ${conflict.layer}` : ""} · {PROP_LABELS[conflict.prop] ?? conflict.prop}</p>
@@ -92,6 +98,7 @@ export function ReimportDialog({ diff, keep, onKeep, onApply, onCancel, busy }: 
             <section key={item.frame} className="rounded-lg border border-line p-3" aria-label={item.name}>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="min-w-0 flex-1 text-sm font-semibold text-ink">{item.name}</h3>
+                {Boolean(item.recreated) && <span className="chip chip-success">{plural(item.recreated!, "lien retrouvé", "liens retrouvés")}</span>}
                 {isWhole(item) && <span className="chip">gardé tel quel</span>}
                 <button type="button" className="text-[13px] font-medium text-accent" onClick={() => takeAll(item, true)}>Tout prendre</button>
                 <button type="button" className="text-[13px] font-medium text-accent" onClick={() => takeAll(item, false)}>Ne rien prendre</button>
@@ -106,7 +113,7 @@ export function ReimportDialog({ diff, keep, onKeep, onApply, onCancel, busy }: 
           {diff.added.length > 0 && (
             <section className="rounded-lg border border-line p-3">
               <h3 className="text-sm font-semibold text-ink">Nouveaux écrans</h3>
-              {diff.added.map((item) => <Choice key={item.frame} checked={!choice.whole.has(item.frame)} onChange={(value) => setWhole(item.frame, !value)} title={item.name} detail={item.suggestion ? `suggestion dans l’arbre : ${item.suggestion}` : "ira dans le tiroir de l’arbre"} />)}
+              {diff.added.map((item) => <Choice key={item.frame} checked={!choice.whole.has(item.frame)} onChange={(value) => setWhole(item.frame, !value)} title={item.name} detail={item.suggestion ? `suggestion dans le plan : ${item.suggestion}` : "ira dans le tiroir du plan"} />)}
             </section>
           )}
           {diff.removed.length > 0 && (

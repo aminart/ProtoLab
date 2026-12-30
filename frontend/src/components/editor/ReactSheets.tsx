@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Code2, Link2, Link2Off, Plus, Trash2 } from "lucide-react";
+import { Check, Code2, Link2, Link2Off, Plus, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { api } from "../../lib/api";
-import { TEMPLATE } from "../../lib/reactFiles";
+import { TEMPLATE, compileSource } from "../../lib/reactFiles";
 import type { FigmaComponent, ReactComponentInfo, ReactLink, ReactProp, ReactView } from "../../lib/types";
 import { Player, ScaledFrame } from "../../player/Player";
 import ReactFrame, { type PropValue } from "../../player/ReactFrame";
@@ -26,35 +26,164 @@ export function statusOf(item: FigmaComponent, view: ReactView): { label: string
   return item.suggestion ? { label: "À confirmer", tone: "chip-warning" } : { label: "À relier", tone: "" };
 }
 
-export function SourceEditor({ projectId, path, known, busy, onSave }: { projectId: string; path: string | null; known: string[]; busy: boolean; onSave: (path: string, source: string) => Promise<void> }) {
+const FIRST_NAME = "MonBouton.tsx";
+const withExtension = (name: string) => (/\.[a-z]+$/i.test(name) ? name : `${name}.tsx`);
+/** Code to start from: a component of Figma, converted, and the rules that link them. */
+export type Start = { key: string; figma: string; path: string; source: string; props: Record<string, PropRule>; notes: string[] };
+/** What a click on « Revenir » puts back. */
+type Before = { source: string; name: string };
+
+/**
+ * Écrire ou modifier un composant : en décrivant ce qu'il doit faire, ou dans le code. L'aperçu suit
+ * chaque changement ; rien n'est enregistré avant « Enregistrer ».
+ */
+export function SourceEditor({ projectId, path, start, known, bundle, font, busy, llmReady, onSettings, onSave }: {
+  projectId: string;
+  path: string | null;
+  start?: Start;
+  known: string[];
+  bundle: ReactBundle | null;
+  font: string;
+  busy: boolean;
+  llmReady: boolean;
+  onSettings: () => void;
+  /** `link`: also draws the Figma component with it. */
+  onSave: (path: string, source: string, link: boolean) => Promise<void>;
+}) {
   const toast = useToast();
-  const [name, setName] = useState(path ?? "MonBouton.tsx");
-  const [source, setSource] = useState<string | null>(path ? null : TEMPLATE);
+  const [name, setName] = useState(path ?? start?.path ?? FIRST_NAME);
+  const [source, setSource] = useState<string | null>(path ? null : start?.source ?? TEMPLATE);
+  const [wish, setWish] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [reply, setReply] = useState("");
+  const [before, setBefore] = useState<Before | null>(null);
+  const [draft, setDraft] = useState<{ bundle: ReactBundle; component: ReactComponentInfo } | null>(null);
+  const [error, setError] = useState("");
   useEffect(() => {
-    if (path) api.reactSource(projectId, path).then((file) => setSource(file.source)).catch((error: Error) => toast("error", error.message));
+    if (path) api.reactSource(projectId, path).then((file) => setSource(file.source)).catch((failure: Error) => toast("error", failure.message));
   }, [projectId, path, toast]);
-  const taken = !path && known.includes(name.trim());
+  const file = path ?? withExtension(name.trim() || FIRST_NAME);
+  const code = !/\.css$/i.test(file);
+  const taken = !path && known.includes(file);
+
+  // The preview: the code as it is now, among the saved files.
+  useEffect(() => {
+    if (source === null || !bundle || !code) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const [compiled, { components }] = await Promise.all([compileSource(file, source), api.readReact(projectId, file, source)]);
+        if (cancelled) return;
+        setError(components.length ? "" : "Aucun composant exporté : un composant s’écrit « export function Bouton(…) ».");
+        setDraft(components.length ? {
+          component: components[0],
+          bundle: { ...bundle, files: { ...bundle.files, [file]: compiled.code }, components: { ...bundle.components, [components[0].id]: { name: components[0].name, file, export: components[0].export, flags: [] } } },
+        } : null);
+      } catch (failure) {
+        if (cancelled) return;
+        setDraft(null);
+        setError((failure as Error).message);
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [projectId, file, code, source, bundle]);
+  const props = useMemo(() => (draft ? startProps(draft.component) : {}), [draft]);
+
+  // A new component starts from the description, not from the example, until something was written.
+  const blank = !path && source === TEMPLATE;
+  const write = async (text: string, broken = "") => {
+    if (source === null || !text.trim() || writing) return;
+    setWriting(true);
+    setReply("");
+    try {
+      const made = await api.writeReact(projectId, { text, path: blank ? null : file, source: blank ? null : source, error: broken });
+      setBefore({ source, name });
+      setSource(made.source);
+      if (blank && name === FIRST_NAME) setName(`${made.name}.tsx`);
+      setReply(made.reply || "Le code a changé : essayez-le dans l’aperçu.");
+      setWish("");
+    } catch (failure) {
+      toast("error", (failure as Error).message);
+    } finally {
+      setWriting(false);
+    }
+  };
+
   return (
-    <section className="card flex flex-col gap-3 p-5">
-      <h2 className="text-lg font-bold text-ink">{path ? path : "Écrire un composant"}</h2>
-      {!path && (
-        <Row label="Nom du fichier"><input className={FIELD} value={name} onChange={(event) => setName(event.target.value)} /></Row>
+    <>
+      <h2 className="text-lg font-bold text-ink">{path ? path : start ? `« ${start.figma} » en React` : "Écrire un composant"}</h2>
+      {start && start.notes.length > 0 && <p className="rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text">À savoir : {start.notes.join(" ; ")}.</p>}
+      {code && (
+        <section className="card flex flex-col gap-3 p-5">
+          {llmReady ? (
+            <form className="flex flex-col gap-3" onSubmit={(event) => {
+              event.preventDefault();
+              void write(wish);
+            }}>
+              <label className="flex flex-col gap-2 text-sm font-bold text-ink">
+                {blank ? "Que doit faire ce composant ?" : "Que faut-il changer ?"}
+                <textarea rows={3} className="input-area text-sm font-normal" value={wish} disabled={writing} onChange={(event) => setWish(event.target.value)}
+                  placeholder={blank ? "Un curseur de 1 000 à 50 000 € qui recalcule la mensualité pendant qu’on le déplace" : "Un appui long remplit le bouton, puis valide"} />
+              </label>
+              <BusyButton type="submit" className="btn-primary self-start" busy={writing} disabled={writing || busy || !wish.trim() || source === null}>
+                <Sparkles className="h-4 w-4" aria-hidden />
+                {blank ? "Écrire avec l’IA" : "Modifier avec l’IA"}
+              </BusyButton>
+            </form>
+          ) : (
+            <button type="button" className="btn-ghost btn-sm self-start" onClick={onSettings}><Sparkles className="h-4 w-4" aria-hidden />Connecter une IA pour décrire le composant</button>
+          )}
+          <div aria-live="polite" className="flex flex-col gap-2 empty:hidden">
+            {writing && <p className="hint">L’IA écrit le code. Avec un modèle local, cela peut prendre quelques minutes.</p>}
+            {before && !writing && (
+              <p className="flex flex-wrap items-center gap-3 text-[13px] text-ink-body">
+                {reply && <span className="min-w-0 flex-1">{reply}</span>}
+                <button type="button" className="inline-flex items-center gap-1 font-medium text-accent hover:underline" onClick={() => {
+                  setSource(before.source);
+                  setName(before.name);
+                  setBefore(null);
+                  setReply("");
+                }}><Undo2 className="h-3.5 w-3.5" aria-hidden />Revenir au code d’avant</button>
+              </p>
+            )}
+          </div>
+        </section>
       )}
-      <textarea aria-label="Code du composant" spellCheck={false} className="input-area min-h-[420px] font-mono text-[13px] leading-normal" value={source ?? ""} disabled={source === null} onChange={(event) => setSource(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Tab" || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          const area = event.currentTarget;
-          area.setRangeText("  ", area.selectionStart, area.selectionEnd, "end");
-          setSource(area.value);
-        }} />
-      <p className="hint">Les propriétés sont lues dans les types du composant. React est disponible ; les autres paquets npm ne le sont pas.</p>
-      {taken && <p className="text-[13px] text-danger-text">Un fichier porte déjà ce nom.</p>}
-      <BusyButton className="btn-primary self-start" busy={busy} disabled={busy || source === null || !name.trim() || taken}
-        onClick={() => void onSave(path ?? (/\.[a-z]+$/i.test(name.trim()) ? name.trim() : `${name.trim()}.tsx`), source ?? "")}>
-        Enregistrer
-      </BusyButton>
-    </section>
+      {code && (
+        <Stage title="Aperçu, pas encore enregistré">
+          <div className="flex w-full max-w-[420px] flex-col gap-2">
+            {draft && <ReactFrame bundle={draft.bundle} component={draft.component.id} props={props} font={font} fallback={<p className="text-[13px] text-[#475467]">{error ? "" : "Chargement…"}</p>} onError={setError} />}
+            {error && <p role="alert" className="rounded-md bg-[#FEF3F2] px-2.5 py-2 text-[13px] text-[#B42318]">{error}</p>}
+            {error && llmReady && !blank && <button type="button" className="self-start text-[13px] font-medium text-[#1D39C4] hover:underline" disabled={writing} onClick={() => void write("Corrige l’erreur, sans changer le reste.", error)}>Demander à l’IA de corriger</button>}
+          </div>
+        </Stage>
+      )}
+      <section className="card flex flex-col gap-3 p-5">
+        {!path && (
+          <Row label="Nom du fichier"><input className={FIELD} value={name} onChange={(event) => setName(event.target.value)} /></Row>
+        )}
+        <textarea aria-label="Code du composant" spellCheck={false} className="input-area min-h-[420px] font-mono text-[13px] leading-normal" value={source ?? ""} disabled={source === null || writing} onChange={(event) => setSource(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Tab" || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            const area = event.currentTarget;
+            area.setRangeText("  ", area.selectionStart, area.selectionEnd, "end");
+            setSource(area.value);
+          }} />
+        <p className="hint">Les propriétés sont lues dans les types du composant. React est disponible ; les autres paquets npm ne le sont pas.</p>
+        {taken && <p className="text-[13px] text-danger-text">Un fichier porte déjà ce nom.</p>}
+        <div className="flex flex-wrap gap-2">
+          <BusyButton busy={busy} disabled={busy || writing || source === null || !name.trim() || taken} onClick={() => void onSave(file, source ?? "", Boolean(start))}>
+            {start ? `Enregistrer et relier à « ${start.figma} »` : "Enregistrer"}
+          </BusyButton>
+          {start && <button type="button" className="btn-secondary" disabled={busy || writing || taken} onClick={() => void onSave(file, source ?? "", false)}>Enregistrer sans relier</button>}
+        </div>
+        {start && <p className="hint">Relié, il remplace « {start.figma} » dans tous les écrans, avec leurs textes et leurs variantes.</p>}
+      </section>
+    </>
   );
 }
 
@@ -99,7 +228,7 @@ export function ReactComponentSheet({ component, bundle, model, busy, onSource, 
           <h2 className="truncate text-xl font-bold text-ink">{component.name}</h2>
           <p className="hint truncate">{component.file}</p>
         </div>
-        <button type="button" className="btn-secondary btn-sm" onClick={onSource}><Code2 className="h-4 w-4" aria-hidden />Modifier le code</button>
+        <button type="button" className="btn-secondary btn-sm" onClick={onSource}><Code2 className="h-4 w-4" aria-hidden />Modifier</button>
       </div>
       <Stage title="Aperçu"><Live bundle={bundle} component={component.id} props={values} font={model.theme.font} /></Stage>
       <section className="card flex flex-col gap-3 p-5">
@@ -120,7 +249,7 @@ export function ReactComponentSheet({ component, bundle, model, busy, onSource, 
             )}
           </div>
         ))}
-        {hidden.length > 0 && <p className="hint">Non réglables ici : {hidden.map((prop) => prop.name).join(", ")}. Ce que fait un clic se règle dans la vue Écrans.</p>}
+        {hidden.length > 0 && <p className="hint">Non réglables ici : {hidden.map((prop) => prop.name).join(", ")}. Ce que fait un clic se règle sur l’écran.</p>}
         {added ? (
           <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
             event.preventDefault();
@@ -165,12 +294,14 @@ function resolved(rules: Record<string, PropRule>, item: FigmaComponent): Record
   return props;
 }
 
-export function LinkSheet({ item, view, bundle, model, busy, onLink, onUnlink }: {
+export function LinkSheet({ item, view, bundle, model, busy, onConvert, onLink, onUnlink }: {
   item: FigmaComponent;
   view: ReactView;
   bundle: ReactBundle;
   model: Model;
   busy: boolean;
+  /** Writes a React component from the layers of this one. */
+  onConvert: () => void;
   onLink: (link: ReactLink) => void;
   onUnlink: () => void;
 }) {
@@ -202,7 +333,13 @@ export function LinkSheet({ item, view, bundle, model, busy, onLink, onUnlink }:
         </Stage>
       </div>
       <section className="card flex flex-col gap-4 p-5">
-        {!view.components.length ? <p className="text-sm text-ink-muted">Importez ou écrivez d’abord un composant React : bouton « Ajouter », à gauche.</p> : (
+        {!known && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="min-w-0 flex-1 text-sm text-ink-muted">Pour lui ajouter un comportement, partez de sa version React : même apparence, mêmes variantes.</p>
+            <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={onConvert}><Code2 className="h-4 w-4" aria-hidden />Convertir en React</button>
+          </div>
+        )}
+        {view.components.length > 0 && (
           <Row label="Composant React">
             <select className={FIELD} value={draft.component ?? ""} onChange={(event) => {
               const id = event.target.value || null;

@@ -29,6 +29,18 @@ export function nodeLabel(node: PNode): string {
   return label.length > 48 ? `${label.slice(0, 48)}…` : label;
 }
 
+/** Les noms de calques anglais les plus courants des composants, en mots de tous les jours. */
+const LAYERS: Record<string, string> = {
+  label: "Nom du champ", placeholder: "Texte d’exemple", value: "Valeur", title: "Titre", subtitle: "Sous-titre", heading: "Titre", description: "Description",
+  text: "Texte", button: "Bouton", "helper text": "Aide", helper: "Aide", hint: "Aide", "supporting text": "Aide", error: "Message d’erreur", "error message": "Message d’erreur",
+};
+
+/** The name of a text in the settings: that of its layer, translated when it is a usual one. */
+export const layerLabel = (name: string, field = true): string => {
+  const known = name.trim().toLowerCase();
+  return known === "label" && !field ? "Texte" : LAYERS[known] ?? name;
+};
+
 export function nodeKind(node: PNode): string {
   if (node.role === "input") return "Champ";
   if (node.role === "button") return "Bouton";
@@ -48,9 +60,11 @@ export function describeAction(action: Action, names: Map<string, string>): stri
     set: `modifie l’élément choisi${target ? `, puis ${target}` : ""}`,
     toggle: `bascule vers ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")} et revient au clic suivant`,
     select: `passe à ${Object.entries(action.props ?? {}).map(([key, value]) => `${key}=${value}`).join(", ")}, les voisins reviennent`,
+    collect: `ajoute l’élément à « ${action.into} »${target ? `, puis ${target}` : ""}`,
+    step: `${Number(action.value) < 0 ? "retire" : "ajoute"} 1`,
     variable: `${action.op === "toggle" ? `bascule « ${action.variable} »` : action.op === "add" ? `ajoute ${String(action.value ?? 1)} à « ${action.variable} »` : `met « ${action.variable} » à ${String(action.value)}`}${target ? `, puis ${target}` : ""}`,
   }[action.type];
-  const branches = (action.branches ?? []).map((b) => `si ${b.field} ${b.op} ${String(b.value ?? "")} → ${names.get(b.target) ?? b.target}`);
+  const branches = (action.branches ?? []).map((b) => `si ${b.field} ${b.op} ${String(b.value ?? "")} → ${b.message ? `« ${b.message} »` : names.get(b.target ?? "") ?? b.target}`);
   return [what, ...branches, action.disabled_until_valid ? "désactivé tant que le formulaire est incomplet" : ""].filter(Boolean).join(" · ");
 }
 
@@ -127,7 +141,7 @@ export function wiredTargets(screen: Screen): Set<string> {
   });
   for (const action of Object.values(screen.behaviors.actions ?? {})) {
     if (action.target) targets.add(action.target);
-    for (const branch of action.branches ?? []) targets.add(branch.target);
+    for (const branch of action.branches ?? []) if (branch.target) targets.add(branch.target);
   }
   for (const list of Object.values(screen.behaviors.lists ?? {})) if (list.target) targets.add(list.target);
   return targets;

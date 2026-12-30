@@ -21,10 +21,13 @@ from mermaid_reader import MermaidError, read_mermaid
 from tree import scenario_of, state_screen_id
 from components import catalog as component_catalog
 from components import model_components
+import editable
 import figma_data
+import fonts
 import free_screens
 import react_components
 import layout as layout_ops
+import memory
 from tree import structure as tree_structure
 from structure_builder import OTHER_MODULE, build_structure
 from wording import plural
@@ -294,7 +297,7 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
 
 def _complete_mockups(project: dict[str, Any], result: Assembly, global_library: dict[str, Any] | None) -> None:
     """The texts changed and the blocks added to the mockups in ProtoLab: from here on, layers like the others."""
-    changed = {screen_id: layout for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added") or layout.get("texts")}
+    changed = {screen_id: layout for screen_id, layout in (project.get("layout") or {}).items() if layout.get("added") or layout.get("texts") or layout.get("editable")}
     frames = {screen["id"]: screen["frame"] for screen in result.screens if screen["id"] in changed and screen["frame"] in result.roots}
     if not frames:
         return
@@ -328,7 +331,7 @@ def _coherence(result: Assembly) -> None:
     outside = [screen["name"] for screen in result.screens if screen["kind"] == "figma_only" and not screen["excluded"]]
     where = "de l’arborescence" if result.source == "mapline" else "du diagramme"
     if outside and result.source == "tree":
-        result.warnings.append({"level": "info", "message": f"Maquettes pas encore rangées dans l’arbre : {', '.join(outside)}."})
+        result.warnings.append({"level": "info", "message": f"Maquettes pas encore rangées dans le plan : {', '.join(outside)}."})
     elif outside:
         result.warnings.append({"level": "warning", "message": f"Maquettes absentes {where} : {', '.join(outside)}. Rattachez-les à un écran ou excluez-les."})
     if result.missing_extras:
@@ -513,6 +516,13 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         })
     # Data and fields read in the Figma layers ({{…}}, lists, labels): the base the behaviours set in ProtoLab refine.
     figma_entities, figma_seed = figma_data.apply(screens, analysis, bool(project.get("direct")))
+    starts_empty: list[str] = []
+    if project.get("direct"):
+        # What one types, chooses or adds is found again further on; « Panier vide » is a state of « Panier ».
+        if result.source not in ("tree", "mapline"):
+            memory.pair_states(screens)
+        known = {entity["name"] for entity in analysis.get("entities") or []}
+        starts_empty = [name for name in memory.apply(screens, behaviors) if name not in known]
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
         for module in result.modules
@@ -546,6 +556,9 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "seed": {**figma_seed, **(analysis.get("seed") or {})},
         "theme": theme_from([project.get("library"), global_library]),
     }
+    if starts_empty:
+        # The basket: empty when the test starts elsewhere, then filled by what is added.
+        model["starts_empty"] = starts_empty
     # The components as set in ProtoLab: the variant of each state, the animation, the changes of look.
     model["components"] = model_components(component_catalog(model, project.get("components")))
     model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}
@@ -564,6 +577,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         frame = result.frames[source["alt"]]
         resolved = _resolve_navigation(alt_root, {**source, "links": screen["links"]}, frame_to_screen, places.get(screen["id"]), rules)
         mapping = _same_layers(screen["root"], resolved)
+        marks = ((project.get("layout") or {}).get(source["id"]) or {}).get("editable") or {}
+        resolved = editable.apply(resolved, {mapping[node_id]: on for node_id, on in marks.items() if node_id in mapping})
         screen["alt"] = {
             "width": frame.get("width") or 1440, "height": frame.get("height") or 900, "root": resolved,
             "behaviors": _remap(screen["behaviors"], mapping),
@@ -573,6 +588,8 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
     react = react_components.apply(model["screens"], project.get("react"), result.react_files, project.get("react_links"))
     if react:
         model["react"] = react
+    model["font_families"] = fonts.families([model["screens"], model["variants"]])
+    model["fonts"] = fonts.for_model(project, model["font_families"])
     return model
 
 
@@ -628,8 +645,9 @@ def _remap(value: Any, mapping: dict[str, str]) -> Any:
 
 def _is_control_row(root: dict[str, Any], group: dict[str, Any]) -> bool:
     """Fields, buttons or checkboxes one after the other are a form, not a list of data."""
-    template = next((node for node in iter_nodes(root) if node["id"] == group["template"]), {})
-    return template.get("role") in ("input", "checkbox", "button")
+    items = [node for node in iter_nodes(root) if node["id"] in group["items"]]
+    template = next((node for node in items if node["id"] == group["template"]), {})
+    return template.get("role") in ("input", "checkbox", "button") or any(node.get("typed") for item in items for node in iter_nodes(item))
 
 
 def _overlay(root: dict[str, Any] | None, place: dict[str, Any]) -> dict[str, Any] | None:

@@ -1,24 +1,24 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Component, Layers, ListChecks, Maximize2, MessageSquare, MousePointerClick, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, PanelLeftOpen, Plus, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport, downloadReact } from "../lib/api";
+import { plural } from "../lib/files";
 import { captureElement, compareWithReference } from "../lib/capture";
-import { SCENARIOS } from "../player/TestShell";
-import type { Scenario } from "../player/types";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
-import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, ProjectOverview, Structure } from "../lib/types";
-import { ChatPanel } from "./editor/ChatPanel";
-import { currentTarget, findNode, findParent } from "./editor/describe";
+import { FidelityPanel } from "./editor/FidelityPanel";
+import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, Structure } from "../lib/types";
+import { ChatDock } from "./editor/ChatDock";
+import { currentTarget, findNode, findParent, wiredTargets } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
-import { LeadsTo } from "./editor/LeadsTo";
 import { LayoutChanges, PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
 import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel, type TreeTool } from "./editor/TreePanel";
-import { ViewsBar, type ViewInfo } from "./editor/ViewsBar";
+import { EditorActions } from "./editor/EditorActions";
 import { ScreenSettings } from "./editor/BlockSettings";
 import { copy, drop, find, move, childrenOf, patch, placeOf, put, type Spot } from "./editor/blocks";
 import { CanvasLayer, labelOf, rootOf, type CanvasHandle } from "./editor/CanvasLayer";
@@ -26,29 +26,35 @@ import { LinkTray } from "./editor/LinkTray";
 import { Fold, Palette } from "./editor/Palette";
 import { useBlocks } from "./editor/useBlocks";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { NewFreeScreen } from "./editor/NewFreeScreen";
+import { LinkMap } from "./editor/LinkMap";
+import { FigmaStart } from "./FigmaStart";
+import { FirstScreen } from "./editor/NewFreeScreen";
 import { DataPanel } from "./editor/DataPanel";
 import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
+import { loadFonts, missingFonts } from "../player/fonts";
 import { usePersistentState } from "../lib/usePersistentState";
-import { FileDrop } from "./ui";
 
 // Loaded when opened: it brings the compiler of React components.
 const ComponentsPanel = lazy(() => import("./editor/ComponentsPanel").then((module) => ({ default: module.ComponentsPanel })));
 
-type Tab = "properties" | "add" | "chat" | "interactions";
+/** What the right panel shows instead of what suits the selection. */
+type Aside = "add" | "interactions" | null;
 
 /**
- * L'éditeur : les écrans à gauche, l'aperçu fidèle au centre (Éditer : on choisit, déplace, écrit et
- * relie sur l'écran même ; Essayer : le prototype fonctionne), et à droite ce qui règle l'élément
- * choisi, les blocs à ajouter, le chat et la liste des interactions. Les tests avec
- * des participants, et les versions figées, sont dans l'onglet Tests.
+ * L'éditeur : les écrans à gauche ; au centre l'écran, sur lequel on choisit, déplace, écrit et relie,
+ * et la ligne pour demander une modification à l'IA ; à droite les blocs à ajouter, ou les réglages de
+ * l'élément choisi. « Essayer » ouvre le prototype en plein écran. L'arbre et les composants s'ouvrent
+ * à la place de l'écran, et y ramènent. Les tests avec des participants sont dans l'onglet Tests.
  */
-export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: {
+export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings }: {
   projectId: string;
+  /** The place of the editor's buttons, in the bar of the app. */
+  bar: HTMLElement | null;
   llmReady: boolean;
   /** The model reads images: the chat sends a capture of the screen. */
   vision: boolean;
-  onTest: (versionId: string | null) => void;
+  /** Opens the prototype in full screen, on a screen. */
+  onTry: (screenId: string | null) => void;
   onSettings: () => void;
 }) {
   const toast = useToast();
@@ -57,21 +63,19 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [structure, setStructure] = useState<Structure | null>(null);
   const [model, setModel] = useState<Model | null>(null);
-  const [mode, setMode] = useState<"edit" | "test">("edit");
   const [tool, setTool] = useState<TreeTool>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
-  const [scenario, setScenario] = useState<Scenario>("normal");
   const [device, setDevice] = useState<Device>("auto");
-  const [testVars, setTestVars] = useState<Record<string, string>>({});
-  const [profile, setProfile] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const canvas = useRef<CanvasHandle>(null);
   const [linking, setLinking] = useState(false);
   const [linkOver, setLinkOver] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // Closed on a free screen with nothing selected, where the blocks show by themselves.
-  const [quiet, setQuiet] = useState(false);
-  const [tab, setTab] = useState<Tab>("properties");
+  const [aside, setAside] = useState<Aside>(null);
+  // The component to open in the view of the components, from an element of the screen.
+  const [component, setComponent] = useState<string | null>(null);
+  // How to work on the screen: shown until something is selected for the first time.
+  const [learned, setLearned] = usePersistentState("canvas-learned", false);
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [storedView, storeView] = usePersistentState<ViewId | "react">(`view:${projectId}`, "screens");
@@ -101,12 +105,16 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   const [column, setColumn] = usePersistentState("screens-column", true);
   const [fullSize, setFullSize] = usePersistentState("preview-full", false);
   const [room, setRoom] = useState(0);
+  const tryRef = useRef(onTry);
+  tryRef.current = onTry;
   // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
   const openedDirect = useRef(false);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
   // Bumped after « Annuler » : the views that keep their own copy reload it.
   const [revision, setRevision] = useState(0);
   const [componentsTodo, setComponentsTodo] = useState(0);
+  // The map of the links, with those offered after an import; null: closed.
+  const [ideas, setIdeas] = useState<LinkIdea[] | null>(null);
 
   const reload = useCallback(async () => {
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
@@ -119,7 +127,11 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
         if (window.localStorage.getItem(seen) === null) {
           window.localStorage.setItem(seen, "1");
           show({ view: "screens" }, true);
-          setMode("test");
+          // Links to offer or to draw first; else the prototype opens at once.
+          const { ideas: found } = await api.linkIdeas(projectId).catch(() => ({ ideas: [] }));
+          const drawn = loadedModel.screens.filter((item) => item.root);
+          if (found.length || (drawn.length > 1 && !drawn.some((item) => wiredTargets(item).size))) setIdeas(found);
+          else tryRef.current(null);
         }
       } catch {
         // No storage (private window): open as usual.
@@ -138,6 +150,43 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       .then((loaded) => setComponentsTodo(loaded.items.filter((item) => item.used && !item.reviewed && item.missing_states.length).length))
       .catch(() => undefined);
   }, [projectId, view, revision]);
+
+  // A font found nowhere is replaced: said once, then kept in « Fichiers importés ».
+  const [absent, setAbsent] = useState<string[]>([]);
+  const told = useRef("");
+  useEffect(() => {
+    if (!model) return;
+    let gone = false;
+    void loadFonts(model).then(() => {
+      if (gone) return;
+      const names = missingFonts(model);
+      setAbsent(names);
+      const key = `protolab:v1:fonts:${projectId}`;
+      try {
+        told.current ||= window.localStorage.getItem(key) ?? "";
+        window.localStorage.setItem(key, names.join("|"));
+      } catch {
+        // No storage (private window): said again at the next opening.
+      }
+      if (names.length && names.join("|") !== told.current) {
+        toast("info", `Police absente de cet ordinateur, remplacée par une autre : ${names.join(", ")}. Déposez son fichier (.ttf, .otf, .woff2) sur la liste des écrans.`);
+      }
+      told.current = names.join("|");
+    });
+    return () => {
+      gone = true;
+    };
+  }, [model, projectId, toast]);
+
+  const closeIdeas = useCallback(() => setIdeas(null), []);
+  const openLinks = async () => {
+    try {
+      await blocks.flush();
+      setIdeas((await api.linkIdeas(projectId)).ideas);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
 
   const stepHistory = useCallback(async (backwards: boolean, expected?: string) => {
     try {
@@ -162,6 +211,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
 
   useEffect(() => {
     setSelected(null);
+    setAside(null);
     setLinking(false);
     setCompare(null);
     if (!screenId) return setHistory([]);
@@ -202,7 +252,6 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   const openFree = async (id: string) => {
     await reload();
     show({ view: "screens", screen: id });
-    setMode("edit");
   };
 
   const setBehavior = async (kind: string, key: string, value: Record<string, unknown> | null) => {
@@ -284,9 +333,21 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       toast("error", (error as Error).message);
     }
   };
+  const setEditable = async (node: string, on: boolean) => {
+    if (!screenId) return;
+    try {
+      await blocks.flush();
+      // The field can be the box around the text that was selected.
+      const field = (await api.setEditable(projectId, screenId, node, on)).node;
+      await reload();
+      setSelected(field);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
   const putBlock = (item: FreeBlock, spot: Spot, created = false) => {
     // The palette stays: one often adds several blocks.
-    if (created) setTab("add");
+    if (created) setAside("add");
     blocks.set(put(blocks.list, item, spot, blocks.root));
     setSelected(item.id);
   };
@@ -374,11 +435,14 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (mode !== "edit" || view !== "screens" || !selection || linking || event.ctrlKey || event.metaKey || target?.closest("input, textarea, select, button, [role=dialog], [role=alertdialog]")) return;
+      if (view !== "screens" || !selection || linking || event.ctrlKey || event.metaKey || target?.closest("input, textarea, select, button, [role=dialog], [role=alertdialog]")) return;
       if (event.key === "Delete" || event.key === "Backspace") discard();
       else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowLeft")) step(-1);
       else if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowRight")) step(1);
-      else if (event.key === "Escape") setSelected(null);
+      else if (event.key === "Escape") {
+        setSelected(null);
+        setAside(null);
+      }
       else return;
       event.preventDefault();
     };
@@ -431,219 +495,80 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
   if (!model.screens.length && view !== "components") {
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[28px] font-bold text-ink">{project.name}</h1>
-          <p className="text-[15px] leading-normal text-ink-muted">
-            Déposez le JSON Figma d’un écran, de plusieurs, ou d’une page entière, tel que produit par votre script. Les écrans s’affichent tels quels ; vous décrivez ensuite dans le chat ce que fait chaque élément.
-          </p>
-        </div>
-        <FileDrop
-          accept=".json,application/json"
-          multiple
-          folder
-          label="Déposez vos maquettes (export Figma .json)"
-          busy={busy === "figma"}
-          onFiles={async (files) => {
-            setBusy("figma");
-            try {
-              await api.uploadFigma(projectId, files);
-              await reload();
-            } catch (error) {
-              toast("error", (error as Error).message);
-            } finally {
-              setBusy(null);
-            }
-          }}
-        />
-        <p className="text-[13px] text-ink-subtle">
-          Conseil : ajoutez <code>geometry=paths</code> à la requête de votre script pour récupérer les icônes, et exportez aussi votre bibliothèque pour les états des composants.
-        </p>
-        <div className="flex flex-col gap-3 border-t border-line pt-6">
-          <h2 className="text-[17px] font-bold text-ink">Ou sans maquette</h2>
-          <p className="text-sm leading-normal text-ink-muted">Créez un écran à la taille de votre choix, avec des blocs simples, votre bibliothèque ou vos composants React.</p>
-          <div className="flex flex-wrap items-start gap-3">
-            <NewFreeScreen projectId={projectId} llmReady={llmReady} onCreated={openFree} />
-            <button type="button" className="btn-secondary" onClick={() => setView("components")}>
-              <Component className="h-4 w-4" aria-hidden />
-              Importer ou régler des composants
-            </button>
-          </div>
-        </div>
+        <h1 className="text-[28px] font-bold text-ink">{project.name}</h1>
+        <FigmaStart projectId={projectId} onImported={reload} />
+        <h2 className="mt-2 text-[17px] font-bold text-ink">Ou partez d’un écran vide</h2>
+        <FirstScreen projectId={projectId} onCreated={openFree} />
+        <button type="button" className="self-start text-[13px] font-medium text-accent hover:underline" onClick={() => setView("components")}>Importer des composants</button>
       </main>
     );
   }
 
-  const editing = mode !== "test";
   const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
   const fitting = room > 0 && shownWidth > room ? room / shownWidth : 1;
 
   const treeTodo = structure.source === "tree"
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
     : 0;
-  const views: ViewInfo[] = project.direct ? [
-    { id: "screens", label: "Écrans", todo: 0 },
-    { id: "tree", label: "Arbre", todo: warnings },
-    { id: "data", label: "Données", todo: 0 },
-  ] : [
-    { id: "screens", label: "Écrans", todo: 0 },
-    { id: "tree", label: "Arbre", todo: warnings || treeTodo },
-    { id: "components", label: "Composants", todo: componentsTodo },
-  ];
-  // Beside the preview only when it has something to say: a selected element, or a tab one asked for.
-  // A free screen shows its blocks as long as nothing is selected.
-  const shownTab: Tab | null = tab === "properties" || (tab === "add" && !editing)
-    ? (!editing ? null : selection ? "properties" : screen?.free && !quiet ? "add" : null)
-    : tab;
-  const panel = shownTab !== null;
-  const closePanel = () => {
-    setTab("properties");
-    setSelected(null);
-    setQuiet(true);
-  };
+  // On the right: what was asked for, else the element selected, else what can be added.
+  const panel = aside === "interactions" ? "interactions"
+    : !screen?.root ? null
+      : selection && aside !== "add" ? "properties"
+        : column || aside === "add" ? "add" : null;
   /** A click selects a whole block, not one of its layers (a double click goes inside). */
   const choose = (node: PNode | null) => {
+    // The background of the screen: nothing in particular, unless it is a list.
+    const ground = node && node.id === screen?.root?.id && !screen.groups?.some((item) => item.container === node.id);
     const own = node && find(blocks.list, rootOf(node.id));
-    setSelected(own ? own.id : node?.id ?? null);
-    setQuiet(false);
-    if (node && tab !== "chat") setTab("properties");
+    setSelected(ground ? null : own ? own.id : node?.id ?? null);
+    setAside(null);
+    if (node && !ground) setLearned(true);
   };
-
-  const toolbar = (
-        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
-          <h1 className="min-w-0 flex-[1_1_160px] truncate text-base font-bold text-ink">{screen?.name ?? "Écran"}</h1>
-          <div className="inline-flex h-10 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Mode">
-            {(["edit", "test"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => {
-                  setMode(value);
-                  setSelection(null);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium ${mode === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}
-              >
-                {value === "edit" ? <Pencil className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                {value === "edit" ? "Éditer" : "Essayer"}
-              </button>
-            ))}
-          </div>
-          {editing && screen?.root && (
-            <button type="button" className={`btn-ghost btn-sm ${shownTab === "add" ? "bg-accent-soft text-accent-ink" : ""}`} aria-pressed={shownTab === "add"} onClick={() => (shownTab === "add" ? closePanel() : setTab("add"))}>
-              <Plus className="h-4 w-4" aria-hidden />
-              Blocs
-            </button>
-          )}
-          {!editing && (model.profiles?.length ?? 0) > 0 && (
-            <select aria-label="Profil de test" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={profile ?? ""} onChange={(event) => setProfile(event.target.value || null)}>
-              <option value="">Sans profil</option>
-              {model.profiles!.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {!editing && (
-            <select aria-label="Scénario de test" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={scenario} onChange={(event) => setScenario(event.target.value as Scenario)}>
-              {SCENARIOS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          )}
-          {model.screens.some((item) => item.alt) && (
-            <select aria-label="Format" className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={device} onChange={(event) => setDevice(event.target.value as Device)}>
-              <option value="auto">Format selon la largeur</option>
-              <option value="mobile">Mobile</option>
-              <option value="desktop">Desktop</option>
-            </select>
-          )}
-          {!editing && (model.variables ?? []).map((variable) => (
-            variable.type === "number" ? (
-              <label key={variable.name} className="flex items-center gap-1.5 text-[13px] text-ink-muted">
-                {variable.label}
-                <input type="number" className="input-area h-9 w-20 py-0 text-[13px]" value={testVars[variable.name] ?? String(variable.initial)} onChange={(event) => {
-                  setTestVars({ ...testVars, [variable.name]: event.target.value });
-                  player.current?.setVariable(variable.name, Number(event.target.value));
-                }} />
-              </label>
-            ) : (
-              <select key={variable.name} aria-label={variable.label} className="input-area h-9 min-h-0 w-auto py-0 text-[13px]" value={testVars[variable.name] ?? String(variable.initial)} onChange={(event) => {
-                setTestVars({ ...testVars, [variable.name]: event.target.value });
-                player.current?.setVariable(variable.name, variable.type === "bool" ? event.target.value === "true" : event.target.value);
-              }}>
-                {variable.type === "bool"
-                  ? <><option value="true">{variable.label} : oui</option><option value="false">{variable.label} : non</option></>
-                  : variable.options.map((option) => <option key={option} value={option}>{variable.label} : {option}</option>)}
-              </select>
-            )
-          ))}
-          {!editing && (
-            <button type="button" className="btn-ghost btn-sm" onClick={() => { setTestVars({}); player.current?.reset(); }}>
-              <RotateCcw className="h-4 w-4" aria-hidden />
-              Réinitialiser
-            </button>
-          )}
-          {fitting < 1 && (
-            <div className="inline-flex h-9 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Taille de l’aperçu">
-              {([[false, "Ajuster", `Tout l’écran, à ${Math.round(fitting * 100)} %`], [true, "100 %", "Taille réelle, à faire défiler"]] as const).map(([value, label, title]) => (
-                <button key={label} type="button" aria-pressed={fullSize === value} title={title} onClick={() => setFullSize(value)}
-                  className={`rounded-lg px-2.5 text-[13px] font-medium ${fullSize === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>{label}</button>
-              ))}
-            </div>
-          )}
-          {screen?.reference && (
-            <button
-              type="button"
-              className={`nn-icon-btn ${compare ? "bg-accent-soft text-accent-ink" : ""}`}
-              aria-pressed={Boolean(compare)}
-              onClick={() => setCompare(compare ? null : { mode: "overlay", opacity: 50, highlight: null })}
-              title="Comparer à la maquette Figma"
-              aria-label="Comparer à la maquette Figma"
-            >
-              <Layers className="h-4 w-4" aria-hidden />
-            </button>
-          )}
-          <button type="button" className="nn-icon-btn" onClick={() => onTest(null)} title="Essayer en plein écran" aria-label="Essayer en plein écran">
-            <Maximize2 className="h-4 w-4" aria-hidden />
-          </button>
-          {([["chat", "Chat", MessageSquare], ["interactions", "Interactions de l’écran", ListChecks]] as const).map(([value, label, Icon]) => (
-            <button key={value} type="button" className={`${value === "chat" ? "btn-ghost btn-sm" : "nn-icon-btn"} ${shownTab === value ? "bg-accent-soft text-accent-ink" : ""}`} aria-pressed={shownTab === value} title={value === "chat" ? undefined : label} aria-label={label}
-              onClick={() => setTab(tab === value ? "properties" : value)}>
-              <Icon className="h-4 w-4" aria-hidden />
-              {value === "chat" && label}
-            </button>
-          ))}
-        </div>
+  const leadsTo = (target: string | null) => (target === "back" ? "Écran précédent" : model.screens.find((item) => item.id === target)?.name ?? null);
+  const toScreens = (
+    <button type="button" className="btn-ghost btn-sm -ml-2 shrink-0" onClick={() => setView("screens")}>
+      <ArrowLeft className="h-4 w-4" aria-hidden />
+      Écrans
+    </button>
   );
+  const hasFormats = model.screens.some((item) => item.alt);
+  const segment = (on: boolean) => `rounded-lg px-2.5 text-[13px] font-medium ${on ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`;
+  const segments = "inline-flex h-9 rounded-[10px] bg-surface-3 p-[3px]";
 
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
-    <ViewsBar
-      projectId={projectId}
-      views={views}
-      current={view}
-      onView={(next) => {
-        // « Écrans » again, from a test: back to the screen being built.
-        if (next === "screens" && view === "screens") {
-          setMode("edit");
-          setSelection(null);
-        }
-        setView(next);
-      }}
-      onTodo={(next) => {
-        setView(next);
-        if (next === "tree" && warnings) setTool("readiness");
-      }}
-      history={changes}
-      onUndo={() => void stepHistory(true)}
-      onRedo={() => void stepHistory(false)}
-      onChanged={reload}
-      onExport={(what) => void exportAs(what)}
-      exporting={busy === "export:draft"}
-    />
+    {ideas && (
+      <LinkMap projectId={projectId} model={model} ideas={ideas} onClose={closeIdeas} onChanged={reload}
+        onAccepted={async () => {
+          setIdeas(null);
+          await reload();
+          onTry(null);
+        }} />
+    )}
+    {bar && createPortal(
+      <EditorActions
+        project={project}
+        structure={structure}
+        history={changes}
+        onUndo={() => void stepHistory(true)}
+        onRedo={() => void stepHistory(false)}
+        onTry={() => void blocks.flush().then(() => onTry(screenId))}
+        onView={(next) => {
+          setIdeas(null);
+          setComponent(null);
+          setView(next);
+        }}
+        componentsTodo={componentsTodo}
+        onInteractions={view === "screens" && screen?.root ? () => setAside("interactions") : undefined}
+        onCompare={view !== "fidelity" && model.screens.some((item) => item.root && !item.free) ? () => void blocks.flush().then(() => setView("fidelity")) : undefined}
+        wide={!column}
+        onWide={view === "screens" ? () => setColumn(!column) : undefined}
+        onChanged={reload}
+        onRemoved={removed}
+        onExport={(what) => void exportAs(what)}
+        exporting={busy === "export:draft"}
+        missingFonts={absent}
+      />, bar)}
     {view === "tree" ? (
       <TreePanel
         key={`tree-${revision}`}
@@ -657,13 +582,12 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
         tool={tool}
         onTool={setTool}
         onOpen={pick}
+        back={toScreens}
         onOpenNode={(target, nodeId) => {
           pick(target);
-          setMode("edit");
           if (nodeId) {
             const root = model.screens.find((item) => item.id === target)?.root;
             window.setTimeout(() => choose(findNode(root, nodeId)), 80);
-            setTab("properties");
           }
         }}
         onRemoved={removed}
@@ -671,38 +595,65 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
       />
     ) : view === "components" ? (
       <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
-        <ComponentsPanel key={`components-${revision}`} projectId={projectId} model={model} onChanged={reload} onRemoved={removed} />
+        <ComponentsPanel key={`components-${revision}`} back={toScreens} initial={component} projectId={projectId} model={model} llmReady={llmReady} onSettings={onSettings} onChanged={reload} onRemoved={removed} />
       </Suspense>
+    ) : view === "fidelity" ? (
+      <FidelityPanel
+        model={model}
+        absent={absent}
+        back={toScreens}
+        onFiles={async (files) => {
+          try {
+            const { images } = await api.uploadImages(projectId, files);
+            const count = images.renders - project.images.renders;
+            toast(count > 0 ? "success" : "error", count > 0 ? `${plural(count, "image d’écran ajoutée", "images d’écrans ajoutées")}.` : "Aucune image ne porte le nom d’un écran.");
+            await reload();
+          } catch (error) {
+            toast("error", (error as Error).message);
+          }
+        }}
+        onOpen={(target, highlight, nodeId) => {
+          pick(target);
+          const root = model.screens.find((item) => item.id === target)?.root;
+          // After the screen has changed, which closes the comparison of the previous one.
+          window.setTimeout(() => {
+            setCompare({ mode: highlight ? "highlight" : "overlay", opacity: 50, highlight });
+            if (nodeId) choose(findNode(root, nodeId));
+          }, 80);
+        }}
+      />
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[980px] px-4 pt-4 sm:px-7">{toScreens}</div>
         <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
       </main>
     ) : (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       {!column ? (
         <div className="flex border-b border-line bg-surface p-1.5 lg:border-b-0 lg:border-r">
-          <button type="button" className="nn-icon-btn" aria-expanded={false} aria-label="Afficher la liste des écrans" title="Afficher la liste des écrans" onClick={() => setColumn(true)}>
+          <button type="button" className="nn-icon-btn" aria-expanded={false} aria-label="Afficher les colonnes" title="Afficher les colonnes" onClick={() => setColumn(true)}>
             <PanelLeftOpen className="h-4 w-4" aria-hidden />
           </button>
         </div>
-      ) : <aside className="border-b border-line bg-surface lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+      ) : <aside className="border-b border-line bg-surface lg:w-[240px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <ScreensPanel
           project={project}
           structure={structure}
           current={screenId}
+          todo={warnings || treeTodo}
           onPick={pick}
-          onFold={() => setColumn(false)}
-          onRemoved={removed}
+          onTree={() => setView("tree")}
+          onLinks={() => void openLinks()}
           onChanged={reload}
           onFree={openFree}
+          onAdded={() => void api.linkIdeas(projectId).then(({ ideas: found }) => found.length && setIdeas(found)).catch(() => undefined)}
           linkOver={linkOver}
           llmReady={llmReady}
         />
       </aside>}
 
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {toolbar}
-
+        <h1 className="sr-only">{screen?.name ?? "Écran"}</h1>
         {compare && screen?.reference && (
           <ComparePanel
             state={compare}
@@ -715,7 +666,7 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               const element = preview.current?.querySelector<HTMLElement>(".pl-root");
               if (!element || !screen.reference) return null;
               try {
-                const result = await compareWithReference(element, screen.reference);
+                const result = await compareWithReference(element, screen.reference, model);
                 setCompare((current) => (current ? { ...current, highlight: result.highlight, mode: "highlight" } : current));
                 return result.percent;
               } catch (error) {
@@ -739,29 +690,46 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
           />
         )}
 
-        <div className="min-h-0 flex-1 overflow-x-auto bg-surface-2 p-4 sm:p-6 lg:overflow-auto">
-          <div ref={frame} className="flex flex-col gap-2">
-          <div ref={preview} onPointerDown={editing ? (event) => canvas.current?.onPointerDown(event) : undefined} onDoubleClick={editing ? (event) => canvas.current?.onDoubleClick(event) : undefined}
-            className={`${editing ? "select-none " : ""}relative mx-auto w-full shrink-0 overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]`} style={fullSize ? { width: shownWidth } : { maxWidth: shownWidth }}>
+        <div className="min-h-0 flex-1 overflow-x-auto bg-surface-2 p-4 sm:p-6 lg:overflow-auto"
+          onClick={(event) => event.target === event.currentTarget && choose(null)}>
+          <div ref={frame} className="relative flex flex-col gap-3" onClick={(event) => event.target === event.currentTarget && choose(null)}>
+          {(fitting < 1 || hasFormats) && (
+            <div className="flex justify-center gap-2">
+              {fitting < 1 && (
+                <div className={segments} role="group" aria-label="Taille de l’aperçu">
+                  {([[false, "Ajuster", `Tout l’écran, à ${Math.round(fitting * 100)} %`], [true, "100 %", "Taille réelle, à faire défiler"]] as const).map(([value, label, title]) => (
+                    <button key={label} type="button" aria-pressed={fullSize === value} title={title} onClick={() => setFullSize(value)} className={segment(fullSize === value)}>{label}</button>
+                  ))}
+                </div>
+              )}
+              {hasFormats && (
+                <div className={segments} role="group" aria-label="Format">
+                  {([["auto", "Auto"], ["mobile", "Mobile"], ["desktop", "Desktop"]] as const).map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={device === value} onClick={() => setDevice(value)} className={segment(device === value)}>{label}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <div ref={preview} onPointerDown={(event) => canvas.current?.onPointerDown(event)} onDoubleClick={(event) => canvas.current?.onDoubleClick(event)}
+            className={"select-none relative mx-auto w-full shrink-0 overflow-hidden rounded-[10px] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(16,24,40,.10),0_1px_2px_rgba(16,24,40,.06)]"} style={fullSize ? { width: shownWidth } : { maxWidth: shownWidth }}>
             <ScaledFrame width={shownWidth}>
               <ErrorBoundary resetKey={`${screenId}:${model.generated_at}`}>
               <Player
-                key={editing ? "edit" : `test:${profile}`}
+                key="edit"
                 ref={player}
                 model={model}
                 device={device}
-                profile={profile}
-                scenario={editing ? "normal" : scenario}
                 initialScreen={screenId}
-                mode={editing ? "edit" : "test"}
+                mode="edit"
                 selected={selection?.id ?? null}
                 onSelect={choose}
                 onScreenChange={onScreenChange}
               />
               </ErrorBoundary>
             </ScaledFrame>
-            {screen?.free && editing && blocks.view && !blocks.list.length && <p className="pointer-events-none absolute inset-x-6 top-1/3 text-center text-sm text-[#475467]">Écran vide : glissez un bloc ici, ou cliquez-le.</p>}
-            {editing && screen?.root && (
+            {screen?.free && blocks.view && !blocks.list.length && <p className="pointer-events-none absolute inset-x-6 top-1/3 text-center text-sm text-[#475467]">Écran vide : glissez un bloc ici, ou cliquez-le.</p>}
+            {screen?.root && (
               <CanvasLayer
                 ref={canvas}
                 preview={preview}
@@ -770,9 +738,10 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
                 free={blocks.root}
                 selected={selection?.id ?? null}
                 linking={linking}
+                leadsTo={selection ? leadsTo(currentTarget(screen, selection)) : null}
                 onSelect={(id) => {
                   setSelected(id);
-                  if (tab !== "chat") setTab("properties");
+                  setAside(null);
                 }}
                 onPut={putBlock}
                 onShift={(id, x, y) => blocks.set(patch(blocks.list, id, { x, y }))}
@@ -793,47 +762,31 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               />
             )}
           </div>
-          <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-subtle">
-            {editing ? <MousePointerClick className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-            {editing
-              ? "Cliquez un élément pour le régler, glissez-le pour le déplacer, double-cliquez un texte pour l’écrire."
-              : "Le prototype fonctionne comme pour un participant : saisissez, cliquez, naviguez."}
-          </p>
+          {!learned && screen?.root && <p className="text-center text-[13px] text-ink-subtle">Cliquez un élément pour le régler, glissez-le pour le déplacer, double-cliquez un texte pour l’écrire.</p>}
           </div>
         </div>
         {linking && screen && selection && (
           <LinkTray model={model} screen={screen} label={labelOf(selection)} target={currentTarget(screen, selection)} over={linkOver} onPick={(target) => void linkTo(target)} onClose={() => setLinking(false)} />
         )}
+        {screen?.root && (
+          <ChatDock key={screenId} history={history} selection={selection} onClearSelection={() => choose(null)} onSend={send} onUndo={undo} busy={busy === "chat"} llmReady={llmReady} onSettings={onSettings} />
+        )}
       </main>
 
-      {panel && <aside className="flex min-h-[520px] flex-col border-t border-line bg-surface lg:h-full lg:w-[380px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label="Propriétés, chat et interactions">
-        <div className="flex items-center gap-1 border-b border-line px-3">
-          <div className="flex items-center gap-1" role="tablist" aria-label="Panneau">
-          {(
-            [
-              ...(selection && editing ? [["properties", "Propriétés"] as const] : []),
-              ...(editing && screen?.root ? [["add", "Blocs"] as const] : []),
-              ["chat", "Chat"] as const,
-              ["interactions", "Interactions"] as const,
-            ]
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={shownTab === value}
-              onClick={() => setTab(value)}
-              className={`border-b-2 px-2.5 py-3 text-sm font-medium ${shownTab === value ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"}`}
-            >
-              {label}
-            </button>
-          ))}
+      {panel && <aside className="flex min-h-[420px] flex-col border-t border-line bg-surface lg:h-full lg:min-h-0 lg:w-[340px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label={panel === "add" ? "Ajouter à l’écran" : panel === "properties" ? "Réglages de l’élément" : "Interactions de l’écran"}>
+        {panel === "interactions" && (
+          <div className="flex items-center px-4 pt-3">
+            <h2 className="flex-1 text-[15px] font-bold text-ink">Interactions de l’écran</h2>
+            <button type="button" className="nn-icon-btn -mr-1" aria-label="Fermer" title="Fermer" onClick={() => setAside(null)}><X className="h-4 w-4" aria-hidden /></button>
           </div>
-          <button type="button" className="nn-icon-btn ml-auto" aria-label="Fermer le panneau" title="Fermer" onClick={closePanel}>
-            <X className="h-4 w-4" aria-hidden />
+        )}
+        {panel === "properties" && (
+          <button type="button" className="mx-2 mt-2 inline-flex min-h-[36px] items-center gap-1.5 self-start rounded-lg px-2 text-[13px] font-medium text-accent hover:bg-surface-3" onClick={() => setAside("add")}>
+            <Plus className="h-4 w-4" aria-hidden />
+            Ajouter à l’écran
           </button>
-        </div>
-        {shownTab === "properties" && screen && selection && (
+        )}
+        {panel === "properties" && screen && selection && (
           <PropertiesPanel
             model={model}
             screen={screen}
@@ -844,27 +797,32 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
               onParent: screen.free ? (parent) => blocks.set(move(blocks.list, block.id, { parent, index: childrenOf(blocks.list, parent).length })) : undefined,
               onPlace: placeFreely,
             } : null}
-            onSelect={(node) => {
-              setMode("edit");
-              setSelection(node);
-            }}
+            onSelect={setSelection}
             onSet={(kind, key, value) => setBehavior(kind, key, value)}
             onText={write}
+            onEditable={setEditable}
             onStep={step}
             onDuplicate={duplicate}
             onRemove={discard}
             onResetLayout={resetLayout}
+            onComponent={(key) => {
+              setComponent(key);
+              setView("components");
+            }}
           />
         )}
-        {shownTab === "add" && screen && (
+        {panel === "add" && screen && (
           <Palette view={blocks.view} list={blocks.list} selected={selected ? rootOf(selected) : null}
             onAdd={addBlock}
             onDrag={(event, item, label) => canvas.current?.drag(event, item, label)}
             onSelect={(id) => {
               setSelected(id);
-              setTab("properties");
+              setAside(null);
             }}
-            onReact={() => setView("components")}
+            onComponents={() => {
+              setComponent(null);
+              setView("components");
+            }}
             onDescribe={llmReady ? describe : undefined}>
             {blocks.free && (
               <Fold title="Réglages de l’écran">
@@ -874,30 +832,13 @@ export function EditorPage({ projectId, llmReady, vision, onTest, onSettings }: 
             <LayoutChanges screen={screen} onReset={resetLayout} />
           </Palette>
         )}
-        {tab === "chat" && (
-          <ChatPanel
-            history={history}
-            selection={selection}
-            selectionTools={screen && selection && editing ? <LeadsTo model={model} screen={screen} node={selection} onSet={setLink} /> : null}
-            onClearSelection={() => setSelection(null)}
-            onSend={send}
-            onUndo={undo}
-            busy={busy === "chat"}
-            llmReady={llmReady}
-            onSettings={onSettings}
-            hasScreen={Boolean(screen?.root)}
-          />
-        )}
-        {tab === "interactions" && (
+        {panel === "interactions" && (
           <InteractionsPanel
             screen={screen}
             names={names}
             profiles={new Map((model.profiles ?? []).map((item) => [item.id, item.name]))}
             selected={selection?.id ?? null}
-            onSelect={(id) => {
-              setMode("edit");
-              setSelection(findNode(screen?.root, id));
-            }}
+            onSelect={setSelected}
             onRemove={async (row) => {
               if (!screenId || row.kind === "figma") return;
               try {

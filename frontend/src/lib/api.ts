@@ -1,6 +1,7 @@
+import type { FileKind } from "./importFolder";
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionEvent, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -89,6 +90,9 @@ export const api = {
   uploadSpec: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/specs`, file),
   deleteSpec: (id: string, specId: string) => request<ProjectOverview>(`${project(id)}/specs/${specId}`, undefined, "DELETE"),
   uploadFigma: (id: string, files: File[], refused?: Refusals) => uploadMany<ProjectOverview>(`${project(id)}/figma`, files, refused ? { refused: JSON.stringify(refused) } : {}),
+  sortFolder: (files: File[]) => uploadMany<{ files: { kinds: FileKind[]; message: string }[] }>("/api/folder/sort", files),
+  linkIdeas: (id: string) => request<{ ideas: LinkIdea[] }>(`${project(id)}/link-ideas`),
+  acceptLinkIdeas: (id: string, links: { screen: string; node: string; target: string }[]) => request<{ linked: number }>(`${project(id)}/link-ideas`, { links }),
   revertFigma: (id: string) => request<ProjectOverview>(`${project(id)}/figma/revert`, {}),
   previewFigma: (id: string, files: File[]) => uploadMany<ReimportDiff>(`${project(id)}/figma/preview`, files),
   changeLayout: (id: string, screenId: string, node: string, op: LayoutOp, after?: string | null) =>
@@ -100,6 +104,8 @@ export const api = {
   updateProfiles: (id: string, profiles: { id?: string; name: string; start: string | null }[]) => request<ProjectOverview>(`${project(id)}/profiles`, { profiles }, "PUT"),
   uploadImages: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/images`, files),
   deleteImages: (id: string) => request<ProjectOverview>(`${project(id)}/images`, undefined, "DELETE"),
+  uploadFonts: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/fonts`, files),
+  deleteFont: (id: string, fontId: string) => request<ProjectOverview>(`${project(id)}/fonts/${fontId}`, undefined, "DELETE"),
   uploadMapline: (id: string, file: File) => upload<ProjectOverview>(`${project(id)}/mapline`, file),
   chooseMapline: (id: string, choice: { sitemap_id?: string; flows?: string[] }) => request<ProjectOverview>(`${project(id)}/mapline`, choice, "PUT"),
   deleteMapline: (id: string) => request<ProjectOverview>(`${project(id)}/mapline`, undefined, "DELETE"),
@@ -133,11 +139,15 @@ export const api = {
   saveFreeScreen: (id: string, screen: FreeScreen) => request<FreeScreen>(`${project(id)}/free-screens/${screen.id}`, screen, "PUT"),
   saveAdded: (id: string, screenId: string, blocks: FreeBlock[]) => request<{ blocks: FreeBlock[] }>(`${project(id)}/added/${screenId}`, { blocks }, "PUT"),
   changeText: (id: string, screenId: string, node: string, text: string) => request<{ text: string }>(`${project(id)}/texts/${screenId}`, { node, text }, "PUT"),
+  setEditable: (id: string, screenId: string, node: string, on: boolean) => request<{ node: string }>(`${project(id)}/editable/${screenId}`, { node, on }, "PUT"),
   describeBlocks: (id: string, screenId: string, text: string) => request<{ blocks: FreeBlock[]; left_out: string[] }>(`${project(id)}/screens/${screenId}/describe`, { text }),
   deleteFreeScreen: (id: string, screenId: string) => request<FreeScreensView>(`${project(id)}/free-screens/${screenId}`, undefined, "DELETE"),
   react: (id: string) => request<ReactView>(`${project(id)}/react`),
   reactBundle: (id: string) => request<ReactBundle>(`${project(id)}/react/bundle`),
   reactSource: (id: string, path: string) => request<{ path: string; source: string }>(`${project(id)}/react/source?path=${encodeURIComponent(path)}`),
+  writeReact: (id: string, wish: { text: string; path: string | null; source: string | null; error: string }) => request<{ source: string; reply: string; name: string }>(`${project(id)}/react/write`, wish),
+  convertToReact: (id: string, key: string) => request<{ name: string; path: string; source: string; props: ReactLink["props"]; notes: string[] }>(`${project(id)}/react/convert/${encodeURIComponent(key)}`, {}),
+  readReact: (id: string, path: string, source: string) => request<{ components: ReactComponentInfo[] }>(`${project(id)}/react/read`, { path, source }),
   addReactFiles: (id: string, files: { path: string; source: string; code: string }[]) => request<ReactView>(`${project(id)}/react/files`, { files }),
   deleteReactFile: (id: string, path: string) => request<ReactView>(`${project(id)}/react/files?path=${encodeURIComponent(path)}`, undefined, "DELETE"),
   setReactProps: (id: string, component: string, props: ReactProp[]) => request<ReactView>(`${project(id)}/react/components/${component}/props`, { props }, "PUT"),
@@ -184,20 +194,24 @@ export const api = {
   deleteTest: (id: string, testId: string) => request<{ ok: boolean }>(`${project(id)}/tests/${testId}`, undefined, "DELETE"),
   sessions: (id: string, testId: string) => request<SessionSummary[]>(`${project(id)}/tests/${testId}/sessions`),
   synthesis: (id: string, testId: string) => request<Synthesis>(`${project(id)}/tests/${testId}/synthesis`),
-  createSession: (id: string, testId: string, participant: string) => request<TestSession>(`${project(id)}/tests/${testId}/sessions`, { participant }),
+  /** The files sent back by the participants. */
+  importResults: (id: string, files: File[]) => uploadMany<{ imported: { session: string; test: string; test_name: string; participant: string }[]; import_errors: ImportError[] }>(`${project(id)}/results`, files),
   session: (id: string, sessionId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}`),
   freshness: (id: string, testId: string) => request<{ changed: boolean }>(`${project(id)}/tests/${testId}/freshness`),
-  updateSession: (id: string, sessionId: string, change: { participant?: string; task?: string; result?: string; ease?: number; command?: "next"; ended?: boolean }) =>
+  updateSession: (id: string, sessionId: string, change: { participant?: string; task?: string; result?: string }) =>
     request<TestSession>(`${project(id)}/sessions/${sessionId}`, change, "PATCH"),
   deleteSession: (id: string, sessionId: string) => request<{ ok: boolean }>(`${project(id)}/sessions/${sessionId}`, undefined, "DELETE"),
   addNote: (id: string, sessionId: string, note: { kind: NoteKind; text: string; screen?: string | null }) => request<TestSession>(`${project(id)}/sessions/${sessionId}/notes`, note),
   deleteNote: (id: string, sessionId: string, noteId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}/notes/${noteId}`, undefined, "DELETE"),
-  recordEvents: (id: string, sessionId: string, events: (SessionEvent & { seq: number; ease?: number })[]) =>
-    request<{ started_at: string | null; last_seq: number; command: TestSession["command"]; ended: boolean }>(`${project(id)}/sessions/${sessionId}/events`, { events }),
 };
 
 export async function downloadExport(id: string, versionId?: string): Promise<void> {
   await download(`${project(id)}/export${versionId ? `?version=${encodeURIComponent(versionId)}` : ""}`, "prototype.html");
+}
+
+/** The test of a participant, as one file to send. */
+export async function downloadTest(id: string, testId: string): Promise<void> {
+  await download(`${project(id)}/tests/${testId}/export`, "test.html");
 }
 
 /** The prototype as a React project (a zip). */

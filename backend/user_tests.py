@@ -1,19 +1,22 @@
 """User tests of the prototype: the tests (a frozen version and its tasks), the sessions of the
 participants, what is recorded in each, and what comes out of them all.
 
+A participant takes the test in an exported file, away from ProtoLab, and sends back a file of results:
+`read_results` makes a session of it. That file comes from outside: nothing in it is taken as it is.
+
     test    = {"id", "name", "created_at", "version_id", "version_label", "flow": {"id", "name"} | None,
                "profile", "scenario", "device", "tasks": [task, …]}
     task    = {"id", "title", "instruction", "start": screen | None, "goals": [screens], "path": [screens]}
     session = {"id", "test_id", "participant", "version_id", "version_label", "screens": {id: name},
-               "created_at", "started_at", "ended_at", "tasks": [task + result, …], "events": […], "notes": […],
-               "command": {"seq", "type"} | None, "last_seq", "seen_at"}
+               "created_at", "started_at", "ended_at", "tasks": [task + result, …], "events": […], "notes": […], "last_seq",
+               "run": id given by the participant's file, so that it is not imported twice}
 
 The values typed by a participant are never recorded, only the name of the field.
 """
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from statistics import mean, median
 from typing import Any
 
@@ -21,12 +24,11 @@ from mapline_reader import _walk, screen_id
 from wording import plural
 
 EVENT_TYPES = ("screen", "click", "miss", "input", "error", "goal", "task_start", "task_end")
-RESULTS = {"success": "Seul", "help": "Avec aide", "fail": "Échec"}
-NOTE_KINDS = {"block": "Bloque", "friction": "Gêne", "quote": "Verbatim", "idea": "Idée", "help": "Aide donnée"}
+RESULTS = ("success", "help", "fail")
+NOTE_KINDS = {"block": "Bloque", "friction": "Gêne", "quote": "Verbatim", "idea": "Idée", "help": "Aide donnée", "note": "Note"}
 SCENARIOS = ("normal", "empty", "loading", "error")
 DEVICES = ("auto", "mobile", "desktop")
 MAX_EVENTS = 20000
-MAX_BATCH = 500
 MAX_TASKS = 30
 MAX_PATHS = 6
 
@@ -120,16 +122,63 @@ def tasks_from_flow(doc: dict[str, Any], sitemap: dict[str, Any], available: set
 # --- Sessions -----------------------------------------------------------------------------------------
 
 
-def new_session(test: dict[str, Any], model: dict[str, Any], participant: str, session_id: str, at: str) -> dict[str, Any]:
-    return {
-        "id": session_id, "test_id": test["id"], "participant": _text(participant, 60) or "Participant",
-        "version_id": test["version_id"], "version_label": test.get("version_label") or "",
-        "screens": {screen["id"]: screen["name"] for screen in model["screens"]},
-        "profile": test.get("profile"), "scenario": test.get("scenario") or "normal", "device": test.get("device") or "auto",
-        "created_at": at, "started_at": None, "ended_at": None, "seen_at": None, "last_seq": 0, "command": None,
-        "tasks": [{**task, "result": None, "result_by": None, "ease": None, "gave_up": False} for task in test["tasks"]],
+RESULTS_FORMAT = "protolab-resultats"
+_ID = re.compile(r"[a-z0-9_-]{1,64}")
+
+
+def _moment(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return moment.astimezone(timezone.utc) if moment.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def results_of(raw: Any, project_id: str) -> str:
+    """The test a file of results answers to; refused when it is not one of this project."""
+    if not isinstance(raw, dict) or raw.get("format") != RESULTS_FORMAT:
+        raise TestError("Ce n’est pas un fichier de résultats d’un test ProtoLab.")
+    if raw.get("project") != project_id:
+        raise TestError("Ces résultats viennent d’un autre projet.")
+    if not all(isinstance(raw.get(key), str) and _ID.fullmatch(raw[key]) for key in ("test", "run", "version")):
+        raise TestError("Ce fichier de résultats est abîmé.")
+    return raw["test"]
+
+
+def read_results(raw: dict[str, Any], test: dict[str, Any], version: dict[str, Any] | None, participant: str, session_id: str, new_id: Any, at: str) -> dict[str, Any]:
+    """The session told by a participant's file, already recognised by `results_of`. `version`: the
+    model the participant saw, None when it was deleted since."""
+    if not isinstance(raw.get("events"), list) or not raw["events"] or not isinstance(raw.get("tasks"), list) or not raw["tasks"]:
+        raise TestError("Ce fichier ne contient aucun résultat.")
+    if version:
+        screens = {screen["id"]: screen["name"] for screen in version["screens"]}
+        label = (version.get("version") or {}).get("label") or ""
+    else:
+        told = raw.get("screens") if isinstance(raw.get("screens"), dict) else {}
+        screens = {_text(key, 200): _text(name, 200) for key, name in list(told.items())[:2000]}
+        label = _text(raw.get("version_label"), 120)
+    now = datetime.fromisoformat(at)
+    started = min(_moment(raw.get("started_at")) or now, now)
+    session = {
+        "id": session_id, "test_id": test["id"], "run": raw["run"], "participant": participant,
+        "version_id": raw["version"], "version_label": label, "screens": screens,
+        "profile": test.get("profile"), "scenario": test.get("scenario") or "normal",
+        "device": raw["device"] if raw.get("device") in DEVICES else "auto",
+        "created_at": at, "started_at": started.isoformat(), "ended_at": None, "last_seq": 0,
+        "tasks": [{**task, "result": None, "result_by": None, "ease": None, "gave_up": False} for task in clean_tasks(raw["tasks"], new_id)],
         "events": [], "notes": [],
     }
+    add_events(session, raw["events"])
+    if not any(run["started"] for run in task_runs(session)):
+        raise TestError("Ce fichier ne contient aucun résultat.")
+    last = max(event["t"] for event in session["events"])
+    end_session(session, (started + timedelta(milliseconds=last)).isoformat())
+    comment = _text(raw.get("comment"), 2000)
+    if comment:
+        # Said once at the end: about the screen where a task failed, if there is one.
+        stuck = [run["last_screen"] for run in task_runs(session) if run["result"] == "fail" and run["last_screen"]]
+        session["notes"].append({"id": new_id(), "kind": "quote", "text": comment, "screen": stuck[-1] if stuck else None, "task": None, "t": last})
+    return session
 
 
 def _number(value: Any, low: float, high: float) -> float | None:
@@ -138,16 +187,8 @@ def _number(value: Any, low: float, high: float) -> float | None:
     return min(max(value, low), high)
 
 
-def add_events(session: dict[str, Any], raw: list[Any], at: str) -> None:
-    """Adds what the participant's window saw since its last send. Each event has a number: a batch
-    sent twice (a connection cut in between) is not counted twice."""
-    if len(raw) > MAX_BATCH:
-        raise TestError("Trop d’événements d’un coup.")
-    if session.get("ended_at"):
-        return
-    if raw and not session.get("started_at"):
-        session["started_at"] = at
-    session["seen_at"] = at
+def add_events(session: dict[str, Any], raw: list[Any]) -> None:
+    """Adds what the participant's file saw. Each event has a number: one told twice counts once."""
     tasks = {task["id"]: task for task in session["tasks"]}
     for item in raw:
         if not isinstance(item, dict) or item.get("type") not in EVENT_TYPES or not isinstance(item.get("seq"), int):
@@ -205,18 +246,16 @@ def end_session(session: dict[str, Any], at: str) -> None:
     session["ended_at"] = at
 
 
-def add_note(session: dict[str, Any], kind: str, text: str, note_id: str, at: str, screen: str | None = None) -> dict[str, Any]:
+def add_note(session: dict[str, Any], kind: str, text: str, note_id: str, screen: str | None = None) -> None:
     if kind not in NOTE_KINDS:
         raise TestError("Type de note inconnu.")
-    now_screen, now_task = where(session)
-    live = not session.get("ended_at")
-    note = {"id": note_id, "kind": kind, "text": _text(text, 2000), "screen": screen if screen in session["screens"] else now_screen,
-            "task": now_task if live else None, "t": elapsed(session, at if live else session["ended_at"])}
-    session["notes"].append(note)
-    return note
+    if not _text(text, 2000):
+        raise TestError("Écrivez la note d’abord.")
+    session["notes"].append({"id": note_id, "kind": kind, "text": _text(text, 2000), "screen": screen if screen in session["screens"] else where(session)[0],
+                             "task": None, "t": elapsed(session, session["ended_at"] or session["started_at"])})
 
 
-def set_result(session: dict[str, Any], task_id: str, result: str | None, ease: int | None = None) -> None:
+def set_result(session: dict[str, Any], task_id: str, result: str | None) -> None:
     task = next((task for task in session["tasks"] if task["id"] == task_id), None)
     if task is None:
         raise TestError("Tâche inconnue.")
@@ -224,8 +263,6 @@ def set_result(session: dict[str, Any], task_id: str, result: str | None, ease: 
         raise TestError("Résultat inconnu.")
     task["result"] = result
     task["result_by"] = "observer" if result else None
-    if ease is not None:
-        task["ease"] = int(_number(ease, 1, 7) or 1)
 
 
 # --- What a session shows ---------------------------------------------------------------------------------
@@ -328,7 +365,9 @@ def screen_times(session: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def session_summary(session: dict[str, Any]) -> dict[str, Any]:
     runs = task_runs(session)
+    durations = [run["duration"] for run in runs if run["duration"] is not None]
     return {
+        "time": sum(durations) if durations else None,
         "id": session["id"], "test_id": session["test_id"], "participant": session["participant"], "created_at": session["created_at"],
         "started_at": session["started_at"], "ended_at": session["ended_at"], "version_label": session["version_label"], "version_id": session["version_id"],
         "tasks": len(runs), "done": sum(run["finished"] for run in runs), "success": sum(run["result"] == "success" for run in runs),
@@ -337,8 +376,7 @@ def session_summary(session: dict[str, Any]) -> dict[str, Any]:
 
 
 def session_view(session: dict[str, Any]) -> dict[str, Any]:
-    screen, task = where(session)
-    return {**session, "runs": task_runs(session), "now": {"screen": screen, "task": task}}
+    return {**session, "runs": task_runs(session)}
 
 
 # --- All the sessions of a test ------------------------------------------------------------------------------
@@ -428,6 +466,8 @@ def synthesis(test: dict[str, Any], sessions: list[dict[str, Any]]) -> dict[str,
     out.sort(key=lambda item: (rank.get(item["id"], len(rank)), weight[item["level"]], item["name"].lower()))
     return {
         "sessions": len(sessions), "participants": [session["participant"] for session in sessions],
+        # Those who did every task they were given.
+        "succeeded": sum(all(run["result"] in ("success", "help") for run in runs) for runs in all_runs.values()),
         "versions": list(dict.fromkeys(session["version_label"] for session in sessions)),
         "tasks": tasks, "screens": out,
         "quotes": [{**note, "participant": session["participant"], "screen_name": names.get(note.get("screen") or "", "")}

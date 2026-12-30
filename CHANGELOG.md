@@ -4,6 +4,57 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.7.0] — 2026-12-30
+
+### Ajouté
+- **Le prototype se souvient** : le prénom tapé à la connexion se retrouve dans « Bonjour Camille », l’e-mail dans le compte. « Ajouter au panier » (ou aux favoris) remplit la liste avec la photo et le prix de l’article choisi ; quantités, « Retirer », total, « 2 articles » et pastille du menu suivent, et la commande confirmée vide le panier.
+- **Panier vide, Connexion erreur** : un écran nommé ainsi devient un état de l’écran « Panier » ou « Connexion » et s’affiche au bon moment.
+- **Cas particuliers sans code** : sur un bouton, « si le mot de passe n’est pas… » affiche un message ou mène à un autre écran.
+- **Comparer à Figma, tous les écrans à la fois** (menu « … ») : chaque écran à côté de son image Figma, les plus différents d’abord, les écarts en rouge avec le nom des calques, la police ou l’image absente.
+- **Un écran ou un bouton redessiné dans Figma est reconnu** au réimport, même avec un nouvel identifiant : ses liens et ses réglages restent. Ceux dont l’élément a disparu sont listés avant de valider.
+- **Plein écran sur téléphone** : le fichier HTML exporté, ouvert sur un téléphone, remplit l’écran. La maquette s’adapte à sa taille, le menu du bas reste visible et seul le contenu défile. Les réglages de l’essai tiennent dans un trait discret au bord droit ; pendant un test, les boutons du participant passent au-dessus de la maquette.
+- **Menu immobile** : le menu du bas, reconnu même s’il n’est pas fixé dans Figma, ne bouge plus d’un écran à l’autre quand les deux écrans ont le même.
+- **Les deux écrans glissent ensemble**, comme dans une app, au lieu d’un seul ; « Retour » fait l’inverse et retrouve la page où on l’avait laissée. Les transitions Figma Move, Push et Slide (In et Out) ont chacune leur mouvement.
+- **Le détail suit l’élément cliqué** : cliquer « Paris » dans une liste ouvre l’écran de détail avec les textes et la photo de Paris, et les écrans suivants en parlent aussi (« Votre trajet vers Paris est réservé »). ProtoLab retrouve dans le détail dessiné les textes d’un élément de la liste. Une seule carte reliée dans Figma suffit pour toute la liste. Vaut aussi dans les exports HTML et React.
+- **Polices des maquettes** : Inter, Open Sans, Montserrat, DM Sans, Nunito, Nunito Sans, Work Sans, Source Sans 3, Manrope, Plus Jakarta Sans, Raleway, Rubik, Poppins et Lato sont livrées avec l’app et les exports. Une police absente est signalée ; son fichier s’ajoute avec le dossier, ou dans « Fichiers importés ».
+- **Boutons sans lien** : ils réagissent à l’appui, comme les autres.
+- **Import d’un dossier** : sur l’accueil ou dans la liste des écrans, on dépose le dossier (ou un .zip) de sa maquette Figma. ProtoLab reconnaît les écrans, les images, les bibliothèques, le projet Mapline et les données, et dit ce qu’il laisse de côté.
+- **Relier les écrans, en flèches** : tous les écrans côte à côte avec leurs liens. On tire une flèche d’un élément jusqu’à un écran (ou on clique l’un puis l’autre) ; le rond au départ d’une flèche la retire. S’ouvre après un import, et depuis la colonne des écrans.
+- **Liens proposés après l’import** : pour les éléments qui ne mènent nulle part, ProtoLab propose un écran d’après les textes, les noms et la place des écrans dans Figma, sans IA. Ils sont en pointillé sur cette vue ; « Relier et essayer » les ajoute, et s’annule en une fois.
+- **Test à envoyer** : un fichier HTML avec la consigne et le prototype, que le participant ouvre sans ProtoLab. Il renvoie un petit fichier de résultats (écrans vus, clics, commentaire ; jamais ce qui est tapé), à déposer dans l’onglet Tests.
+- **Décrire un composant React** : dans Composants, « Écrire un composant React » ou « Modifier » demande à l’IA ce que le composant doit faire. Le code est vérifié, l’aperçu se manipule, et rien n’est enregistré avant « Enregistrer ». Une erreur d’affichage peut être renvoyée à l’IA pour correction.
+- **Convertir en React** : un composant Figma devient un composant React modifiable, sans IA, avec ses styles, ses textes et ses variantes ; on peut ensuite décrire à l’IA le comportement à ajouter. Rien n’est converti ni relié sans demande.
+- **Aperçu pendant l’écriture** d’un composant React, avec ou sans IA.
+- **Champ à remplir** : dans les réglages d’un élément, une case rend n’importe quel cadre, rectangle ou texte de la maquette saisissable dans Essayer, les tests et les exports, même si son calque n’est pas nommé « Input » ou « Champ ». Décochée, elle retire un champ reconnu à tort. Le réglage reste après un réimport Figma.
+
+### Modifié
+- **L’accueil commence par la maquette Figma** ; « Commencer sans maquette » crée un projet vide. Les réglages de l’IA ne s’ouvrent plus au premier lancement : ils restent dans Paramètres.
+- **Plugin Figma en un bouton** : « Exporter » prend les écrans sélectionnés, ou toute la page si rien n’est sélectionné. Le reste est replié sous « Options ». Textes de publication dans `figma-plugin/publish/FICHE.md`.
+- **Libellé au-dessus d’un champ** : un texte placé juste avant un champ (« E-mail * ») donne son nom et sa règle, même s’il n’est pas dans le même calque.
+- **Onglet Tests en une seule page** : la consigne, le fichier à envoyer, puis les résultats. La version du prototype est gardée toute seule à chaque envoi ; écran d’arrivée, chemin attendu, profil et versions sont dans « Plus de réglages ». Le suivi en direct dans l’app disparaît ; les séances déjà enregistrées restent visibles.
+- **Interface plus simple, une seule barre** : le nom du projet ouvre le menu de l’app (projets, design system, paramètres, mode sombre) ; Prototype et Tests au centre ; Annuler, Rétablir, « Essayer » et le menu « … » à droite.
+- **Un panneau de droite sans onglets** : les blocs à ajouter ou, dès qu’un élément est sélectionné, ses réglages. « Modifier le composant » ouvre le composant de l’élément.
+- **L’IA en une ligne sous l’écran**, à la place de l’onglet Chat ; les demandes s’ouvrent au-dessus.
+- **« Essayer » ouvre le plein écran**, à partir de l’écran ouvert ; profil, scénario, format et variables sont dans « Session ». Le mode Essayer à l’intérieur de l’éditeur disparaît.
+- **Arbre** : ouvert depuis la liste des écrans, avec un seul bouton « À corriger » à la place des compteurs ; construire ou recommencer l’arbre, rendre tout interactif et le zoom sont dans des menus.
+- **Composants** : un seul aperçu, les réglages courants d’abord ; type, animation, états ajoutés, variantes et écarts avec Figma sont repliés. La liste n’est plus découpée en atomes, molécules et organismes.
+- Les fichiers importés et les profils de test sont dans le menu « … ».
+- **Un projet vide mène au premier écran** : « Téléphone », « Tablette » ou « Ordinateur » le crée et l’ouvre d’un clic ; l’import Figma est proposé en dessous.
+- **« Relier à un écran »** est écrit sur la flèche, qui se place à côté de l’écran et dit ensuite où mène l’élément. Elle n’apparaît plus sur les champs, où l’on écrit.
+- **Des mots courants** : « Plan des écrans » (l’arbre), « Fenêtre » (la modale), « Nom du champ » et « Texte d’exemple » (Label, Placeholder), « Modifier partout où il est utilisé » (le composant), « Nouvel écran » (écran libre).
+
+### Corrigé
+- **Comparaison à Figma** : la mesure utilise les polices de la maquette et ne compte plus un texte décalé de moins d’un pixel.
+- Une liste dessinée sans auto layout ne superpose plus ses lignes, y compris dans le projet React exporté.
+- Un écran renommé dans Figma remplace l’ancien et garde sa place au réimport.
+- **L’IA ne dit plus « c’est fait » quand rien n’a changé** : sans modification utilisable, la demande est refaite une fois, puis l’app dit que rien n’a changé et ce que l’IA sait régler.
+- Un écran ou une zone de formulaire nommés « Saisie » ou « Recherche » n’étaient plus qu’un seul champ : leurs champs et leurs boutons marchent.
+- Un champ vide dans la maquette (sans texte d’exemple) et un champ dupliqué se remplissent.
+- Le message d’erreur d’un champ sans libellé s’affiche sous le champ, plus à l’intérieur.
+- Après une saisie refusée, le premier clic sur un bouton n’est plus perdu : le message d’erreur attend la fin du clic (Essayer, tests et exports).
+- **Test de connexion avec un modèle qui réfléchit** (gemma4, par exemple) : il a la place de répondre, et n’est plus signalé à tort comme incapable de lire les images ou d’écrire du JSON.
+- **Taille de prompt** : le test signale un service qui coupe les longues requêtes sans le dire, comme Ollama quand sa longueur de contexte est trop courte.
+
 ## [0.6.0] — 2026-12-28
 
 ### Ajouté

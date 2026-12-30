@@ -598,12 +598,50 @@ class Report:
         }
 
 
+MENU_BAR = re.compile(r"\b(tab ?bars?|bottom ?(nav|bar|navigation|tabs?)|nav ?bars?|navigation|menu|barre (d )?onglets?|barre (de )?navigation|barre du bas)\b")
+HOME_INDICATOR = re.compile(r"\bhome ?(indicator|bar)\b")
+
+
 class Converter:
     def __init__(self, figma: FigmaFile, report: Report | None = None) -> None:
         self.figma = figma
         self.report = report or Report()
         self.screen_name = ""
         self.root_box: dict[str, float] | None = None
+
+    def _place(self, box: dict[str, float]) -> dict[str, str]:
+        """A box, as its place in the screen."""
+        root = self.root_box or box
+        return {"left": _px(box["x"] - root["x"]), "top": _px(box["y"] - root["y"]), "width": _px(box["width"]), "height": _px(box["height"])}
+
+    def _docked(self, node: dict[str, Any], box: dict[str, float]) -> bool:
+        """The menu at the bottom of a phone screen: on a phone it stays there while the screen scrolls,
+        even when nobody fixed it in Figma. Known by its name, or by its row of short entries."""
+        root = self.root_box
+        if root is None or root["width"] > 500 or node.get("type") not in ("FRAME", "INSTANCE", "GROUP"):
+            return False
+        below = root["y"] + root["height"] - box["y"] - box["height"]
+        name = normalize(str(node.get("name") or ""))
+        if HOME_INDICATOR.search(name):
+            return box["height"] <= 50 and abs(below) <= 2
+        # Under it, at most the home indicator of the phone.
+        if not (40 <= box["height"] <= 120 and box["width"] >= root["width"] * 0.75 and -2 <= below <= 40):
+            return False
+        if box["y"] - root["y"] < root["height"] / 2:
+            return False
+        if MENU_BAR.search(name):
+            return True
+        row = [child for child in node.get("children") or [] if child.get("visible", True) is not False]
+        while len(row) == 1:
+            row = [child for child in row[0].get("children") or [] if child.get("visible", True) is not False]
+        entries = [child for child in row if child.get("type") in ("FRAME", "INSTANCE", "GROUP")]
+        if not 3 <= len(entries) <= 6 or len(entries) != len(row):
+            return False
+        boxes = [_box(entry) for entry in entries]
+        if max(item["width"] for item in boxes) > 2 * min(item["width"] for item in boxes) or max(item["y"] for item in boxes) - min(item["y"] for item in boxes) > 12:
+            return False
+        texts = [str(item.get("characters") or "") for entry in entries for item in iter_nodes(entry) if item.get("type") == "TEXT"]
+        return len(texts) <= len(entries) * 2 and all(len(text) <= 16 for text in texts)
 
     # Component behind an instance: name of its set ("Input"), its key, its variant properties.
     def component_info(self, node: dict[str, Any]) -> dict[str, Any] | None:
@@ -641,8 +679,23 @@ class Converter:
             if any(pattern.search(normalize(name)) for name in names if name):
                 if not any(child.get("type") == "TEXT" for child in iter_nodes(node)) and kind not in ("checkbox", "slider"):
                     return None
+                if kind == "input" and self._holds_controls(node):
+                    return None
                 return kind
         return None
+
+    def _holds_controls(self, node: dict[str, Any]) -> bool:
+        """A tall frame around several fields and buttons (« Zone de saisie ») is a form, not a field."""
+        if node.get("type") != "FRAME" or _box(node)["height"] <= 200:
+            return False
+        count, stack = 0, list(node.get("children") or [])
+        while stack:
+            child = stack.pop()
+            if self._role(child, self.component_info(child) if child.get("type") == "INSTANCE" else None):
+                count += 1
+            else:
+                stack.extend(child.get("children") or [])
+        return count >= 2
 
     def _change(self, node: dict[str, Any]) -> dict[str, dict[str, str]] | None:
         """Interactive components: « on click / on hover, change to » another variant of the set."""
@@ -827,8 +880,9 @@ class Converter:
         # Fixed while the screen scrolls (header, tab bar), or sticky.
         behavior = node.get("scrollBehavior") or ("FIXED" if node.get("isFixed") else None)
         if behavior == "FIXED" and parent is not None and self.root_box is not None:
-            out["fixed"] = {key: _px(value) for key, value in (("left", box["x"] - self.root_box["x"]), ("top", box["y"] - self.root_box["y"]),
-                                                               ("width", box["width"]), ("height", box["height"]))}
+            out["fixed"] = self._place(box)
+        elif parent is not None and self._docked(node, box):
+            out["dock"] = self._place(box)
         elif behavior == "STICKY_SCROLLS" and parent_box is not None:
             style["position"] = "sticky"
             style["top"] = _px(max(0.0, box["y"] - parent_box["y"]))
@@ -915,7 +969,9 @@ class Converter:
                 {"key": component["key"], "id": component["id"], "name": component["set"] or component["name"], "remote": component["remote"], "count": 0},
             )
             entry["count"] += 1
-        role = None if in_control else self._role(node, component)
+        # A screen named « Recherche » or « Saisie » is not itself a field.
+        screen = parent is None and self.root_box is not None
+        role = None if in_control or screen else self._role(node, component)
         if role:
             out["role"] = role
             if role == "input":
@@ -946,6 +1002,18 @@ class Converter:
                     if scroll == "horizontal":
                         child["style"]["scrollSnapAlign"] = "start"
         out["children"] = [child for child in converted if child]
+        for before, child in zip(out["children"], out["children"][1:]):
+            # The label drawn above the box, beside it in the layers: « E-mail * », then « Input ».
+            if child.get("role") == "input" and before.get("type") == "text" and not (child.get("input") or {}).get("label"):
+                label = str(before.get("text") or "").strip()
+                if 0 < len(label) <= 40:
+                    child["input"] = {**(child.get("input") or {}), "label": label}
+        if role == "input" and not out["input"]["valueText"]:
+            # An empty box beside its label: nothing to replace, but one types in it all the same.
+            from editable import add_value
+
+            holder = next((child for child in iter_nodes(out) if child["id"] == out["input"]["box"]), out)
+            out["input"]["valueText"] = add_value(holder, out["id"])["id"]
         return out
 
 

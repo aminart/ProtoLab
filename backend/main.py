@@ -7,6 +7,7 @@ import json
 import re
 import zipfile
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -15,6 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import chat_editor
+import folder_sort
+import fonts
+import link_ideas
 import project_store as store
 from data_import import DataError, read_data_file
 from ai_enrichment import analyze_context, enrich_screen
@@ -23,13 +27,15 @@ from app_paths import frontend_dist_dir
 from export_html import PlayerMissing, build_html
 import export_react
 from mapline_reader import MaplineError, count_screens, linked_cards, read_mapline
-from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file
+from library_reader import LibraryError, add_files, library_summary, merged_components, merged_tokens, read_library, remove_file, theme_from
 from openai_client import ModelAnswerError, get_missing_settings, get_model_name, is_custom_configured, vision_enabled
 import removals
 import compose_api
 import screen_homes
+import recreated
 import reimport_choice
 import screen_match
+import react_writer
 import screen_writer
 import securite
 import tree as tree_ops
@@ -51,18 +57,19 @@ app.include_router(compose_api.router)
 UNDOABLE = [
     ("PUT", r"/tree/place$", "Maquette rangée"), ("POST", r"/tree/suggestions$", "Maquettes rangées selon les suggestions"),
     ("POST", r"/tree/cards$", "Carte ajoutée"), ("PATCH", r"/tree/cards/[^/]+$", "Carte modifiée"), ("DELETE", r"/tree/cards/[^/]+$", "Carte supprimée"),
-    ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Arbre créé"), ("DELETE", r"/tree$", "Arbre supprimé"),
+    ("PUT", r"/tree/states/[^/]+$", "État renommé"), ("POST", r"/tree$", "Plan créé"), ("DELETE", r"/tree$", "Plan supprimé"),
     ("PATCH", r"/components/[^/]+$", "Composant modifié"), ("PUT", r"/autowire$", "Liens automatiques modifiés"),
     ("PUT", r"/screens/[^/]+$", "Écran modifié"), ("PUT", r"/start$", "Écran de départ changé"),
     ("POST", r"/screens/[^/]+/links$", "Lien modifié"), ("POST", r"/screens/[^/]+/behaviors$", "Interaction modifiée"),
     ("DELETE", r"/screens/[^/]+/behaviors/.+$", "Interaction retirée"), ("DELETE", r"/screens/[^/]+/behaviors$", "Interactions de l’écran retirées"),
     ("POST", r"/screens/[^/]+/chat$", "Modification par le chat"), ("POST", r"/chat/[^/]+/undo$", "Demande au chat annulée"), ("POST", r"/screens/[^/]+/enrich$", "Écran rendu interactif"),
+    ("POST", r"/link-ideas$", "Liens ajoutés"),
     ("PUT", r"/profiles$", "Profils modifiés"), ("PUT", r"/layout/[^/]+$", "Mise en page modifiée"), ("DELETE", r"/layout/[^/]+$", "Mise en page remise comme dans Figma"),
     ("POST", r"/data$", "Données importées"), ("PUT", r"/data/[^/]+/labels$", "Données renommées"), ("POST", r"/data/generate$", "Données générées"), ("DELETE", r"/data/[^/]+$", "Données retirées"), ("POST", r"/analyze$", "Analyse du contexte"),
-    ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("PUT", r"/added/[^/]+$", "Blocs de l’écran modifiés"), ("PUT", r"/texts/[^/]+$", "Texte modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
+    ("POST", r"/free-screens$", "Écran libre créé"), ("PUT", r"/free-screens/[^/]+$", "Écran libre modifié"), ("PUT", r"/added/[^/]+$", "Blocs de l’écran modifiés"), ("PUT", r"/texts/[^/]+$", "Texte modifié"), ("PUT", r"/editable/[^/]+$", "Champ modifié"), ("DELETE", r"/free-screens/[^/]+$", "Écran libre supprimé"),
     ("PUT", r"/react/links/[^/]+$", "Composant relié à React"), ("DELETE", r"/react/links/[^/]+$", "Lien avec React retiré"),
     ("PUT", r"/variables$", "Variables modifiées"), ("PUT", r"/settings$", "Réglage du prototype modifié"),
-    ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
+    ("DELETE", r"/figma/[^/]+$", "Maquettes Figma retirées"), ("DELETE", r"/images$", "Images retirées"), ("DELETE", r"/fonts/[^/]+$", "Police retirée"), ("DELETE", r"/mapline$", "Arborescence Mapline retirée"),
     ("DELETE", r"/context$", "Document de contexte retiré"), ("DELETE", r"/specs/[^/]+$", "Spec retirée"),
     ("DELETE", r"/library/files/[^/]+$", "Fichier de bibliothèque retiré"), ("DELETE", r"/library$", "Bibliothèque retirée"),
     ("DELETE", r"/react/files$", "Fichier React retiré"),
@@ -216,6 +223,7 @@ def _overview(project: dict[str, Any]) -> dict[str, Any]:
         "figma_previous": (project.get("figma_previous") or {}).get("at"),
         "mapline": _mapline_summary(project, result),
         "images": _images_summary(project, result),
+        "fonts": [{key: item[key] for key in ("id", "family", "weight", "style")} for item in project.get("fonts") or []],
         "profiles": project.get("profiles") or [],
         "suggested_profiles": [item.get("name", "") for item in (project.get("analysis") or {}).get("profiles") or []
                                if item.get("name") and item.get("name") not in {p["name"] for p in project.get("profiles") or []}],
@@ -382,6 +390,62 @@ def delete_spec(project_id: str, spec_id: str) -> dict[str, Any]:
     return _overview(project)
 
 
+@app.post("/api/folder/sort")
+def sort_folder(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """What each file of a dropped folder is, so that the app imports it at the right place."""
+    out = []
+    for upload in files:
+        name = (upload.filename or "fichier").replace("\\", "/")
+        kinds, message = folder_sort.kinds_of(name, _read_bytes(upload), lambda archive, label=name: _zip_entries(archive, [], label))
+        out.append({"kinds": kinds, "message": message})
+    return {"files": out}
+
+
+def _unzipped(files: list[UploadFile]) -> list[UploadFile]:
+    """The exports of screens, those of a zip taken out of it."""
+    out = []
+    for upload in files:
+        name = (upload.filename or "").replace("\\", "/")
+        if not name.lower().endswith(".zip"):
+            out.append(upload)
+            continue
+        try:
+            with zipfile.ZipFile(io.BytesIO(_read_bytes(upload))) as archive:
+                for info in _zip_entries(archive, [], name):
+                    if info.is_dir() or not info.filename.lower().endswith(".json") or "__MACOSX" in info.filename:
+                        continue
+                    raw = archive.read(info)
+                    if folder_sort.kinds_of(info.filename, raw)[0] == ["figma"]:
+                        out.append(UploadFile(io.BytesIO(raw), filename=info.filename))
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(status_code=422, detail=f"« {name} » : archive illisible.") from exc
+    return out
+
+
+def _follow_name(files: list[dict[str, Any]], export_name: str) -> None:
+    """A screen renamed in Figma replaces its earlier version, and keeps its place among the others."""
+    if not export_name.startswith("Figma › ") or any(meta["name"] == export_name for meta in files):
+        return
+    ending = export_name.rsplit(" · ", 1)[-1]
+    for meta in files:
+        if meta["name"].startswith("Figma › ") and meta["name"].rsplit(" · ", 1)[-1] == ending:
+            meta["name"] = export_name
+            return
+
+
+def _recognised(project: dict[str, Any], uploads: list[UploadFile], current: dict[str, dict[str, Any]]) -> tuple[list[Any], dict[str, str]]:
+    """The exports read (None: not JSON), where what was drawn again in Figma has the id it had, and
+    those ids (new → in the project)."""
+    payloads: list[Any] = []
+    for upload in uploads:
+        try:
+            payloads.append(json.loads(_read_upload(upload)))
+        except ValueError:
+            payloads.append(None)
+    same = recreated.recognise(current, [part for payload in payloads if payload is not None for _, part in _split_export("", payload)], project.get("figma_same")) if current else {}
+    return [recreated.renamed(payload, same) if same and payload is not None else payload for payload in payloads], same
+
+
 @app.post("/api/projects/{project_id}/figma/preview")
 def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """What importing these exports would change, without importing them."""
@@ -392,10 +456,14 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     current = store.read_figma_files(project)
     after = list(current)
     errors = []
+    files = _unzipped(files)
+    payloads, same = _recognised(project, files, reimport_choice.current_frames(current))
     for index, upload in enumerate(files):
         name = (upload.filename or "maquette.json").replace("\\", "/")
         try:
-            exports = _split_export(name, json.loads(_read_upload(upload)))
+            if payloads[index] is None:
+                raise ValueError
+            exports = _split_export(name, payloads[index])
             for part, (export_name, payload) in enumerate(exports):
                 pages = list_pages(load_figma(payload))
                 if isinstance(payload, dict):
@@ -403,6 +471,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
                 frames = set(reimport_choice.frames_of(payload))
                 # Screens kept from an earlier export: the new one takes over.
                 after = [(meta, kept) for meta, kept in after if not _kept_frame(meta) in frames]
+                _follow_name([meta for meta, _ in after], export_name)
                 position = next((i for i, (meta, _) in enumerate(after) if meta["name"] == export_name), None)
                 meta = {**(after[position][0] if position is not None else {"id": f"preview{index}-{part}", "name": export_name}), "page_id": default_page_id(pages)}
                 if position is None:
@@ -418,7 +487,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     before_result = _assembly(project)
     after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project), store.read_react(project))
     diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library),
-                   reimport_choice.current_frames(current), reimport_choice.current_frames(after))
+                   reimport_choice.current_frames(current), reimport_choice.current_frames(after), set(same.values()))
     if project.get("tree"):
         suggestions = tree_ops.suggestions(project["tree"], after_result.frames)
         names = {card["id"]: card["name"] for card in project["tree"].get("cards") or []}
@@ -504,11 +573,13 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
     skipped = 0
     errors: list[dict[str, str]] = []
     added = 0
-    for upload in files:
+    uploads = _unzipped(files)
+    payloads, same = _recognised(project, uploads, current)
+    if same:
+        project["figma_same"] = {**(project.get("figma_same") or {}), **same}
+    for upload, payload in zip(uploads, payloads):
         name = (upload.filename or "maquette.json").replace("\\", "/")
-        try:
-            payload = json.loads(_read_upload(upload))
-        except ValueError:
+        if payload is None:
             errors.append({"file": name, "message": "JSON invalide"})
             continue
         from_plugin = isinstance(payload, dict) and payload.get("format") in PLUGIN_FORMATS and isinstance(payload.get("nodes"), dict)
@@ -521,6 +592,7 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
             sent = left_out = 0
             for export_name, part in _split_export(name, payload):
                 chosen = reimport_choice.choose(part, current, choices) if choices else part
+                _follow_name(store.figma_files(project), export_name)
                 message = _add_figma_export(project, export_name, chosen) if chosen else None
                 left_out += chosen is None
                 if message:
@@ -578,6 +650,42 @@ def revert_figma(project_id: str) -> dict[str, Any]:
     return _overview(project)
 
 
+def _positions(project: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """Screen id → where its mockup is on the Figma page."""
+    from figma_reader import _box
+
+    frames = reimport_choice.current_frames(store.read_figma_files(project))
+    return {screen["id"]: _box(frames[screen["frame"]]["frame"]) for screen in _assembly(project).screens if screen.get("frame") in frames}
+
+
+@app.get("/api/projects/{project_id}/link-ideas")
+def get_link_ideas(project_id: str) -> dict[str, Any]:
+    """The links that could be made, read in the mockups: offered, never made alone."""
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    return {"ideas": link_ideas.ideas(model, _positions(project))}
+
+
+class LinkIdea(BaseModel):
+    screen: str
+    node: str
+    target: str
+
+
+class LinkIdeas(BaseModel):
+    links: list[LinkIdea]
+
+
+@app.post("/api/projects/{project_id}/link-ideas")
+def accept_link_ideas(project_id: str, payload: LinkIdeas) -> dict[str, int]:
+    project = _project(project_id)
+    model = build_model(project, _assembly(project), store.load_global_library())
+    count = link_ideas.accept(project, model, [item.model_dump() for item in payload.links])
+    if count:
+        store.save_project(project)
+    return {"linked": count}
+
+
 class PagePayload(BaseModel):
     page_id: str
 
@@ -617,6 +725,7 @@ def _save_image(project: dict[str, Any], stem: str, extension: str, content: byt
             frame_id = re.sub(r"(\d+)[_-](\d+)", r"\1:\2", stem)
         else:
             frame_id = frames.get(normalize_name(stem))
+        frame_id = (project.get("figma_same") or {}).get(frame_id or "", frame_id)
     if kind == "render" and frame_id is None:
         frame_id = stem
     store.write_image(project["id"], ("render-" if frame_id else "") + name, content)
@@ -660,7 +769,7 @@ def upload_images(project_id: str, files: list[UploadFile] = File(...)) -> dict[
             try:
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                     for info in _zip_entries(archive, errors, name):
-                        if not info.is_dir() and not info.filename.startswith("__MACOSX"):
+                        if not info.is_dir() and not info.filename.startswith("__MACOSX") and not info.filename.lower().endswith(".json"):
                             take(info.filename, archive.read(info))
             except zipfile.BadZipFile:
                 errors.append({"file": name, "message": "archive illisible"})
@@ -689,6 +798,73 @@ def delete_images(project_id: str) -> dict[str, Any]:
     removals.take_away(project, "images")
     store.save_project(project)
     return _overview(project)
+
+
+@app.post("/api/projects/{project_id}/fonts")
+def upload_fonts(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """The fonts of the mockups that are not on the computer: files, or a .zip of them."""
+    project = _project(project_id)
+    errors: list[dict[str, str]] = []
+    added = 0
+
+    def take(filename: str, content: bytes) -> None:
+        nonlocal added
+        base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        found = fonts.describe(base, content) if base.lower().endswith(fonts.EXTENSIONS) and len(content) <= 15_000_000 else None
+        if not found:
+            errors.append({"file": base, "message": "pas une police lisible (.woff2, .woff, .ttf, .otf, 15 Mo au plus)"})
+            return
+        font_id = store.new_id()
+        file = f"{font_id}.{base.rsplit('.', 1)[-1].lower()}"
+        store.write_font(project["id"], file, content)
+        # The same style again replaces the one before.
+        same = lambda item: (item["family"], item["weight"], item["style"]) == (found["family"], found["weight"], found["style"])
+        project["fonts"] = [item for item in project.get("fonts") or [] if not same(item)] + [{"id": font_id, "file": file, **found}]
+        added += 1
+
+    for upload in files:
+        raw = _read_bytes(upload)
+        name = upload.filename or "police"
+        if name.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for info in _zip_entries(archive, errors, name):
+                        if not info.is_dir() and "__MACOSX" not in info.filename and info.filename.lower().endswith(fonts.EXTENSIONS):
+                            take(info.filename, archive.read(info))
+            except zipfile.BadZipFile:
+                errors.append({"file": name, "message": "archive illisible"})
+        else:
+            take(name, raw)
+    if not added:
+        raise HTTPException(status_code=422, detail="; ".join(f"{e['file']} : {e['message']}" for e in errors[:5]) or "Aucune police.")
+    store.save_project(project)
+    return {**_overview(project), "imported": added, "import_errors": errors}
+
+
+@app.delete("/api/projects/{project_id}/fonts/{font_id}")
+def delete_font(project_id: str, font_id: str) -> dict[str, Any]:
+    """The file stays in the folder of the project, so that « Annuler » brings the font back."""
+    project = _project(project_id)
+    project["fonts"] = [item for item in project.get("fonts") or [] if item["id"] != font_id]
+    store.save_project(project)
+    return _overview(project)
+
+
+@app.get("/api/projects/{project_id}/fonts/{name}")
+def get_font(project_id: str, name: str) -> FileResponse:
+    try:
+        path = store.font_path(project_id, name)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Police introuvable.") from exc
+    return FileResponse(path, media_type=fonts.TYPES[name.rsplit(".", 1)[-1]], headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/fonts/{name}")
+def get_delivered_font(name: str) -> FileResponse:
+    path = fonts.delivered_path(name)
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Police introuvable.")
+    return FileResponse(path, media_type="font/woff2", headers={"Cache-Control": "max-age=86400"})
 
 
 def _embedded_images(project: dict[str, Any], payload: Any) -> int:
@@ -1050,7 +1226,7 @@ def _tree_view(project: dict[str, Any], result: Assembly | None = None) -> dict[
 
 def _tree(project: dict[str, Any]) -> dict[str, Any]:
     if not project.get("tree"):
-        raise HTTPException(status_code=404, detail="Créez d’abord l’arbre du prototype.")
+        raise HTTPException(status_code=404, detail="Créez d’abord le plan du prototype.")
     return project["tree"]
 
 
@@ -1078,7 +1254,7 @@ class TreeInit(BaseModel):
 def create_tree(project_id: str, payload: TreeInit) -> dict[str, Any]:
     project = _project(project_id)
     if project.get("tree") and not payload.replace:
-        raise HTTPException(status_code=409, detail="Le prototype a déjà un arbre.")
+        raise HTTPException(status_code=409, detail="Le prototype a déjà un plan.")
     result = _assembly(project)
     if payload.origin == "mapline":
         sitemap, _ = _chosen_mapline(project, store.read_mapline(project))
@@ -1299,6 +1475,29 @@ def describe_blocks(project_id: str, screen_id: str, payload: Description) -> di
     return {"blocks": blocks, "left_out": left}
 
 
+class ReactWish(BaseModel):
+    text: str
+    # The file to change (path and code, as in the editor, saved or not); neither for a new component.
+    path: str | None = None
+    source: str | None = None
+    # What the preview says of this code.
+    error: str = ""
+
+
+@app.post("/api/projects/{project_id}/react/write")
+def write_react_component(project_id: str, payload: ReactWish) -> dict[str, Any]:
+    """The code of a React component, written or changed by the model. Nothing is saved: the editor shows it first."""
+    project = _project(project_id)
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="Décrivez ce que le composant doit faire.")
+    _require_llm()
+    theme = theme_from([project.get("library"), store.load_global_library()])
+    try:
+        return react_writer.write(payload.text.strip(), payload.path, payload.source, payload.error, theme, store.read_react(project))
+    except Exception as exc:  # noqa: BLE001 - said to the user, whatever the service answered
+        raise _model_error(exc) from exc
+
+
 class ScreenPayload(BaseModel):
     # Absent: unchanged. "auto": automatic choice. "none": nothing. Otherwise an id.
     frame: str | None = None
@@ -1316,7 +1515,7 @@ def update_screen(project_id: str, screen_id: str, payload: ScreenPayload) -> di
         try:
             card = tree_ops.find(current_tree, screen_id)
         except tree_ops.TreeError as exc:
-            raise HTTPException(status_code=422, detail="Rangez cette maquette depuis l’arbre.") from exc
+            raise HTTPException(status_code=422, detail="Rangez cette maquette depuis le plan.") from exc
         if payload.frame in ("none", "auto"):
             if card.get("screen"):
                 tree_ops.unplace(current_tree, card["screen"])
@@ -1628,7 +1827,7 @@ def match_screens(project_id: str, payload: MatchPayload) -> dict[str, Any]:
          "note": (screen.get("mapline") or {}).get("note", "")}
         for screen in result.screens if screen["kind"] == "deduced" and not screen["excluded"]
     ] + [
-        {"id": extra["id"], "name": extra["name"], "kind": screen_match.KIND_LABELS.get(extra.get("extra_kind") or "", "modale"),
+        {"id": extra["id"], "name": extra["name"], "kind": screen_match.KIND_LABELS.get(extra.get("extra_kind") or "", "fenêtre"),
          "parent": names.get(extra.get("parent") or ""), "note": ""}
         for extra in result.missing_extras
     ]
@@ -1861,6 +2060,29 @@ def export(project_id: str, version: str | None = None) -> Response:
     return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
+@app.get("/api/projects/{project_id}/tests/{test_id}/export")
+def export_test(project_id: str, test_id: str) -> Response:
+    """The test of a participant as one HTML file, on the frozen version of the test."""
+    project = _project(project_id)
+    try:
+        test = store.load_record(project_id, "tests", test_id)
+    except store.NotFound as exc:
+        raise HTTPException(status_code=404, detail="Test introuvable.") from exc
+    if not test["tasks"] or any(not task["instruction"] for task in test["tasks"]):
+        raise HTTPException(status_code=422, detail="Écrivez d’abord ce que doit faire le participant.")
+    model = get_version(project_id, test["version_id"])
+    asked = {
+        "project": project_id, "test": test["id"], "copy": store.new_id(), "version": test["version_id"], "version_label": test.get("version_label") or "",
+        "profile": test.get("profile"), "scenario": test.get("scenario") or "normal", "device": test.get("device") or "auto", "tasks": test["tasks"],
+    }
+    try:
+        content = build_html(_embed_images(project_id, model), project["name"], asked)
+    except PlayerMissing as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    filename = f"test-{_safe_filename(test['name'], 'prototype')}.html"
+    return Response(content=content, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 @app.get("/api/projects/{project_id}/export-react")
 def export_react_project(project_id: str) -> Response:
     """The prototype as a React project (a zip): one file per screen, the components of the user, the data."""
@@ -1879,9 +2101,11 @@ def export_react_project(project_id: str) -> Response:
             except (store.NotFound, OSError):
                 continue
             names[ref] = name
+    font_files = _font_files(project_id, model)
+    model["fonts"] = [{**font, "file": path.name} for font, path in font_files]
     files = export_react.build_files(model, project["name"], store.read_react(project), names)
     folder = f"{_safe_filename(project['name'], 'prototype')}-react"
-    return Response(content=export_react.build_zip(files, images, folder), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
+    return Response(content=export_react.build_zip(files, images, folder, {path.name: path.read_bytes() for _, path in font_files}), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
 
 
 def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
@@ -1904,7 +2128,23 @@ def _embed_images(project_id: str, model: dict[str, Any]) -> dict[str, Any]:
     model = {**model, "images": {ref: inline(url) for ref, url in (model.get("images") or {}).items()}}
     model["images"] = {ref: url for ref, url in model["images"].items() if url}
     model["screens"] = [{**screen, "reference": None} for screen in model.get("screens") or []]
+    model["fonts"] = [{**font, "url": f"data:{fonts.TYPES[path.suffix[1:]]};base64," + base64.b64encode(path.read_bytes()).decode()}
+                      for font, path in _font_files(project_id, model)]
     return model
+
+
+def _font_files(project_id: str, model: dict[str, Any]) -> list[tuple[dict[str, str], Path]]:
+    """The fonts a prototype loads, with their file."""
+    found = []
+    for font in model.get("fonts") or []:
+        name = font["url"].rsplit("/", 1)[-1]
+        try:
+            path = store.font_path(project_id, name) if font["url"].startswith("/api/projects/") else fonts.delivered_path(name)
+        except store.NotFound:
+            continue
+        if path and path.is_file():
+            found.append((font, path))
+    return found
 
 
 # --- Interface ----------------------------------------------------------------------------------------

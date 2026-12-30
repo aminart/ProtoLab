@@ -25,7 +25,7 @@ from structure_builder import _links_from, _outgoing
 
 GLOBAL_MODULE = {"id": "ml_globaux", "title": "Écrans globaux"}
 STATUS_LABELS = {"existing": "existant", "new": "à faire", "redo": "à refaire"}
-EXTRA_LABELS = {"modal": "modale", "error": "message d’erreur", "success": "message de succès", "info": "message d’information"}
+EXTRA_LABELS = {"modal": "fenêtre", "error": "message d’erreur", "success": "message de succès", "info": "message d’information"}
 MAX_TEXT = 2000
 
 

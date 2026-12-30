@@ -184,6 +184,23 @@ def _checked_props(variants: list[dict[str, Any]], props: dict[str, str]) -> dic
 # --- One screen -------------------------------------------------------------------------------------------
 
 
+def _steps(items: list[dict[str, Any]]) -> tuple[float, float, int] | None:
+    """Items placed by hand, one after the other: how far the next column and the next line are, and
+    how many a line holds (0: a single line). None with auto layout, which places them."""
+    def number(value: Any) -> float | None:
+        text = str(value or "").removesuffix("px")
+        return float(text) if re.fullmatch(r"-?\d+(\.\d+)?", text) else None
+
+    places = [(number(item["style"].get("left")), number(item["style"].get("top"))) for item in items]
+    if len(places) < 2 or any(item["style"].get("position") != "absolute" for item in items) or any(None in place for place in places):
+        return None
+    row = sum(1 for place in places if abs(place[1] - places[0][1]) < 2)
+    across = round(places[1][0] - places[0][0], 2) if row > 1 else 0
+    if row == len(places):
+        return across, 0, 0
+    return across, round(places[row][1] - places[0][1], 2), row
+
+
 class Context:
     """Where a layer is drawn: in an item of a list, in a control, in a field."""
 
@@ -278,7 +295,7 @@ class ScreenWriter:
         return ", ".join(value for key, value in props.items() if norm(value) != norm(str(first.get(key, "")))) if not _same(first, props) else ""
 
     def branches(self, action: dict[str, Any]) -> list[dict[str, Any]]:
-        return [{**{key: branch.get(key) for key in ("field", "op", "value")}, "target": self.screen_name(branch.get("target"))} for branch in action.get("branches") or [] if self.screen_name(branch.get("target"))]
+        return [{**{key: branch.get(key) for key in ("field", "op", "value")}, "target": self.screen_name(branch.get("target"))} for branch in action.get("branches") or [] if not branch.get("from") and self.screen_name(branch.get("target"))]
 
     def action(self, action: dict[str, Any], node: dict[str, Any], ctx: Context) -> list[str]:
         kind, entity, target = action["type"], action.get("entity"), self.screen_name(action.get("target"))
@@ -423,9 +440,14 @@ class ScreenWriter:
         binding = (self.behaviors.get("bindings") or {}).get(node["id"])
         if not binding:
             return None
+        # The basket that fills up stays as drawn in the React project (see the README).
+        if binding.get("live") or binding.get("first"):
+            return None
         entity, field = binding["entity"], binding.get("field")
         if entity == "saisie":
             return self.app(f"typed({', '.join([_js(field), _js(text), *([_js(binding['part'])] if binding.get('part') else [])])})")
+        if binding.get("chosen"):
+            return self.app(f"chosen({', '.join([_js(entity), _js(field), _js(text), *([_js(binding['part'])] if binding.get('part') else [])])})")
         where = f", {_object(binding['where'])}" if binding.get("where") else ""
         if binding.get("aggregate") == "count":
             return self.app(f"count({_js(entity)}{where})")
@@ -442,7 +464,7 @@ class ScreenWriter:
         if rule.get("variable") in known and rule.get("op"):
             value = self.app(f"variable({_js(rule['variable'])})")
             tests.append(self.app(f"test({value}, {_js(rule['op'])}, {_literal(rule.get('value'))})"))
-        if rule.get("entity") and rule.get("field") and rule.get("op"):
+        if rule.get("entity") and rule.get("field") and rule.get("op"):  # a « count » rule: the basket, as drawn
             record = "item" if ctx.item and ctx.item["entity"] == rule["entity"] else self.app(f"record({_js(rule['entity'])})") + "?."
             tests.append(self.app(f"test({record}[{_js(rule['field'])}], {_js(rule['op'])}, {_literal(rule.get('value'))})"))
         return " && ".join(tests) or None
@@ -582,7 +604,11 @@ class ScreenWriter:
         if role == "input" and not ctx.control and not ctx.item:
             inner = inner.with_(field=node, control=True)
             error = self.form(f"error({self.named(node['id'])})")
-            if style.get("height"):
+            if (node.get("input") or {}).get("box") == node["id"]:
+                # Only a box: the message goes under it.
+                style.setdefault("position", "relative")
+                style.pop("overflow", None)
+            elif style.get("height"):
                 # The message makes the field taller.
                 style["minHeight"] = style.pop("height")
         if calls:
@@ -592,6 +618,10 @@ class ScreenWriter:
             if drawn:
                 return drawn
         raw, conditions = [], []
+        alone = bool(error) and (node.get("input") or {}).get("box") == node["id"]
+        if alone:
+            raw.append("proto-field")
+            conditions.append(f'{error} ? "proto-wrong" : ""')
         if ctx.field and (ctx.field.get("input") or {}).get("box") == node["id"]:
             raw.append("proto-field")
             wrong = self.form(f"error({self.named(ctx.field['id'])})")
@@ -628,7 +658,7 @@ class ScreenWriter:
             file = self.form(f"text({self.named(node['id'])})")
             children.append(f'{{{file} && <div className="proto-note">{{{file}}}</div>}}')
         if error:
-            children.append(f'{{{error} && <div role="alert" className="proto-error">{{{error}}}</div>}}')
+            children.append(f'{{{error} && <div role="alert" className="proto-error{" proto-under" if alone else ""}">{{{error}}}</div>}}')
         if calls:
             attributes.append(self.handler(calls, ctx, invalid))
         return self.tag(name, [keyed, self.anchor(node), self.class_name([self.css(node, style)], raw, conditions), *attributes], children)
@@ -700,7 +730,15 @@ class ScreenWriter:
                 drawn = self.draw(child, ctx.with_(item=item), "item")
                 if drawn:
                     body = self.bare(drawn)
-                    lines += [f"{{{call}.map((item) => (", *self.indent(body), "))}", f'{{!{call}.length && <div className="proto-note">Aucun élément</div>}}']
+                    step = _steps([self.nodes[key] for key in rule.get("items") or [] if key in self.nodes])
+                    if step:
+                        # Drawn without auto layout: each line takes the place of its rank.
+                        across, down, row = step
+                        left = "0" if row == 1 else f"index * {across:g}" if row == 0 else f"(index % {row}) * {across:g}"
+                        top = "0" if row == 0 else f"index * {down:g}" if row == 1 else f"Math.floor(index / {row}) * {down:g}"
+                        spot = f'position: "absolute", left: {left}, top: {top}, width: "100%", height: 0'
+                        body = [f"<div key={{item.id}} style={{{{ {spot} }}}}>", *self.indent(drawn), "</div>"]
+                    lines += [f"{{{call}.map((item{', index' if step else ''}) => (", *self.indent(body), "))}", f'{{!{call}.length && <div className="proto-note">Aucun élément</div>}}']
             elif child["id"] not in (rule.get("items") or []):
                 lines += self.draw(child, ctx)
         return lines
@@ -949,11 +987,16 @@ def build_files(model: dict[str, Any], name: str, react: dict[str, dict[str, str
     theme = model.get("theme") or {}
     colors = {f"--{key}": theme.get(key) for key in ("primary", "danger", "success", "text", "background", "font") if theme.get(key)}
     files["src/theme.css"] = "/* Les couleurs et la police du design system. */\n:root {\n" + "".join(f"  {line}\n" for line in _css(colors)) + "}\n"
+    own_fonts = model.get("fonts") or []
+    if own_fonts:
+        files["src/polices.css"] = "\n".join(
+            f'@font-face {{ font-family: {json.dumps(font["family"], ensure_ascii=False)}; font-weight: {font["weight"]}; font-style: {font["style"]}; src: url("./polices/{font["file"]}"); font-display: swap; }}'
+            for font in own_fonts if font.get("file")) + "\n"
     roboto = any("roboto" in content.lower() for path, content in files.items() if path.endswith(".css"))
     files["src/main.tsx"] = "\n".join(['import { StrictMode } from "react";', 'import { createRoot } from "react-dom/client";', *(f'import "@fontsource/roboto/{weight}.css";' for weight in (400, 500, 700) if roboto),
-                                       'import "./theme.css";', 'import "./base.css";', 'import App from "./App";', "", 'createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);', ""])
+                                       *(['import "./polices.css";'] if own_fonts else []), 'import "./theme.css";', 'import "./base.css";', 'import App from "./App";', "", 'createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);', ""])
     files["src/base.css"] = (template / "base.css").read_text(encoding="utf-8")
-    for part in ("index.tsx", "engine.ts", "types.ts"):
+    for part in ("index.tsx", "engine.ts", "press.ts", "types.ts"):
         files[f"src/proto/{part}"] = (template / "proto" / part).read_text(encoding="utf-8")
     files["src/vite-env.d.ts"] = '/// <reference types="vite/client" />\n'
     dependencies = {"react": "^18.3.1", "react-dom": "^18.3.1", **({"@fontsource/roboto": "^5.0.0"} if roboto else {}), **{item: "^2.0.0" if item in ("clsx", "classnames") else "*" for item in sorted(packages)}}
@@ -986,11 +1029,13 @@ def _readme(title: str, project: Project, packages: set[str]) -> str:
     return "\n".join(lines)
 
 
-def build_zip(files: dict[str, str], images: dict[str, bytes], folder: str) -> bytes:
+def build_zip(files: dict[str, str], images: dict[str, bytes], folder: str, fonts: dict[str, bytes] | None = None) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for path, content in sorted(files.items()):
             archive.writestr(f"{folder}/{path}", content)
         for name, content in sorted(images.items()):
             archive.writestr(f"{folder}/src/images/{name}", content)
+        for name, content in sorted((fonts or {}).items()):
+            archive.writestr(f"{folder}/src/polices/{name}", content)
     return buffer.getvalue()

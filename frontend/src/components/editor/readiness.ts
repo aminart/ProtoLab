@@ -91,7 +91,7 @@ export function readiness(model: Model, missingImages: number): Issue[] {
     issues.push({ level: "info", title: `${deduced.length} écran${deduced.length > 1 ? "s" : ""} sans maquette`, detail: `${deduced.map((screen) => screen.name).join(", ")} : affichés en version simple.`, screen: deduced[0].id });
   }
   if (missingImages) {
-    issues.push({ level: "info", title: `${missingImages} image${missingImages > 1 ? "s" : ""} manquante${missingImages > 1 ? "s" : ""}`, detail: `${missingImages > 1 ? "Un gris les remplace" : "Un gris la remplace"} : dans la vue Écrans, « Ajouter › Images et rendus Figma ».` });
+    issues.push({ level: "info", title: `${missingImages} image${missingImages > 1 ? "s" : ""} manquante${missingImages > 1 ? "s" : ""}`, detail: `${missingImages > 1 ? "Un gris les remplace" : "Un gris la remplace"} : liste des écrans, « + › Images et rendus Figma ».` });
   }
   return issues;
 }

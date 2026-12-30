@@ -96,6 +96,8 @@ export function layerIndex(root: PNode): Map<string, PNode> {
   return paths;
 }
 
+const layerIndexHas = (node: PNode, id: string): boolean => node.id === id || (node.children ?? []).some((child) => layerIndexHas(child, id));
+
 /**
  * The variant's layers, showing the instance's content: layers of the same name keep the
  * instance's id (so the field, the bindings and the actions still apply) and its texts. A text of
@@ -126,6 +128,11 @@ export function adaptVariant(variant: Variant, instance: PNode, message: string 
     return copy;
   };
   const adapted = visit(variant.tree, "", true);
+  const typed = instance.input?.valueText;
+  if (typed && !layerIndexHas(adapted, typed)) {
+    // Without the layer one types in, the field would vanish on focus: the instance stays as it is.
+    return { node: instance, usedMessage: false };
+  }
   const style = { ...adapted.style };
   for (const key of SIZE_KEYS) delete style[key];
   for (const key of SIZE_KEYS) {

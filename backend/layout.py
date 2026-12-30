@@ -3,6 +3,7 @@ its siblings, hidden, or duplicated. Saved per screen:
 
     project["layout"][screen_id] = {"order": {parent_id: [child ids]}, "hidden": [node ids], "copies": {node_id: n},
                                     "added": [block, …], "texts": {node_id: text}}   (free_screens.py)
+                                    "editable": {node_id: bool}}   (editable.py)
 
 Applied to the screen's tree when the model is built; listed as differences with Figma.
 """
@@ -70,6 +71,9 @@ def change(layout: dict[str, Any], root: dict[str, Any], node_id: str, operation
 
 def _copy(node: dict[str, Any], suffix: str) -> dict[str, Any]:
     out = {**node, "id": f"{node['id']}{suffix}"}
+    if node.get("input"):
+        # The copy of a field is typed in its own box.
+        out["input"] = {**node["input"], **{key: f"{node['input'][key]}{suffix}" for key in ("box", "valueText") if node["input"].get(key)}}
     if node.get("children"):
         out["children"] = [_copy(child, suffix) for child in node["children"]]
     return out
@@ -119,10 +123,12 @@ def differences(root: dict[str, Any] | None, layout: dict[str, Any] | None) -> l
     if not root or not layout:
         return []
     names: dict[str, str] = {}
+    labels: dict[str, str] = {}
     stack = [root]
     while stack:
         node = stack.pop()
         names[node["id"]] = node.get("name") or "Bloc"
+        labels[node["id"]] = (node.get("input") or {}).get("label") or (node.get("input") or {}).get("placeholder") or ""
         stack.extend(node.get("children") or [])
     # Only the changes that still apply: a block removed from Figma since is left out.
     lines = []
@@ -138,6 +144,9 @@ def differences(root: dict[str, Any] | None, layout: dict[str, Any] | None) -> l
     for node_id, text in (layout.get("texts") or {}).items():
         if node_id in names:
             lines.append(f"Texte changé : « {text[:40]}{'…' if len(text) > 40 else ''} »")
+    for node_id, on in (layout.get("editable") or {}).items():
+        if node_id in names:
+            lines.append(f"« {labels.get(node_id) or names[node_id]} » {'devient un champ' if on else 'n’est plus un champ'}")
     for block in layout.get("added") or []:
         lines.append(f"« {names.get(block['id'], 'Bloc')} » ajouté")
     return lines

@@ -3,7 +3,7 @@
 // variantes, variables, icônes, images) pour tout outil de prototypage ou de code.
 // Aucun accès réseau : tout est enregistré dans des fichiers.
 
-figma.showUI(__html__, { width: 380, height: 720, themeColors: true });
+figma.showUI(__html__, { width: 340, height: 230, themeColors: true });
 
 var VECTOR_TYPES = ['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON', 'LINE'];
 var CONTAINER_TYPES = ['FRAME', 'GROUP', 'INSTANCE', 'COMPONENT'];
@@ -15,7 +15,6 @@ var SETTINGS_KEY = 'proto-export-settings';
 // Langue de l'interface (fr ou en), donnée par l'interface à chaque export.
 var LANG = 'en';
 var TEXTS = {
-  noSelection: { fr: 'Aucun écran sélectionné : sélectionne au moins un frame.', en: 'No screen selected: select at least one frame.' },
   noScreen: { fr: 'Aucun écran trouvé sur cette page.', en: 'No screen found on this page.' },
   screen: { fr: 'Écran', en: 'Screen' },
   variants: { fr: 'Variantes', en: 'Variants' },
@@ -89,6 +88,8 @@ async function collectRoots(scope) {
       if (n.type === 'SECTION') screensIn(n).forEach(add);
       else add(topScreen(n));
     });
+    // Nothing selected: the whole page.
+    if (!roots.length) screensIn(figma.currentPage).forEach(add);
   }
   return roots;
 }
@@ -401,7 +402,7 @@ async function runExport(options) {
 
   var roots = await collectRoots(options.scope);
   if (!roots.length) {
-    throw new Error(options.scope === 'selection' ? T('noSelection') : T('noScreen'));
+    throw new Error(T('noScreen'));
   }
   var follow = options.followLinks || options.scope === 'flows';
 
@@ -608,7 +609,7 @@ async function referencedVariables(nodes) {
 async function runRestExport(options) {
   var roots = await collectRoots(options.scope);
   if (!roots.length) {
-    throw new Error(options.scope === 'selection' ? T('noSelection') : T('noScreen'));
+    throw new Error(T('noScreen'));
   }
   var follow = options.followLinks || options.scope === 'flows';
   var info = { images: new Set(), destinations: new Set(), warnings: [] };
@@ -788,8 +789,9 @@ async function runLibraryExport(options) {
 
 // ---------- messages ----------
 async function selectionInfo() {
+  var selected = figma.currentPage.selection.length > 0;
   var roots = await collectRoots('selection');
-  return { count: roots.length, names: roots.slice(0, 3).map(function (r) { return r.name; }) };
+  return { count: roots.length, page: !selected || !figma.currentPage.selection.some(function (n) { return n.type === 'SECTION' || topScreen(n); }), names: roots.slice(0, 3).map(function (r) { return r.name; }) };
 }
 
 figma.ui.onmessage = async function (msg) {
@@ -809,6 +811,8 @@ figma.ui.onmessage = async function (msg) {
     }
   } else if (msg.type === 'notify') {
     figma.notify(msg.text, msg.error ? { error: true } : undefined);
+  } else if (msg.type === 'resize') {
+    figma.ui.resize(340, Math.max(200, Math.min(720, Math.round(msg.height) || 230)));
   } else if (msg.type === 'close') {
     figma.closePlugin();
   }

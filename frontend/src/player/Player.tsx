@@ -7,9 +7,11 @@
  * Styles en ligne uniquement (pas de Tailwind) : le même composant sert dans l'app et dans
  * l'export HTML autonome.
  */
+import { useFonts } from "./fonts";
 import { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
-import type { Action, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
+import { branchTarget, cloneSeed, coerce, compare, formatValue, parseNumber, validate } from "./engine";
+import { afterPress } from "./press";
+import type { Action, Branch, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
 import { adaptVariant, findVariant, layerIndex, norm, sameProps, targetProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
 import type { FrameClick, PropValue } from "./ReactFrame";
@@ -55,7 +57,7 @@ interface PlayerState {
 interface RenderContext {
   key: string;
   record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean;
-    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[];
+    swaps?: Record<string, string[]>; originals?: Record<string, unknown>[]; photo?: string[];
     /** The item can be dragged: its list (container) and its place in it. */
     drag?: { list: string; index: number; vertical: boolean; last: boolean } };
   input?: PNode;
@@ -193,12 +195,22 @@ function mergeHandlers(first: Handlers, second: Handlers): Handlers {
   return merged;
 }
 
-function initialState(model: Model, screen?: string | null, profile?: string | null): PlayerState {
+/** The data at the start: as drawn, but for the basket, empty when the test does not start on it. */
+function startingData(model: Model, start: string): Record<string, DataRecord[]> {
+  const data = cloneSeed(model.seed);
+  const shown = model.screens.find((item) => item.id === start);
+  const listed = new Set(Object.values(shown?.behaviors.lists ?? {}).map((list) => list.entity));
+  for (const name of model.starts_empty ?? []) if (!listed.has(name)) data[name] = [];
+  return data;
+}
+
+function initialState(model: Model, screen?: string | null, profile?: string | null, drawn = false): PlayerState {
   const profileStart = model.profiles?.find((item) => item.id === profile)?.start;
+  const start = screen && model.screens.some((s) => s.id === screen) ? screen : profileStart ?? model.start ?? model.screens[0]?.id ?? "";
   return {
-    screen: screen && model.screens.some((s) => s.id === screen) ? screen : profileStart ?? model.start ?? model.screens[0]?.id ?? "",
+    screen: start,
     history: [],
-    data: cloneSeed(model.seed),
+    data: drawn ? cloneSeed(model.seed) : startingData(model, start),
     current: {},
     forms: {},
     errors: {},
@@ -216,7 +228,7 @@ function initialState(model: Model, screen?: string | null, profile?: string | n
 /** The transitions set in ProtoLab, as Figma transitions. Back: the other way. */
 export function appTransition(kind: TransitionKind | undefined, backwards = false): Transition | null {
   if (kind === "fade") return { type: "DISSOLVE", direction: "", duration: 220 };
-  if (kind === "slide") return { type: "SLIDE_IN", direction: backwards ? "RIGHT" : "LEFT", duration: 280 };
+  if (kind === "slide") return { type: backwards ? "SLIDE_OUT" : "SLIDE_IN", direction: backwards ? "RIGHT" : "LEFT", duration: 340, easing: "cubic-bezier(.32,.72,0,1)" };
   if (kind === "smart") return { type: "SMART_ANIMATE", direction: "", duration: 420 };
   return null;
 }
@@ -247,6 +259,70 @@ function animation(transition: Transition | null | undefined): CSSProperties | u
   return { animation: `${name} ${duration}ms ${transition.easing ?? "cubic-bezier(.2,.7,.3,1)"} both` };
 }
 
+const DIRECTIONS: Record<string, [number, number]> = { LEFT: [-1, 0], RIGHT: [1, 0], TOP: [0, -1], BOTTOM: [0, 1] };
+const motionTime = (transition: Transition) => (transition.type === "SMART_ANIMATE" ? 200 : Math.max(80, Math.min(transition.duration || 300, 1500)));
+
+/** From one screen to the next, both move as in Figma: how far each travels, in % of the screen, and whether
+ * the one that leaves goes away over the other (« Retour »). */
+function crossing(transition: Transition): { enter: CSSProperties; leave: CSSProperties; leavesOver: boolean } {
+  const way = DIRECTIONS[transition.direction];
+  const [enter, leave] = (way && { MOVE_IN: [100, 0], SLIDE_IN: [100, 30], PUSH: [100, 100], MOVE_OUT: [0, 100], SLIDE_OUT: [30, 100] }[transition.type]) || [0, 0];
+  if (!way || (!enter && !leave)) return { enter: animation({ ...transition, direction: "" })!, leave: {}, leavesOver: false };
+  const timing = `${motionTime(transition)}ms ${transition.easing ?? "cubic-bezier(.2,.7,.3,1)"} both`;
+  const shift = (amount: number) => ({ "--pl-x": `${way[0] * amount}%`, "--pl-y": `${way[1] * amount}%` });
+  return {
+    enter: { ...shift(-enter), animation: `pl-enter ${timing}` } as CSSProperties,
+    leave: { ...shift(leave), animation: `pl-exit ${timing}` } as CSSProperties,
+    leavesOver: /OUT/.test(transition.type),
+  };
+}
+
+/** Without auto layout in Figma, each item of a list is at its own place: the records take these places in order,
+ * and go on with the same step after the last one. Null: the list lays its items out itself. */
+function itemPlaces(items: PNode[]): ((index: number) => { left: number; top: number }) | null {
+  const at = items.map((item) => ({ left: parseFloat(String(item.style.left ?? "")), top: parseFloat(String(item.style.top ?? "")) }));
+  if (at.length < 2 || items.some((item) => item.style.position !== "absolute") || at.some((place) => !Number.isFinite(place.left) || !Number.isFinite(place.top))) return null;
+  // A grid: the period is a whole row.
+  const row = at.filter((place) => Math.abs(place.top - at[0].top) < 2).length;
+  const across = row === at.length;
+  const period = across ? 1 : row;
+  const step = across ? { left: at[1].left - at[0].left, top: 0 } : { left: 0, top: at[period].top - at[0].top };
+  return (index) => {
+    if (index < at.length) return at[index];
+    const turns = Math.floor((index - at.length) / period) + 1;
+    const from = at[at.length - period + ((index - at.length) % period)];
+    return { left: from.left + step.left * turns, top: from.top + step.top * turns };
+  };
+}
+
+/** A bar that follows its screen travels as far as it: the width of the screen, not its own. */
+function barMotion(style: CSSProperties, bar: Bar): CSSProperties {
+  const { "--pl-x": x, "--pl-y": y } = style as Record<string, string | undefined>;
+  if (!x) return style;
+  const [across, down] = [parseFloat(x) / 100, parseFloat(y ?? "0") / 100];
+  return { ...style, "--pl-x": `calc(${across} * (${bar.style.width} + 2 * ${bar.style.left}))`, "--pl-y": `${down * 1000}px` } as CSSProperties;
+}
+
+/** How tall a screen has to be to show its content: a mockup drawn on a tall phone does not scroll for nothing. */
+function contentHeight(root: PNode, drawn: number): number {
+  // Stacked by Figma: the content itself says it.
+  if (root.style.display === "flex") return 0;
+  let bottom = 0;
+  let bar = 0;
+  for (const child of root.children ?? []) {
+    const top = parseFloat(String(child.style.top ?? ""));
+    const tall = parseFloat(String(child.style.height ?? ""));
+    if (child.dock ?? child.fixed) {
+      if (top > drawn / 2) bar = Math.max(bar, drawn - top);
+    } else if (Number.isFinite(top) && Number.isFinite(tall)) bottom = Math.max(bottom, top + tall);
+    else return drawn;
+  }
+  return Math.min(drawn, bottom + bar + 16);
+}
+
+/** A bar that stays in place while the screen scrolls, drawn beside the screen. */
+interface Bar { key: string; name: string; bottom: boolean; height: string; style: CSSProperties; node: ReactNode }
+
 const OVERLAY_ALIGN: Record<OverlaySettings["position"], CSSProperties> = {
   CENTER: { alignItems: "center", justifyContent: "center", padding: 16 },
   TOP_LEFT: { alignItems: "flex-start", justifyContent: "flex-start" },
@@ -267,6 +343,8 @@ function playerCss(primary: string): string {
 .pl-field:focus-within{box-shadow:0 0 0 2px var(--pl-primary) !important}
 .pl-click{cursor:pointer}
 .pl-click:hover{filter:brightness(0.96)}
+.pl-press{cursor:pointer}
+.pl-click:active,.pl-press:active{filter:brightness(0.9)}
 .pl-click:focus-visible{outline:2px solid var(--pl-primary);outline-offset:2px}
 .pl-hotspots .pl-click{outline:2px dashed rgba(47,84,235,.55);outline-offset:1px}
 .pl-edit,.pl-edit *{cursor:default}
@@ -284,7 +362,9 @@ function playerCss(primary: string): string {
 @keyframes pl-in-right{from{transform:translateX(-100%)}to{transform:none}}
 @keyframes pl-in-up{from{transform:translateY(100%)}to{transform:none}}
 @keyframes pl-in-down{from{transform:translateY(-100%)}to{transform:none}}
-@media (prefers-reduced-motion: reduce){.pl-anim{animation:none !important}}
+@keyframes pl-enter{from{transform:translate(var(--pl-x),var(--pl-y))}to{transform:none}}
+@keyframes pl-exit{from{transform:none}to{transform:translate(var(--pl-x),var(--pl-y))}}
+@media (prefers-reduced-motion: reduce){.pl-anim,.pl-bar{animation:none !important}.pl-leave{display:none}}
 `;
 }
 
@@ -326,8 +406,10 @@ export const Player = forwardRef<PlayerHandle, {
   device?: Device;
   /** What the participant of a user test does: never the values typed, only the names of the fields. */
   onEvent?: (event: PlayerEvent) => void;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent }, ref) {
-  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile));
+  /** On a phone: the height to fill, in px of the mockup. The screen scrolls inside, its bars stay in view. */
+  height?: number | null;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent, height = null }, ref) {
+  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile, mode === "edit"));
   // Element clicked while it loads (a button that turns), before its action runs.
   const [busy, setBusy] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -355,15 +437,32 @@ export const Player = forwardRef<PlayerHandle, {
   const touchDragged = useRef(false);
   const panning = useRef<{ el: HTMLElement; x: number; left: number; moved: boolean; snap: string; behavior: string } | null>(null);
   const editing = mode === "edit";
+  const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, inFormat(screen, device)])), [model, device]);
+  // The screen that goes away, kept while the next one comes in.
+  const [leaving, setLeaving] = useState<{ screen: string; transition: Transition } | null>(null);
+  const [shownScreen, setShownScreen] = useState(state.screen);
+  if (state.screen !== shownScreen) {
+    setShownScreen(state.screen);
+    const cleared = !editing && screens.get(shownScreen)?.clears;
+    if (cleared) setState((current) => ({ ...current, data: { ...current.data, [cleared]: [] } }));
+    setLeaving(!editing && !state.overlay && state.transition && state.transition.type !== "INSTANT" ? { screen: shownScreen, transition: state.transition } : null);
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setLeaving(null), motionTime(leaving.transition) + 60);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+  // How far down each screen was: « Retour » finds it there again.
+  const scrolls = useRef(new Map<string, number>());
   const stateRef = useRef(state);
   stateRef.current = state;
+  useFonts(model);
 
-  const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, inFormat(screen, device)])), [model, device]);
   const entities = useMemo(() => new Map(model.entities.map((entity) => [entity.name, entity])), [model]);
 
   useEffect(() => {
     // A new model (regenerated prototype): keep the screen when it still exists, restart the data.
-    setState((current) => initialState(model, current.screen));
+    setState((current) => initialState(model, current.screen, undefined, editing));
   }, [model]);
 
   useEffect(() => {
@@ -378,7 +477,7 @@ export const Player = forwardRef<PlayerHandle, {
   /** Everything the participant sees, to tell two moments apart. */
   const look = () => {
     const root = rootRef.current;
-    return root ? root.innerHTML + [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((field) => `${field.value}|${field.checked}`).join("\n") : "";
+    return root ? [...root.children].filter((part) => !part.classList.contains("pl-leave")).map((part) => part.innerHTML).join("") + [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((field) => `${field.value}|${field.checked}`).join("\n") : "";
   };
   /** The click told as useful, or as without effect when the screen stayed the same. */
   const settle = (moved = false) => {
@@ -419,6 +518,19 @@ export const Player = forwardRef<PlayerHandle, {
     send({ type: "error", screen: id, node: refused[0], label });
   }, [state.errors]);
 
+  /** Where the whole screen is, even when only a part of it shows on a phone. */
+  const placeOf = (holder: HTMLElement, root: PNode | null | undefined) => {
+    const area = rootRef.current;
+    const drawn = screens.get(holder.dataset.plScreen ?? "");
+    if (!area || !drawn || holder.closest("[data-overlay]")) return holder.getBoundingClientRect();
+    const bar = holder.classList.contains("pl-bar");
+    const frame = area.getBoundingClientRect();
+    if (!height || root?.scroll) return frame;
+    const tall = drawn.height * (frame.width / Math.max(area.offsetWidth, 1));
+    const top = bar && holder.dataset.plSide === "bottom" ? frame.bottom - tall
+      : bar ? frame.top : holder.querySelector("[data-pl-id]")?.getBoundingClientRect().top ?? frame.top;
+    return new DOMRect(frame.left, top, frame.width, tall);
+  };
   /** User tests: where the participant clicks, and whether something answers there. */
   const recordClick = (target: EventTarget | null, point?: { x: number; y: number }, within?: PNode) => {
     if (!eventRef.current || !(target instanceof Element)) return;
@@ -432,13 +544,13 @@ export const Player = forwardRef<PlayerHandle, {
     if (id) walkNodes(root, (item) => { if (item.id === id) node = item; });
     // Beside everything: the name of the zone, not all the texts it holds.
     const spot = id === root?.id ? "" : node?.type === "text" ? drawnLabel(node) : node?.name ?? "";
-    const box = holder?.getBoundingClientRect();
+    const box = holder && placeOf(holder, root);
     const answers = within ? true : inside ? inside.getAttribute("aria-disabled") !== "true" : !holder && Boolean(target.closest("[data-overlay]"));
     settle();
     const event: PlayerEvent = {
       type: answers ? "click" : "miss", screen, ...(within ? { node: within.id } : id ? { node: id } : {}),
       label: within ? drawnLabel(within) : holder ? (answers ? drawnLabel(node) || (inside?.getAttribute("aria-label") ?? "") : spot) : "Hors de la fenêtre ouverte",
-      ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: (point.y - box.top) / box.height } : {}),
+      ...(box && point && box.width && box.height ? { x: (point.x - box.left) / box.width, y: Math.min(1, Math.max(0, (point.y - box.top) / box.height)) } : {}),
     };
     // A field takes the focus, and what a React component does inside its frame cannot be seen from here.
     const field = inside?.matches("input, select, textarea") || Boolean((inside ?? target).querySelector("iframe"));
@@ -479,10 +591,11 @@ export const Player = forwardRef<PlayerHandle, {
     const asOverlay = Boolean(options.overlay || next.overlay);
     if (options.transition === undefined) options = { ...options, transition: appTransition(model.settings?.transition) };
     if (options.transition?.type === "SMART_ANIMATE" && !asOverlay) snapshot();
+    if (!asOverlay) scrolls.current.delete(target);
     setState((current) => {
       if (asOverlay) return current.overlay === target ? current : { ...current, overlay: target, transition: options.transition ?? null };
       if (current.screen === target) return current.overlay ? { ...current, overlay: null } : current;
-      return { ...current, screen: target, overlay: null, history: [...current.history, current.screen], transition: options.transition ?? null };
+      return { ...current, screen: target, overlay: null, failed: current.failed.filter((item) => item !== current.screen), history: [...current.history, current.screen], transition: options.transition ?? null };
     });
   }, [screens, model.settings?.transition, snapshot]);
 
@@ -658,8 +771,14 @@ export const Player = forwardRef<PlayerHandle, {
   }, [state.screen, state.transition, editing]);
 
   useImperativeHandle(ref, () => ({
-    goTo: (screenId: string) => setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] })),
-    reset: () => setState(initialState(model, null, profile)),
+    goTo: (screenId: string) => {
+      scrolls.current.delete(screenId);
+      setState((current) => ({ ...current, screen: screenId, overlay: null, transition: null, history: [...current.history, current.screen] }));
+    },
+    reset: () => {
+      scrolls.current.clear();
+      setState(initialState(model, null, profile));
+    },
     setVariable: (name: string, value: unknown) => setState((current) => ({ ...current, vars: { ...current.vars, [name]: value } })),
   }), [model, profile]);
 
@@ -680,9 +799,22 @@ export const Player = forwardRef<PlayerHandle, {
   // A test scenario shows the state of the screen drawn for it, when the tree has one
   // (« Mes demandes · vide » in the empty scenario), instead of emptying the screen itself.
   const scenarioState = (screen: Screen | undefined) => {
-    if (!screen || editing || scenario === "normal") return screen;
+    if (!screen || editing) return screen;
+    const card = (screen.state_of && screens.get(screen.state_of)) || screen;
+    const stateFor = (kind: Scenario) => {
+      const found = card.states?.find((item) => item.scenario === kind);
+      return found && screens.get(found.id);
+    };
+    // The basket: its empty state while there is nothing in it, whatever the scenario; filled, the screen itself.
+    const listed = Object.values(card.behaviors.lists ?? {}).map((list) => state.data[list.entity] ?? []);
+    const none = listed.length > 0 && listed.every((records) => !records.length);
+    if (none && stateFor("empty")) return stateFor("empty");
+    if (screen !== card && screen === stateFor("empty") && scenario !== "empty" && Object.values(card.behaviors.lists ?? {}).some((list) => model.starts_empty?.includes(list.entity))) return card;
+    // Refused by a special case of the button (« Mot de passe incorrect »).
+    if (state.failed.includes(card.id) && stateFor("error")) return stateFor("error");
+    if (scenario === "normal") return screen;
     // The « erreur » state shows once an action of the screen failed; « vide » and « chargement » at once.
-    if (scenario === "error" && !state.failed.includes(screen.id)) return screen;
+    if (scenario === "error") return screen;
     const drawn = screen.states?.find((item) => item.scenario === scenario);
     return (drawn && screens.get(drawn.id)) || screen;
   };
@@ -697,8 +829,9 @@ export const Player = forwardRef<PlayerHandle, {
   }, [overlayScreen, editing]);
 
   /** Everything that draws and runs one screen: the current one, or the one open over it. */
-  const makeRenderer = (screen: Screen) => {
-  const fixedLayer: ReactNode[] = [];
+  const makeRenderer = (screen: Screen, over = false) => {
+  const bars: Bar[] = [];
+  const whole = Boolean(height) && !editing && !over;
   const nodesById = new Map<string, { node: PNode; parent: PNode | null }>();
   const indexNodes = (node: PNode | null | undefined, parent: PNode | null) => {
     if (!node) return;
@@ -996,6 +1129,66 @@ export const Player = forwardRef<PlayerHandle, {
     return errors;
   };
 
+  /** The first special case of a button that holds: what was typed, a box, a list, a variable. */
+  const caseOf = (branches: Branch[] | undefined): Branch | undefined => {
+    const now = stateRef.current;
+    const form = now.forms[screen.id] ?? {};
+    return branches?.find((branch) => {
+      if (!branch.from) return false;
+      const own = Object.entries(screen.behaviors.fields ?? {}).find(([, rule]) => rule.field === branch.field);
+      const value = branch.from === "typed" ? (own ? fieldValue(own[0], form, now.typed, own[1]) : now.typed[branch.field] ?? "")
+        : branch.from === "checked" ? (form[branch.field] ? "oui" : "")
+        : branch.from === "count" ? (now.data[branch.field] ?? []).length || (branch.op === "empty" || branch.op === "not_empty" ? "" : 0)
+        : now.vars[branch.field];
+      return compare(typeof value === "boolean" ? String(value) : value, branch.op, branch.value);
+    });
+  };
+
+  /** A special case says no: its message under the field, and the « erreur » state of the screen if it is drawn. */
+  const refuse = (branch: Branch) => {
+    const card = screen.state_of ?? screen.id;
+    const drawn = screens.get(card)?.states?.some((item) => item.scenario === "error");
+    const field = branch.from === "typed" ? Object.entries(screen.behaviors.fields ?? {}).find(([, rule]) => rule.field === branch.field)?.[0] : undefined;
+    if (!field && !drawn) return setAlert(branch.message ?? "");
+    setState((current) => ({
+      ...current,
+      ...(drawn ? { failed: [...new Set([...current.failed, card])] } : {}),
+      ...(field ? { errors: { ...current.errors, [screen.id]: { [field]: branch.message ?? "" } } } : {}),
+    }));
+  };
+
+  /** « Ajouter au panier »: the item clicked, or the one the screen shows, goes to the list; twice, it counts for two. */
+  const collect = (action: Action, record: DataRecord | undefined, nodeId?: string) => {
+    const into = action.into!;
+    const source = action.entity ? record ?? chosenRecord(action.entity) : undefined;
+    const kinds = new Map(entities.get(into)?.fields.map((field) => [field.name, field.type]));
+    const made: Record<string, unknown> = {};
+    for (const [name, from] of Object.entries(action.from ?? {})) {
+      const layer = from.node ? nodesById.get(from.node)?.node : undefined;
+      const drawn = action.entity && !source && from.field ? model.seed[action.entity]?.[0] : undefined;
+      const item = source ?? (layer ? undefined : drawn);
+      const text = from.value !== undefined ? String(from.value) : item && from.field ? formatValue(item[from.field], entities.get(action.entity!), from.field) : layer ? textOf(layer, { key: "" }) : "";
+      const number = kinds.get(name) === "number" ? (item && from.field && typeof item[from.field] === "number" ? item[from.field] : parseNumber(text)) : null;
+      made[name] = number ?? text;
+    }
+    const photo = action.photos?.refs[source ? originalIndex(source, action.photos.originals) : 0];
+    if (photo) made._photo = photo;
+    const counted = action.quantity;
+    setState((current) => {
+      const list = current.data[into] ?? [];
+      const same = list.find((item) => Object.entries(made).every(([name, value]) => String(item[name] ?? "") === String(value ?? "")));
+      if (same && !counted) return current;
+      const next = same
+        ? list.map((item) => (item === same ? { ...item, [counted!]: (Number(item[counted!]) || 0) + 1 } : item))
+        : [...list, { ...made, ...(counted ? { [counted]: 1 } : {}), id: `${into}_${Date.now().toString(36)}_${list.length}` } as DataRecord];
+      return { ...current, data: { ...current.data, [into]: next } };
+    });
+    const nav = nodeId ? nodesById.get(nodeId)?.node.nav : undefined;
+    const special = caseOf(action.branches);
+    const target = special?.target ?? action.target;
+    if (target) go(target, { overlay: nav?.screen === target && nav?.overlay, transition: action.transition ? appTransition(action.transition) : undefined });
+  };
+
   const runAction = (action: Action, record?: DataRecord, nodeId?: string) => {
     const snapshot = stateRef.current;
     const entity = action.entity;
@@ -1029,6 +1222,23 @@ export const Player = forwardRef<PlayerHandle, {
       });
       return action.target ? go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined }) : undefined;
     }
+    if (action.type === "collect" && action.into) return collect(action, record, nodeId);
+    if (action.type === "step" && entity && action.field) {
+      const id = record?.id ?? snapshot.current[entity];
+      const field = action.field;
+      setState((current) => ({
+        ...current,
+        data: { ...current.data, [entity]: (current.data[entity] ?? []).flatMap((item) => {
+          if (item.id !== id) return [item];
+          const next = (Number(item[field]) || 0) + Number(action.value ?? 1);
+          return next > 0 ? [{ ...item, [field]: next }] : [];
+        }) },
+      }));
+      return;
+    }
+    const special = action.type === "navigate" ? caseOf(action.branches) : undefined;
+    if (special?.message) return refuse(special);
+    if (special?.target) return go(special.target);
     if (action.type === "navigate") return go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined });
     if (action.type === "back") return back();
     if (action.type === "submit") {
@@ -1047,6 +1257,11 @@ export const Player = forwardRef<PlayerHandle, {
         setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: errors } }));
         return;
       }
+      const card = screen.state_of ? screens.get(screen.state_of) : undefined;
+      // The drawing of an error has no link of its own: its button does what that of the screen does.
+      const twin = card && Object.values(card.behaviors.actions ?? {}).find((item) => item.type === "submit" && (item.target || item.branches?.length));
+      const wanted = caseOf(action.branches?.length ? action.branches : twin?.branches);
+      if (wanted?.message) return refuse(wanted);
       const values = snapshot.forms[screen.id] ?? {};
       let next = snapshot.data;
       let current = snapshot.current;
@@ -1061,13 +1276,14 @@ export const Player = forwardRef<PlayerHandle, {
         current = { ...snapshot.current, [entity]: String(created.id) };
       }
       // Without a target of its own, « Envoyer » goes where its link says (the next card of the tree).
-      const target = branchTarget(created, action.branches) ?? action.target ?? (nodeId ? nodesById.get(nodeId)?.node.nav?.screen : undefined) ?? null;
+      const target = wanted?.target ?? branchTarget(created, action.branches) ?? action.target ?? (nodeId ? nodesById.get(nodeId)?.node.nav?.screen : undefined) ?? twin?.target ?? null;
       setState((state) => ({
         ...state,
         data: next,
         current,
         forms: { ...state.forms, [screen.id]: {} },
         errors: { ...state.errors, [screen.id]: {} },
+        failed: state.failed.filter((item) => item !== (screen.state_of ?? screen.id)),
         ...(target && screens.has(target) ? { screen: target, history: [...state.history, state.screen] } : {}),
       }));
       return;
@@ -1080,7 +1296,8 @@ export const Player = forwardRef<PlayerHandle, {
         data: { ...state.data, [entity]: (state.data[entity] ?? []).filter((item) => item.id !== recordId) },
         current: { ...state.current, [entity]: "" },
       }));
-      return action.target ? go(action.target) : back();
+      // A line removed from its list: one stays on the list.
+      return action.target ? go(action.target) : record ? undefined : back();
     }
     if (action.type === "set") {
       setState((state) => ({
@@ -1178,13 +1395,15 @@ export const Player = forwardRef<PlayerHandle, {
     });
   };
 
-  const checkOnBlur = (nodeId: string) => {
+  const checkOnBlur = (nodeId: string) => afterPress(() => {
     const rule = screen.behaviors.fields?.[nodeId];
-    const value = String(stateRef.current.forms[screen.id]?.[nodeId] ?? "");
-    if (!rule || !value.trim()) return;
+    const shown = stateRef.current;
+    const value = String(shown.forms[screen.id]?.[nodeId] ?? "");
+    // The click may have left the screen, or already shown the message.
+    if (!rule || !value.trim() || (shown.screen !== screen.id && shown.overlay !== screen.id)) return;
     const message = validate(value, rule);
-    if (message) setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: { ...(current.errors[screen.id] ?? {}), [nodeId]: message } } }));
-  };
+    if (message && shown.errors[screen.id]?.[nodeId] !== message) setState((current) => ({ ...current, errors: { ...current.errors, [screen.id]: { ...(current.errors[screen.id] ?? {}), [nodeId]: message } } }));
+  });
 
   // --- Rendering ---------------------------------------------------------------------------------
 
@@ -1199,12 +1418,17 @@ export const Player = forwardRef<PlayerHandle, {
     return list.find((item) => item.id === state.current[entity]) ?? list[0];
   };
 
+  /** The item clicked in a list, if any. */
+  const chosenRecord = (entity: string): DataRecord | undefined =>
+    editing ? undefined : (state.data[entity] ?? []).find((item) => item.id === state.current[entity]);
+
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
     Boolean(behaviors.actions?.[node.id] || node.nav || reactionsOf(node, "click").length || node.role === "checkbox" || node.role === "upload" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
 
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
     if (condition.profiles?.length && !(profile && condition.profiles.includes(profile))) return false;
+    if (condition.count && condition.op && !editing && !compare((state.data[condition.count] ?? []).length, condition.op, condition.value)) return false;
     // A condition on a variable that no longer exists is ignored (the element stays visible).
     if (condition.variable && condition.op && condition.variable in state.vars && !compare(state.vars[condition.variable] as never, condition.op, condition.value)) return false;
     if (condition.entity && condition.field && condition.op) {
@@ -1243,9 +1467,10 @@ export const Player = forwardRef<PlayerHandle, {
   const aggregate = (binding: TextBinding): string => {
     let records = emptyData ? [] : state.data[binding.entity] ?? [];
     if (binding.where) records = records.filter((record) => compare(record[binding.where!.field], binding.where!.op, binding.where!.value));
-    if (binding.aggregate === "count") return records.length.toLocaleString("fr-FR");
-    const total = records.reduce((sum, record) => sum + (typeof record[binding.field] === "number" ? (record[binding.field] as number) : Number(record[binding.field]) || 0), 0);
-    return formatValue(total, entities.get(binding.entity), binding.field);
+    const pieces = (record: DataRecord) => (binding.times ? Number(record[binding.times]) || 1 : 1);
+    if (binding.aggregate === "count") return records.reduce((sum, record) => sum + pieces(record), 0).toLocaleString("fr-FR");
+    const total = records.reduce((sum, record) => sum + pieces(record) * (typeof record[binding.field] === "number" ? (record[binding.field] as number) : parseNumber(String(record[binding.field] ?? "")) ?? 0), 0);
+    return formatValue(Math.round((total + (records.length ? binding.extra ?? 0 : 0)) * 100) / 100, entities.get(binding.entity), binding.field);
   };
 
   const screenInvalid = Object.entries(behaviors.fields ?? {}).some(([nodeId, rule]) => validate(fieldValue(nodeId, values, state.typed, rule), rule) !== null);
@@ -1286,12 +1511,23 @@ export const Player = forwardRef<PlayerHandle, {
     if (ctx.record && listField) return formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
     if (binding?.entity === "saisie") {
       // {{nom}}: what was typed in the field « nom », else the text of the mockup.
-      const typed = state.typed[binding.field]?.trim() ? state.typed[binding.field] : null;
-      return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, typed) : typed;
+      let typed = state.typed[binding.field]?.trim() || null;
+      if (typed && /^\d{4}-\d{2}-\d{2}$/.test(typed)) typed = new Date(`${typed}T12:00`).toLocaleDateString("fr-FR");
+      if (typed && binding.first) typed = typed.split(/\s+/)[0];
+      return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, () => typed!) : typed;
     }
-    if (binding?.aggregate) return aggregate(binding);
-    const record = binding ? currentRecord(binding.entity) : undefined;
-    return binding && record ? formatValue(record[binding.field], entities.get(binding.entity), binding.field) : text;
+    if (binding?.live && editing) return text;
+    if (binding?.aggregate) {
+      const shown = aggregate(binding);
+      if (!binding.part || !text.includes(binding.part)) return shown;
+      const whole = text.replace(binding.part, () => shown);
+      // « 2 articles », « 1 article ».
+      return binding.aggregate === "count" ? whole.replace(/^(\D*(\d+)\s+)([^\d\s]+?)s?(?=\s|$|\))/u, (_, before, count, word) => `${before}${word}${Number(count) > 1 ? "s" : ""}`) : whole;
+    }
+    const record = binding?.chosen ? chosenRecord(binding.entity) : binding ? currentRecord(binding.entity) : undefined;
+    if (!binding || !record) return text;
+    const shown = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
+    return binding.part && text.includes(binding.part) ? text.replace(binding.part, () => shown) : shown;
   };
 
   /** The properties of the React component that draws a layer: from the link with Figma, or its own. */
@@ -1367,7 +1603,9 @@ export const Player = forwardRef<PlayerHandle, {
         field,
         <button key={ctx.key + node.id + ":eye"} type="button" aria-label={revealed[inputNode.id] ? "Masquer le mot de passe" : "Afficher le mot de passe"}
           onClick={(event) => { event.stopPropagation(); setRevealed((current) => ({ ...current, [inputNode.id]: !current[inputNode.id] })); }}
-          style={{ border: 0, background: "transparent", padding: 2, marginLeft: 4, cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex" }}>
+          style={{ border: 0, background: "transparent", padding: 2, marginLeft: 4, cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex",
+            // Without auto layout, the field does not place it at its end.
+            ...(node.style.position === "absolute" ? { position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)" } : {}) }}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
             {revealed[inputNode.id] ? null : <path d="M4 4l16 16" />}
@@ -1429,18 +1667,25 @@ export const Player = forwardRef<PlayerHandle, {
       original = { ...original, layout_hidden: false, style: { ...original.style, opacity: "0.3", outline: "1.5px dashed #98A2B3" } };
     }
     // A layer fixed while the screen scrolls: a hidden copy keeps its place, the layer is drawn above.
-    if (original.fixed && screen.root?.scroll && !ctx.inFixed && !ctx.record) {
+    // So is the menu at the bottom of a phone screen, in test: it does not move from a screen to the next.
+    const pinned = original.fixed && (screen.root?.scroll || (!editing && !over)) ? original.fixed : !editing && !over ? original.dock : undefined;
+    if (pinned && !ctx.inFixed && !ctx.record) {
       const key = ctx.key + original.id;
       const placed: PNode = { ...original, style: { ...original.style, position: "relative", width: "100%", height: "100%", margin: "0" } };
       delete placed.style.left;
       delete placed.style.top;
       delete placed.style.right;
       delete placed.style.bottom;
-      fixedLayer.push(
-        <div key={key + ":fixed"} style={{ position: "absolute", zIndex: 5, ...original.fixed }}>
-          {renderNode(placed, { ...ctx, inFixed: true })}
-        </div>,
-      );
+      const top = parseFloat(pinned.top);
+      const below = screen.height - top - parseFloat(pinned.height);
+      const bottom = below < top;
+      bars.push({
+        key, name: original.name.trim().toLowerCase(), bottom, height: pinned.height,
+        style: { position: "absolute", left: pinned.left, width: pinned.width, height: pinned.height, ...(bottom ? { bottom: below } : { top }) },
+        node: renderNode(placed, { ...ctx, inFixed: true }),
+      });
+      // Out of the flow, it takes no place: nothing to keep.
+      if (original.style.position === "absolute") return null;
       return <div key={key + ":spacer"} aria-hidden style={{ ...(original.style as CSSProperties), visibility: "hidden" }} />;
     }
     const other = swapped(original, ctx);
@@ -1562,13 +1807,23 @@ export const Player = forwardRef<PlayerHandle, {
     if (node.role === "input" && !ctx.inControl && !ctx.record) {
       childCtx = { ...childCtx, input: node, inputVariant: variantUsed, inControl: true };
       const error = usedMessage ? null : errors[node.id];
+      // A field that is only its box: the message goes under it, not beside what is typed.
+      const alone = node.input?.box === node.id;
+      if (alone) {
+        className = "pl-field";
+        if (error) {
+          if (!variantUsed) style.boxShadow = `inset 0 0 0 1.5px ${theme.danger}`;
+          if (!style.position) style.position = "relative";
+          delete style.overflow;
+        }
+      }
       if (error) {
-        if (style.height) {
+        if (style.height && !alone) {
           style.minHeight = style.height;
           delete style.height;
         }
         extra.push(
-          <div key={key + ":error"} role="alert" style={{ color: theme.danger, fontSize: 13, lineHeight: "18px", fontFamily: theme.font, alignSelf: "stretch", marginTop: 2 }}>
+          <div key={key + ":error"} role="alert" style={{ color: theme.danger, fontSize: 13, lineHeight: "18px", fontFamily: theme.font, alignSelf: "stretch", marginTop: 2, ...(alone ? { position: "absolute", left: 0, top: "100%", whiteSpace: "nowrap", zIndex: 1 } : {}) }}>
             {error}
           </div>,
         );
@@ -1588,7 +1843,10 @@ export const Player = forwardRef<PlayerHandle, {
       );
     }
     const image = typeof node.image === "object" ? node.image : null;
-    const imageUrl = image?.ref ? model.images?.[image.ref] : undefined;
+    const picture = behaviors.pictures?.[node.id];
+    const followed = picture && chosenRecord(picture.entity);
+    const imageRef = (ctx.record?.photo?.includes(node.id) && (ctx.record.record._photo as string | undefined)) || (followed && picture.refs[originalIndex(followed, picture.originals)]) || image?.ref;
+    const imageUrl = imageRef ? model.images?.[imageRef] : undefined;
     if (imageUrl) {
       const layer = `url("${imageUrl}")`;
       style.backgroundImage = typeof style.backgroundImage === "string" && style.backgroundImage.includes(IMAGE_PLACEHOLDER) ? style.backgroundImage.replace(IMAGE_PLACEHOLDER, layer) : layer;
@@ -1634,16 +1892,32 @@ export const Player = forwardRef<PlayerHandle, {
             );
           }
           const vertical = (node.style.flexDirection ?? "column") !== "row";
+          const place = itemPlaces(list.items.map((id) => nodesById.get(id)?.node).filter((item): item is PNode => Boolean(item)));
           records.forEach((record, index) => {
             const drag = list.sortable && !editing ? { list: node.id, index, vertical, last: index === records.length - 1 } : undefined;
-            children.push(renderNode(template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals, drag } }));
+            const at = place?.(index);
+            children.push(renderNode(at ? { ...template, style: { ...template.style, left: `${at.left}px`, top: `${at.top}px` } } : template, { ...childCtx, key: `${key}/${record.id}/`, record: { entity: list.entity, record, fields: list.fields, target: list.target, isRoot: true, swaps: list.swaps, originals: list.originals, photo: list.photo, drag } }));
           });
         } else if (!list.items.includes(child.id)) {
           children.push(renderNode(child, childCtx));
         }
       }
     } else {
-      children = (node.children ?? []).map((child) => renderNode(child, childCtx));
+      // Without auto layout, a list longer than drawn pushes down what is under it.
+      const pushes = editing || ctx.record ? [] : (node.children ?? []).flatMap((child) => {
+        const inner = behaviors.lists?.[child.id];
+        const place = inner && child.style.position === "absolute" ? itemPlaces(inner.items.map((id) => nodesById.get(id)?.node).filter((item): item is PNode => Boolean(item))) : null;
+        const more = place && inner ? listRecords(inner).length - inner.items.length : 0;
+        const by = more > 0 ? place!(inner!.items.length + more - 1).top - place!(inner!.items.length - 1).top : 0;
+        return by > 0 ? [{ from: parseFloat(String(child.style.top)) + parseFloat(String(child.style.height)) - 2, by }] : [];
+      });
+      const pushed = (child: PNode) => pushes.reduce((sum, push) => sum + (child.style.position === "absolute" && !child.dock && !child.fixed && parseFloat(String(child.style.top)) >= push.from ? push.by : 0), 0);
+      children = (node.children ?? []).map((child) => {
+        const by = pushes.length ? pushed(child) : 0;
+        return renderNode(by ? { ...child, style: { ...child.style, top: `${parseFloat(String(child.style.top)) + by}px` } } : child, childCtx);
+      });
+      const grown = pushes.reduce((sum, push) => sum + push.by, 0);
+      if (grown && node.id === screen.root?.id) style = { ...style, minHeight: `${(parseFloat(String(style.minHeight)) || 0) + grown}px` };
     }
 
     const bundle = model.react;
@@ -1795,6 +2069,8 @@ export const Player = forwardRef<PlayerHandle, {
         </div>
       );
     }
+    // A button without a link still answers to the finger.
+    if (node.role === "button" && !ctx.inControl) className = className ? `${className} pl-press` : "pl-press";
     return (
       <div key={key} className={className} style={style} {...hoverHandlers} draggable={drag ? true : undefined} {...dragData} data-pl-name={node.name} data-pl-id={original.id}>
         {children}
@@ -1804,23 +2080,44 @@ export const Player = forwardRef<PlayerHandle, {
   };
 
   const draw = (): ReactNode => {
-    if (!screen.root) return <DeducedScreen screen={screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />;
-    const content = renderNode(screen.root, { key: "" });
-    const scroll = screen.root.scroll;
+    const root = screen.root;
+    const content = root
+      ? renderNode(whole && !root.scroll ? { ...root, style: { ...root.style, minHeight: `${Math.max(height!, contentHeight(root, screen.height))}px` } } : root, { key: "" })
+      : <DeducedScreen screen={whole ? { ...screen, height: height! } : screen} model={model} onGo={go} onBack={back} canGoBack={state.history.length > 0} />;
+    const scroll = root?.scroll ?? (whole ? "vertical" : undefined);
     if (!scroll) return content;
     return (
-      <div style={{ position: "relative", width: screen.width, height: screen.height, overflow: "hidden" }}>
-        <div style={{ width: "100%", height: "100%", overflowY: scroll === "horizontal" ? "hidden" : "auto", overflowX: scroll === "vertical" ? "hidden" : "auto" }}>{content}</div>
-        {fixedLayer}
+      <div style={{ position: "relative", width: screen.width, height: whole ? height! : screen.height, overflow: "hidden" }}>
+        <div
+          ref={(element) => {
+            if (!element || element.dataset.placed) return;
+            element.dataset.placed = "1";
+            element.scrollTop = scrolls.current.get(screen.id) ?? 0;
+          }}
+          onScroll={over || editing ? undefined : (event) => { if (event.target === event.currentTarget) scrolls.current.set(screen.id, event.currentTarget.scrollTop); }}
+          style={{ width: "100%", height: "100%", overscrollBehavior: whole ? "contain" : undefined, overflowY: scroll === "horizontal" ? "hidden" : "auto", overflowX: scroll === "vertical" ? "hidden" : "auto" }}
+        >
+          {content}
+        </div>
+        {(over || editing) && bars.map((bar) => <div key={bar.key + ":fixed"} style={{ ...bar.style, zIndex: 5 }}>{bar.node}</div>)}
       </div>
     );
   };
-  return draw;
+  return { draw, bars };
   };
 
   if (!mainScreen) {
     return <div style={{ padding: 24, fontFamily: "system-ui, sans-serif", color: "#475467" }}>Aucun écran à afficher.</div>;
   }
+  const main = makeRenderer(mainScreen);
+  const mainDrawn = main.draw();
+  const leavingScreen = leaving && leaving.transition.type !== "SMART_ANIMATE" ? scenarioState(screens.get(leaving.screen)) : undefined;
+  const left = leavingScreen && leavingScreen.id !== mainScreen.id ? makeRenderer(leavingScreen) : null;
+  const leftDrawn = left?.draw();
+  const motion = leaving ? crossing(leaving.transition) : null;
+  // The same bar on both screens: it stays still while they move behind it.
+  const alike = (bar: Bar, others: Bar[]) => others.some((other) => other.bottom === bar.bottom && other.name === bar.name && Math.abs(parseFloat(other.height) - parseFloat(bar.height)) <= 2);
+  const edge = "0 0 24px rgba(16,24,40,.14)";
   const settings = overlayScreen?.overlay ?? { position: "CENTER" as const, background: "rgba(16, 24, 40, 0.45)", close_outside: true };
   const closeOverlay = () => setState((current) => ({ ...current, overlay: null }));
 
@@ -1863,7 +2160,7 @@ export const Player = forwardRef<PlayerHandle, {
       ref={rootRef}
       className={`pl-root${showHotspots && !editing ? " pl-hotspots" : ""}${editing ? " pl-edit" : ""}`}
       data-screen={mainScreen.id}
-      style={{ position: "relative", overflow: "hidden", textAlign: "left" }}
+      style={{ position: "relative", overflow: "hidden", textAlign: "left", ...(height && !editing ? { height } : {}) }}
       onMouseLeave={() => setEditHover(null)}
       {...recorders}
       {...keyboard}
@@ -1874,9 +2171,27 @@ export const Player = forwardRef<PlayerHandle, {
         </span>
       )}
       <style>{playerCss(model.theme.primary)}</style>
-      <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={editing || state.overlay ? undefined : animation(state.transition)}>
-        {makeRenderer(mainScreen)()}
+      <div key={`screen:${mainScreen.id}`} data-pl-screen={state.screen} className={`pl-anim${loading ? " pl-loading" : ""}`} style={motion ? { position: "relative", zIndex: 1, ...(left && !motion.leavesOver ? { boxShadow: edge } : {}), ...motion.enter } : undefined}>
+        {mainDrawn}
       </div>
+      {left && (
+        <div key={`screen:${leavingScreen!.id}`} className="pl-leave" aria-hidden {...{ inert: "" }}
+          style={{ position: "absolute", top: 0, left: 0, zIndex: motion!.leavesOver ? 3 : 0, pointerEvents: "none", ...(motion!.leavesOver ? { boxShadow: edge } : {}), ...motion!.leave }}>
+          {leftDrawn}
+        </div>
+      )}
+      {!editing && main.bars.map((bar) => (
+        <div key={`bar:${bar.bottom}:${bar.name}`} data-pl-screen={state.screen} data-pl-side={bar.bottom ? "bottom" : "top"} className="pl-bar"
+          style={{ ...bar.style, zIndex: 5, ...(motion && left && !alike(bar, left.bars) ? { zIndex: 2, ...barMotion(motion.enter, bar) } : {}) }}>
+          {bar.node}
+        </div>
+      ))}
+      {left?.bars.filter((bar) => !alike(bar, main.bars)).map((bar) => (
+        <div key={`left:${bar.bottom}:${bar.name}`} className="pl-leave" aria-hidden {...{ inert: "" }}
+          style={{ ...bar.style, zIndex: motion!.leavesOver ? 4 : 0, pointerEvents: "none", ...barMotion(motion!.leave, bar) }}>
+          {bar.node}
+        </div>
+      ))}
       {alert && (
         <div role="alert" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "calc(100% - 24px)",
           background: "#B42318", color: "#FFFFFF", borderRadius: 10, padding: "10px 14px", font: `500 14px ${model.theme.font}`, boxShadow: "0 8px 24px rgba(16,24,40,.2)" }}>
@@ -1892,7 +2207,7 @@ export const Player = forwardRef<PlayerHandle, {
           data-overlay={overlayScreen.id}
         >
           <div className="pl-anim" data-pl-screen={overlayScreen.id} style={{ maxWidth: "100%", maxHeight: "100%", overflow: "auto", ...(animation(state.transition) ?? { animation: "pl-fade 160ms ease-out both" }) }} onClick={(event) => event.stopPropagation()}>
-            {makeRenderer(overlayScreen)()}
+            {makeRenderer(overlayScreen, true).draw()}
           </div>
         </div>
       )}

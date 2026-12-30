@@ -5,6 +5,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentType, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, validate } from "./engine";
+import { afterPress } from "./press";
 import type { Branch, DataRecord, Entity, FieldRule, Operator, Overlay } from "./types";
 
 export type { DataRecord, Entity, FieldRule, Overlay } from "./types";
@@ -67,6 +68,13 @@ function createApp(setup: Setup, state: State, change: (update: (state: State) =
     choose: (name: string, id: string) => change((now) => ({ ...now, current: { ...now.current, [name]: id } })),
     /** Un champ d'une donnée, mis en forme ; `item` : la ligne d'une liste, sinon l'élément choisi. */
     show: (name: string, field: string, fallback = "", item: DataRecord | undefined = record(name)) => (item ? formatValue(item[field], entity(name), field) : fallback),
+    /** Dans un écran de détail : la valeur de l'élément choisi, ou le texte de la maquette avant tout choix. */
+    chosen: (name: string, field: string, drawn: string, part?: string) => {
+      const item = records(name).find((one) => one.id === state.current[name]);
+      if (!item) return drawn;
+      const value = formatValue(item[field], entity(name), field);
+      return part && drawn.includes(part) ? drawn.replace(part, () => value) : value;
+    },
     count: (name: string, where?: Where) => records(name).filter((item) => !where || compare(item[where.field], where.op, where.value)).length.toLocaleString("fr-FR"),
     total: (name: string, field: string, where?: Where) =>
       formatValue(records(name).filter((item) => !where || compare(item[where.field], where.op, where.value)).reduce((sum, item) => sum + (Number(item[field]) || 0), 0), entity(name), field),
@@ -84,10 +92,12 @@ function createApp(setup: Setup, state: State, change: (update: (state: State) =
       change((now) => ({ ...now, data: { ...now.data, [name]: (now.data[name] ?? []).map((item) => (item.id === id ? { ...item, ...values } : item)) } }));
       go(branchTarget({ ...records(name).find((item) => item.id === id), ...values }, options.branches) ?? then);
     },
-    remove: (name: string, then?: string | null, id = record(name)?.id) => {
+    remove: (name: string, then?: string | null, row?: string) => {
+      const id = row ?? record(name)?.id;
       change((now) => ({ ...now, data: { ...now.data, [name]: (now.data[name] ?? []).filter((item) => item.id !== id) }, current: { ...now.current, [name]: "" } }));
       if (then) go(then);
-      else back();
+      // Une ligne retirée d'une liste : on reste sur la liste.
+      else if (row === undefined) back();
     },
   };
 }
@@ -127,10 +137,14 @@ export function useForm(screen: string, rules: Record<string, FieldRule> = {}) {
   type Change = ChangeEvent<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>;
   const listen = (id: string) => ({
     onChange: (event: { target: EventTarget }) => put(id, (event.target as HTMLInputElement).value ?? ""),
-    onBlur: () => {
-      const message = value(id).trim() ? validate(value(id), rules[id]) : null;
-      if (message) change((now) => ({ ...now, errors: { ...now.errors, [screen]: { ...now.errors[screen], [id]: message } } }));
-    },
+    // Après le clic qui fait quitter le champ : le message décale l'écran, et le clic serait perdu.
+    onBlur: () => afterPress(() => change((now) => {
+      const name = rules[id]?.field;
+      const typed = String(now.forms[screen]?.[id] ?? (name ? now.typed[name] : "") ?? "");
+      const message = typed.trim() ? validate(typed, rules[id]) : null;
+      if (!message || (now.screen !== screen && now.overlay !== screen)) return now;
+      return { ...now, errors: { ...now.errors, [screen]: { ...now.errors[screen], [id]: message } } };
+    })),
   });
 
   return {

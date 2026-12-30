@@ -1,12 +1,15 @@
 """Routes of the screens composed in ProtoLab (free_screens.py) and of the React components (react_components.py)."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import components as component_ops
+import editable
+import figma_to_react
 import free_screens
 import project_store as store
 import react_components as react
@@ -14,7 +17,7 @@ import removals
 import screen_homes
 from figma_reader import iter_nodes
 from prototype_builder import Assembly, assemble, build_model
-from library_reader import merged_components
+from library_reader import merged_components, theme_from
 
 router = APIRouter(prefix="/api/projects/{project_id}")
 
@@ -171,6 +174,11 @@ def change_text(project_id: str, screen_id: str, payload: NewText) -> dict[str, 
         raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
     text = payload.text[:4000]
     nodes = {node["id"]: node for node in iter_nodes(root)}
+    # The placeholder of a text turned into a field (editable.py) is the text itself.
+    marks = ((project.get("layout") or {}).get(screen_id) or {}).get("editable") or {}
+    source = payload.node.split("~c")[0].removesuffix(editable.VALUE)
+    if marks.get(source) and nodes.get(source, {}).get("input", {}).get("valueText") == source + editable.VALUE:
+        payload.node = source
     owner = payload.node.partition("~")[0]
     layout = (project.get("layout") or {}).get(screen_id) or {}
     free = next((item for item in project.get("free_screens") or [] if free_screens.frame_id(item["id"]) == screen["frame"]), None)
@@ -180,11 +188,43 @@ def change_text(project_id: str, screen_id: str, payload: NewText) -> dict[str, 
             raise HTTPException(status_code=422, detail="Ce texte ne se change pas ici : réglez-le dans Propriétés.")
     else:
         node_id = payload.node if payload.node in nodes else payload.node.split("~c")[0]
-        if (nodes.get(node_id) or {}).get("type") != "text":
+        if (nodes.get(node_id) or {}).get("type") != "text" and not marks.get(node_id):
             raise HTTPException(status_code=404, detail="Ce texte n’est plus dans la maquette.")
         _set_layout(project, screen_id, texts={**(layout.get("texts") or {}), node_id: text})
     store.save_project(project)
     return {"text": text}
+
+
+class Editable(BaseModel):
+    node: str
+    on: bool
+
+
+@router.put("/editable/{screen_id}")
+def change_editable(project_id: str, screen_id: str, payload: Editable) -> dict[str, Any]:
+    """Makes a layer a field one types in, in the tests as in the prototype, or a plain layer again."""
+    project = _project(project_id)
+    layouts = project.get("layout") or {}
+    layout = layouts.get(screen_id) or {}
+    plain = {**project, "layout": {**layouts, screen_id: {key: value for key, value in layout.items() if key != "editable"}}}
+    result = _assembly(plain, store.load_global_library())
+    screen = next((item for item in result.screens if item["id"] == screen_id), None)
+    root = result.roots.get((screen or {}).get("frame") or "")
+    if root is None:
+        raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
+    suffix = "".join(re.findall(r"~c\d+", payload.node))
+    try:
+        marks, field = editable.change(layout.get("editable"), root, re.sub(r"~c\d+", "", payload.node), payload.on)
+    except editable.NotEditable as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _set_layout(project, screen_id, editable=marks)
+    # What the layer did no longer applies: a click in a field types in it; a plain layer has no rule to meet.
+    behaviors = (project.get("behaviors") or {}).get(screen_id) or {}
+    for kind in ("actions", "bindings") if payload.on else ("fields",):
+        for key in {field, payload.node}:
+            (behaviors.get(kind) or {}).pop(key, None)
+    store.save_project(project)
+    return {"node": field + suffix}
 
 
 # --- React components ---------------------------------------------------------------------------------------
@@ -222,6 +262,40 @@ def add_react_files(project_id: str, payload: ReactFiles) -> dict[str, Any]:
     store.write_react(project_id, stored)
     store.save_project(project)
     return _react_view(project)
+
+
+@router.post("/react/convert/{key}")
+def convert_to_react(project_id: str, key: str) -> dict[str, Any]:
+    """The code of a component of Figma, with the rules that link them. Nothing is saved: the editor shows it first."""
+    project = _project(project_id)
+    global_library = store.load_global_library()
+    model = build_model(project, _assembly(project, global_library), global_library)
+    library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
+    item = next((item for item in component_ops.catalog(model, project.get("components"), library) if item["key"] == key), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Composant introuvable.")
+    rest = next((row["style"] for row in item["states"] if row["id"] == "rest"), None)
+    made = figma_to_react.convert(item["name"], item["instance"], (model.get("variants") or {}).get(key) or library.get(key) or [], rest, theme_from([project.get("library"), global_library])["text"])
+    taken = {path.lower() for path in store.read_react(project)}
+    path, number = f"{made['name']}.tsx", 2
+    while path.lower() in taken:
+        path, number = f"{made['name']}{number}.tsx", number + 1
+    return {**made, "path": path}
+
+
+class ReactDraft(BaseModel):
+    path: str
+    source: str
+
+
+@router.post("/react/read")
+def read_react_draft(project_id: str, payload: ReactDraft) -> dict[str, Any]:
+    """The components of a file being written, for its preview. Nothing is saved."""
+    if len(payload.source) > react.MAX_FILE:
+        raise HTTPException(status_code=422, detail="Ce fichier est trop lourd (3 Mo au plus).")
+    stored = store.read_react(_project(project_id))
+    others = [item["source"] for path, item in stored.items() if path != payload.path and path.lower().endswith(react.CODE)]
+    return {"components": react.read_file(payload.path, payload.source, others)}
 
 
 @router.get("/react/source")

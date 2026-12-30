@@ -11,7 +11,7 @@ import { wiredTargets } from "./describe";
 
 const CARD = 208;
 const THUMB = CARD - 2;
-const EXTRA_KINDS = { modal: "modale", error: "message d’erreur", success: "message de succès", info: "message d’information" } as const;
+const EXTRA_KINDS = { modal: "fenêtre", error: "message d’erreur", success: "message de succès", info: "message d’information" } as const;
 const STATUS = { existing: "existant", new: "à faire", redo: "à refaire" } as const;
 
 interface Graph {

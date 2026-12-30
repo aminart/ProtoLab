@@ -1,6 +1,6 @@
 export type Operator = ">" | ">=" | "<" | "<=" | "==" | "!=" | "empty" | "not_empty";
 
-export interface Branch { field: string; op: Operator; value: unknown; target: string }
+export interface Branch { from?: string; field: string; op: Operator; value: unknown; target: string }
 
 export interface FieldRule {
   /** Donnée et champ que la saisie remplit à l'envoi. */
@@ -16,7 +16,7 @@ export interface FieldRule {
   max_length?: number;
 }
 
-export interface Entity { name: string; label: string; fields: { name: string; label: string; type: string; options?: string[] }[] }
+export interface Entity { name: string; label: string; fields: { name: string; label: string; type: string; options?: string[]; unit?: string; decimals?: number | boolean }[] }
 
 export type DataRecord = Record<string, unknown> & { id: string };
 

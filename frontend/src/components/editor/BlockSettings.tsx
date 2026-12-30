@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import type { FreeBlock, FreeLayout, FreeScreen, FreeScreensView, PaletteItem, ReactComponentInfo, ReactProp } from "../../lib/types";
 import { sameProps } from "../../player/variants";
 import { KIND_LABEL, SIZES, groups, placeOf } from "./blocks";
+import { layerLabel } from "./describe";
 
 /** The first values of a React component: its defaults, and something to read for its texts. */
 export function startProps(item: ReactComponentInfo): Record<string, string | number | boolean> {
@@ -190,7 +191,7 @@ export function BlockLook({ block, view, onChange }: {
               <option value="end">À droite</option>
             </select>
           </Row>
-          <Row label="Couleur"><ColorField value={block.color} none="Celle du design system" onChange={(color) => onChange({ color })} /></Row>
+          <Row label="Couleur"><ColorField value={block.color} none="Par défaut" onChange={(color) => onChange({ color })} /></Row>
         </>
       )}
       {block.kind === "button" && (
@@ -207,12 +208,12 @@ export function BlockLook({ block, view, onChange }: {
       )}
       {block.kind === "input" && (
         <>
-          {text("Libellé", "label")}
-          {text("Exemple grisé", "placeholder")}
+          {text("Nom du champ", "label")}
+          {text("Texte d’exemple", "placeholder")}
           <label className="flex items-center gap-2 text-[13px] text-ink"><input type="checkbox" checked={Boolean(block.multiline)} onChange={(event) => onChange({ multiline: event.target.checked }, true)} />Sur plusieurs lignes</label>
         </>
       )}
-      {block.kind === "checkbox" && text("Libellé", "label")}
+      {block.kind === "checkbox" && text("Texte", "label")}
       {block.kind === "image" && <Row label="Arrondi"><NumberField value={block.radius ?? 0} min={0} max={999} onChange={(radius) => onChange({ radius }, true)} /></Row>}
       {block.kind === "box" && (
         <>
@@ -235,7 +236,7 @@ export function BlockLook({ block, view, onChange }: {
             );
           })}
           {item.texts.map((layer) => (
-            <Row key={layer.layer} label={layer.name}>
+            <Row key={layer.layer} label={layerLabel(layer.name, item.texts.some((other) => /placeholder/i.test(other.name)))}>
               <input className={FIELD} value={block.texts?.[layer.layer] ?? layer.text} onChange={(event) => onChange({ texts: { ...block.texts, [layer.layer]: event.target.value } })} />
             </Row>
           ))}

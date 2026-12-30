@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import type { FreeBlock, FreeScreensView } from "../../lib/types";
 import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
-import { findNode, findParent, nodeKind, nodeLabel, walk } from "./describe";
+import { findNode, findParent, layerLabel, nodeKind, nodeLabel, walk } from "./describe";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
@@ -36,10 +36,10 @@ const OPERATORS: [string, string][] = [
   ["empty", "est vide"],
 ];
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h2>
+      {title && <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">{title}</h2>}
       {children}
     </section>
   );
@@ -106,7 +106,7 @@ export interface BlockEditing {
  * des données, visibilité, taille) est replié. Chaque réglage est vérifié, s'inscrit dans
  * l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onStep, onDuplicate, onRemove, onResetLayout }: {
+export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent }: {
   model: Model;
   screen: Screen;
   node: PNode;
@@ -115,11 +115,15 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   onSet: (kind: Kind, key: string, value: Record<string, unknown> | null) => Promise<void>;
   /** The text of a layer of Figma, or of a component. */
   onText: (id: string, text: string) => Promise<void>;
+  /** The element becomes a field one types in, or a plain element again. */
+  onEditable: (id: string, on: boolean) => Promise<void>;
   onStep: (by: -1 | 1) => void;
   onDuplicate: () => void;
   /** Removes a block; hides a layer of Figma, or shows it again. */
   onRemove: () => void;
   onResetLayout: () => Promise<void>;
+  /** Opens a component of Figma, set once for all its instances. */
+  onComponent: (key: string) => void;
 }) {
   const isRoot = node.id === screen.root?.id;
   const behaviors = screen.behaviors;
@@ -146,6 +150,19 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   );
   // Fields and lists have something of their own to set first; a click on a text is rare.
   const clickFirst = Boolean(action || node.nav) || (node.type !== "text" && !group && node.role !== "input" && (node.role !== undefined || Boolean(node.component || node.react) || !(node.children?.length)));
+  const editable = !isRoot && !group && canBeField(screen, node);
+  // A field with a link of Figma, or an action: a click leaves the screen before one can type.
+  const typing = node.role === "input" && !node.nav && !action && !node.reactions?.some((reaction) => reaction.trigger === "click");
+  const typeIn = (
+    <label className="flex items-center gap-2 text-[13px] text-ink">
+      <input type="checkbox" checked={typing} onChange={(event) => void onEditable(node.id, event.target.checked)} />
+      Champ à remplir
+    </label>
+  );
+  // On a button, a field is rare: with the other settings.
+  const rare = node.role === "button" || Boolean(action);
+  let component: PNode | null = node;
+  while (component && !component.component) component = findParent(screen.root, component.id);
   const more = [behaviors.visibility?.[node.id], behaviors.bindings?.[node.id]].filter(Boolean).length;
 
   return (
@@ -156,9 +173,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
           <p className="truncate text-[15px] font-bold text-ink">{block && !inner && editing ? blockName(block, editing.view) : nodeLabel(node)}</p>
         </div>
         {!isRoot && !inner && (
-          <div className="flex shrink-0" role="group" aria-label="Déplacer, dupliquer, retirer">
-            <button type="button" className={tool} aria-label="Monter" title="Monter (Alt + ↑)" onClick={() => onStep(-1)}><ArrowUp className="h-4 w-4" aria-hidden /></button>
-            <button type="button" className={tool} aria-label="Descendre" title="Descendre (Alt + ↓)" onClick={() => onStep(1)}><ArrowDown className="h-4 w-4" aria-hidden /></button>
+          <div className="flex shrink-0" role="group" aria-label="Dupliquer, retirer">
             {!copied && <button type="button" className={tool} aria-label="Dupliquer" title="Dupliquer" onClick={onDuplicate}><Copy className="h-4 w-4" aria-hidden /></button>}
             {block || copied
               ? <button type="button" className={`${tool} hover:text-danger-text`} aria-label="Supprimer" title="Supprimer (Suppr)" onClick={onRemove}><Trash2 className="h-4 w-4" aria-hidden /></button>
@@ -176,10 +191,11 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       {block && !inner && editing && <BlockLook block={block} view={editing.view} onChange={editing.onChange} />}
       {texts.length > 0 && texts.length <= 4 && !isRoot && !group && (
         <div className="flex flex-col gap-2">
-          {texts.map((text) => <Row key={text.id} label={texts.length > 1 ? text.name : "Texte"}><LazyInput value={text.text ?? ""} onCommit={(value) => void onText(text.id, value)} /></Row>)}
+          {texts.map((text) => <Row key={text.id} label={texts.length > 1 ? layerLabel(text.name, node.role === "input") : "Texte"}><LazyInput value={text.text ?? ""} onCommit={(value) => void onText(text.id, value)} /></Row>)}
         </div>
       )}
 
+      {editable && !rare && typeIn}
       {clickFirst && click}
       {node.role === "input" && (
         <FieldSection rule={behaviors.fields?.[node.id]} entities={entities} onSet={(value) => onSet("fields", node.id, value)} />
@@ -196,6 +212,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       )}
 
       <Fold title="Plus de réglages" note={more ? `· ${more} en place` : undefined}>
+        {editable && rare && typeIn}
         {!clickFirst && !isRoot && click}
         <VariantClick node={node} model={model} action={action} onSet={(value) => onSet("actions", node.id, value)} />
         {node.type === "text" && (
@@ -207,10 +224,36 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
             <BlockSize block={block} blocks={editing.list} top={editing.top} onChange={editing.onChange} onParent={editing.onParent} onPlace={editing.onPlace} />
           </Section>
         )}
+        {!isRoot && !inner && (
+          <div className="flex items-center gap-2 text-[13px]" role="group" aria-label="Ordre">
+            <span className="w-[112px] shrink-0 text-ink-muted">Ordre</span>
+              <button type="button" className={tool} aria-label="Monter" title="Monter (Alt + ↑)" onClick={() => onStep(-1)}><ArrowUp className="h-4 w-4" aria-hidden /></button>
+              <button type="button" className={tool} aria-label="Descendre" title="Descendre (Alt + ↓)" onClick={() => onStep(1)}><ArrowDown className="h-4 w-4" aria-hidden /></button>
+          </div>
+        )}
         <LayoutChanges screen={screen} onReset={onResetLayout} />
       </Fold>
+      {component?.component && (
+        <button type="button" className="self-start text-left text-[13px] font-medium text-accent hover:underline" title={`Composant « ${component.component.set || component.component.name} »`} onClick={() => onComponent(component.component!.setKey || component.component!.key)}>
+          Modifier partout où il est utilisé
+        </button>
+      )}
     </div>
   );
+}
+
+/** A text, or a box with a text or two: what a field looks like in a mockup. */
+function canBeField(screen: Screen, node: PNode): boolean {
+  if (node.type === "svg" || node.role === "checkbox" || node.role === "upload" || node.role === "slider") return false;
+  for (let around = findParent(screen.root, node.id); around; around = findParent(screen.root, around.id)) {
+    // An item of a list shows its data; a layer of a field is the field's.
+    if (screen.behaviors.lists?.[around.id] && !screen.behaviors.lists[around.id].auto) return false;
+    if (around.role === "input") return false;
+  }
+  let texts = 0;
+  let fields = 0;
+  walk(node, (item) => { if (item.type === "text") texts++; if (item.role === "input" && item !== node) fields++; });
+  return texts <= 3 && !fields;
 }
 
 function VariantClick({ node, model, action, onSet }: { node: PNode; model: Model; action?: Action; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
@@ -257,13 +300,9 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
   };
   const numeric = (value: string) => (value.trim() === "" ? null : Number(value.replace(",", ".")));
   return (
-    <Section title="Champ">
+    <Section>
       {rule?.field && !rule.entity && <p className="hint">Ce qui est saisi est retenu sous « {rule.field} » : un texte peut l’afficher plus loin (Affiche › Ce qui a été saisi).</p>}
-      <label className="flex items-center gap-2 text-[13px] text-ink">
-        <input type="checkbox" checked={current.required} onChange={(event) => update({ required: event.target.checked })} />
-        Obligatoire
-      </label>
-      <Row label="Format">
+      <Row label="Type de saisie">
         <select className={control} value={current.format} onChange={(event) => update({ format: event.target.value as FieldRule["format"] })}>
           {FORMATS.map(([value, label]) => (
             <option key={value} value={value}>
@@ -272,20 +311,6 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
           ))}
         </select>
       </Row>
-      {current.format === "number" ? (
-        <>
-          <Row label="Minimum">
-            <LazyInput type="number" value={current.min !== undefined && current.min !== null ? String(current.min) : ""} onCommit={(value) => update({ min: numeric(value) ?? undefined })} />
-          </Row>
-          <Row label="Maximum">
-            <LazyInput type="number" value={current.max !== undefined && current.max !== null ? String(current.max) : ""} onCommit={(value) => update({ max: numeric(value) ?? undefined })} />
-          </Row>
-        </>
-      ) : (
-        <Row label="Longueur max">
-          <LazyInput type="number" value={current.max_length !== undefined && current.max_length !== null ? String(current.max_length) : ""} onCommit={(value) => update({ max_length: numeric(value) ?? undefined })} />
-        </Row>
-      )}
       {current.format === "select" && (
         <Row label="Choix">
           <textarea
@@ -301,37 +326,57 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
           />
         </Row>
       )}
-      <Row label="Message d’erreur">
-        <LazyInput value={current.message} placeholder="Ex. : Indiquez un montant" onCommit={(value) => update({ message: value })} />
-      </Row>
-      {entities.length > 0 && (
-        <Row label="Enregistré dans">
-          <select
-            className={control}
-            value={current.entity && current.field ? `${current.entity}.${current.field}` : ""}
-            onChange={(event) => {
-              const [entityName, field] = event.target.value.split(".");
-              update({ entity: entityName || null, field: field || null });
-            }}
-          >
-            <option value="">Nulle part</option>
-            {entities.map((item) => (
-              <optgroup key={item.name} label={item.label}>
-                {item.fields.map((field) => (
-                  <option key={field.name} value={`${item.name}.${field.name}`}>
-                    {field.label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+      <label className="flex items-center gap-2 text-[13px] text-ink">
+        <input type="checkbox" checked={current.required} onChange={(event) => update({ required: event.target.checked })} />
+        Obligatoire
+      </label>
+      <Fold title="Règles du champ">
+        {current.format === "number" ? (
+          <>
+            <Row label="Minimum">
+              <LazyInput type="number" value={current.min !== undefined && current.min !== null ? String(current.min) : ""} onCommit={(value) => update({ min: numeric(value) ?? undefined })} />
+            </Row>
+            <Row label="Maximum">
+              <LazyInput type="number" value={current.max !== undefined && current.max !== null ? String(current.max) : ""} onCommit={(value) => update({ max: numeric(value) ?? undefined })} />
+            </Row>
+          </>
+        ) : (
+          <Row label="Longueur max">
+            <LazyInput type="number" value={current.max_length !== undefined && current.max_length !== null ? String(current.max_length) : ""} onCommit={(value) => update({ max_length: numeric(value) ?? undefined })} />
+          </Row>
+        )}
+        <Row label="Message d’erreur">
+          <LazyInput value={current.message} placeholder="Ex. : Indiquez un montant" onCommit={(value) => update({ message: value })} />
         </Row>
-      )}
-      {rule && (
-        <button type="button" className="self-start text-xs font-medium text-accent hover:underline" onClick={() => void onSet(null)}>
-          Retirer les règles
-        </button>
-      )}
+        {entities.length > 0 && (
+          <Row label="Enregistré dans">
+            <select
+              className={control}
+              value={current.entity && current.field ? `${current.entity}.${current.field}` : ""}
+              onChange={(event) => {
+                const [entityName, field] = event.target.value.split(".");
+                update({ entity: entityName || null, field: field || null });
+              }}
+            >
+              <option value="">Nulle part</option>
+              {entities.map((item) => (
+                <optgroup key={item.name} label={item.label}>
+                  {item.fields.map((field) => (
+                    <option key={field.name} value={`${item.name}.${field.name}`}>
+                      {field.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </Row>
+        )}
+        {rule && (
+          <button type="button" className="self-start text-xs font-medium text-accent hover:underline" onClick={() => void onSet(null)}>
+            Retirer les règles
+          </button>
+        )}
+      </Fold>
     </Section>
   );
 }
@@ -409,7 +454,7 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
   if (!entities.length) {
     return (
       <Section title="Liste">
-        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (« Ajouter », à gauche), ou demandez au chat d’en générer.</p>
+        <p className="text-[13px] text-ink-muted">Ajoutez d’abord des données (bouton « + » de la liste des écrans), ou demandez à l’IA d’en générer.</p>
       </Section>
     );
   }

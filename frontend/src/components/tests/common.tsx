@@ -1,20 +1,22 @@
 import type { NoteKind, SessionEvent, TaskResult, TestSession } from "../../lib/types";
+import { useState } from "react";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Player, ScaledFrame, inFormat } from "../../player/Player";
 import type { Device, Model } from "../../player/types";
 
 export const RESULTS: { id: TaskResult; label: string; chip: string }[] = [
-  { id: "success", label: "Seul", chip: "chip-success" },
+  { id: "success", label: "Réussi", chip: "chip-success" },
   { id: "help", label: "Avec aide", chip: "chip-warning" },
-  { id: "fail", label: "Échec", chip: "chip-danger" },
+  { id: "fail", label: "Pas réussi", chip: "chip-danger" },
 ];
 
 export const NOTES: { id: NoteKind; label: string; chip: string }[] = [
   { id: "block", label: "Bloque", chip: "chip-danger" },
   { id: "friction", label: "Gêne", chip: "chip-warning" },
   { id: "help", label: "Aide donnée", chip: "chip-accent" },
-  { id: "quote", label: "Verbatim", chip: "" },
+  { id: "quote", label: "Commentaire", chip: "" },
   { id: "idea", label: "Idée", chip: "chip-success" },
+  { id: "note", label: "Note", chip: "" },
 ];
 
 export const LEVELS = {
@@ -103,4 +105,18 @@ export function ClickLegend() {
       <span className="inline-flex items-center gap-1.5"><ClickMark miss />Clic sans effet</span>
     </p>
   );
+}
+
+/** A text saved when the field is left. */
+export function Text({ value, onSave, label, multiline, ...props }: { value: string; onSave: (value: string) => unknown; label: string; multiline?: boolean; id?: string; className?: string; placeholder?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const common = {
+    ...props, "aria-label": label, value: draft ?? value,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value),
+    onBlur: async () => {
+      if (draft !== null && draft !== value) await onSave(draft);
+      setDraft(null);
+    },
+  };
+  return multiline ? <textarea {...common} /> : <input {...common} />;
 }

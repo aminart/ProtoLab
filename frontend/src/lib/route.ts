@@ -4,28 +4,25 @@
  *
  *   #/projets · #/design-system · #/parametres
  *   #/projet/<id>/prototype/<vue>/<écran>
- *   #/projet/<id>/tests/<test>/<étape>/<séance>
+ *   #/projet/<id>/tests/<test>/seances/<participant>
  *   #/projet/<id>/essai/<version>          le prototype en plein écran
  */
 import { useCallback, useSyncExternalStore } from "react";
 import type { Page } from "./types";
 
-export type ViewId = "screens" | "tree" | "components" | "data";
-export type TestStep = "prepare" | "sessions" | "synthesis";
+export type ViewId = "screens" | "tree" | "components" | "data" | "fidelity";
 export interface Route {
   page: Page | "play";
   project?: string | null;
   view?: ViewId | null;
   screen?: string | null;
   test?: string | null;
-  step?: TestStep | null;
   session?: string | null;
   version?: string | null;
 }
 
 const PAGES: [Page, string][] = [["projects", "projets"], ["libraries", "design-system"], ["settings", "parametres"]];
-const VIEWS: [ViewId, string][] = [["screens", "ecrans"], ["tree", "arbre"], ["components", "composants"], ["data", "donnees"]];
-const STEPS: [TestStep, string][] = [["prepare", "preparer"], ["sessions", "seances"], ["synthesis", "synthese"]];
+const VIEWS: [ViewId, string][] = [["screens", "ecrans"], ["tree", "arbre"], ["components", "composants"], ["data", "donnees"], ["fidelity", "fidelite"]];
 
 const read = <T,>(pairs: [T, string][], word: string | undefined): T | null => pairs.find(([, name]) => name === word)?.[0] ?? null;
 const write = <T,>(pairs: [T, string][], value: T | null | undefined): string | null => pairs.find(([id]) => id === value)?.[1] ?? null;
@@ -42,7 +39,7 @@ export function parseRoute(hash: string): Route | null {
   if (page) return { page };
   if (parts[0] !== "projet" || !/^[a-z0-9_-]{1,64}$/.test(parts[1] ?? "")) return null;
   const [, project, area, first, second, third] = parts;
-  if (area === "tests") return { page: "tests", project, test: first ?? null, step: read(STEPS, second), session: third ?? null };
+  if (area === "tests") return { page: "tests", project, test: first ?? null, session: second === "seances" ? third ?? null : null };
   if (area === "essai") return { page: "play", project, version: first ?? null };
   return { page: "editor", project, view: read(VIEWS, first), screen: second ?? null };
 }
@@ -50,7 +47,7 @@ export function parseRoute(hash: string): Route | null {
 export function formatRoute(route: Route): string {
   const alone = write(PAGES, route.page as Page);
   if (alone || !route.project) return `#/${alone ?? "projets"}`;
-  const parts = route.page === "tests" ? ["tests", route.test, route.test && (write(STEPS, route.step) ?? "preparer"), route.session]
+  const parts = route.page === "tests" ? ["tests", route.test, route.session && "seances", route.session]
     : route.page === "play" ? ["essai", route.version]
       : ["prototype", write(VIEWS, route.view) ?? "ecrans", (route.view ?? "screens") === "screens" && route.screen];
   const kept: string[] = [];

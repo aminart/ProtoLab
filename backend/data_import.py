@@ -27,7 +27,7 @@ class DataError(ValueError):
 
 
 def _number(text: str) -> float | int | None:
-    cleaned = re.sub(r"[\s €$%]", "", text).replace(",", ".")
+    cleaned = re.sub(r"[\s €$£%]", "", text).replace(",", ".")
     if not re.fullmatch(r"-?\d+(\.\d+)?", cleaned):
         return None
     value = float(cleaned)
@@ -57,6 +57,14 @@ def _guess(values: list[Any]) -> str:
     if len(texts) >= 4 and len(distinct) <= max(2, len(texts) // 3) and all(len(t) <= 30 for t in distinct):
         return "enum"
     return "long_text" if sum(len(t) for t in texts) / len(texts) > 60 else "text"
+
+
+def _number_look(texts: list[str]) -> dict[str, Any]:
+    """« 12,90 € » keeps its currency and its two decimals when it is shown again."""
+    filled = [text.strip() for text in texts if text.strip()]
+    unit = next((sign for sign in "€$£%" if filled and all(sign in text for text in filled)), None)
+    decimals = max((len(match[1]) for text in filled if (match := re.search(r"\d[.,](\d{1,2})(?!\d)", text))), default=0)
+    return {**({"unit": unit} if unit else {}), **({"decimals": decimals} if unit and decimals else {})}
 
 
 def _coerce(value: Any, kind: str) -> Any:
@@ -89,6 +97,8 @@ def build_entity(name: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         kind = _guess([row.get(header) for row in rows])
         field = {"name": key, "label": str(header).strip(), "type": kind}
+        if kind == "number":
+            field.update(_number_look([str(row.get(header) or "") for row in rows]))
         if kind == "enum":
             field["options"] = sorted({str(row.get(header)).strip() for row in rows if row.get(header) not in (None, "")})[:20]
         fields.append(field)

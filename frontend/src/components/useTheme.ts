@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
 
 type Theme = "light" | "dark";
 
@@ -10,8 +9,8 @@ declare global {
   }
 }
 
-/** Bascule clair / sombre du design system Night Navy ; sans choix, le thème suit le système. */
-export function ThemeToggle() {
+/** Le thème clair ou sombre du design system Night Navy ; sans choix, il suit le système. */
+export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => window.NightNavy?.current() ?? "light");
 
   useEffect(() => {
@@ -25,16 +24,5 @@ export function ThemeToggle() {
     };
   }, []);
 
-  const label = theme === "dark" ? "Passer en mode clair" : "Passer en mode sombre";
-  return (
-    <button
-      type="button"
-      onClick={() => window.NightNavy?.toggle()}
-      aria-label={label}
-      title={label}
-      className="nn-icon-btn"
-    >
-      {theme === "dark" ? <Sun className="h-[17px] w-[17px]" aria-hidden /> : <Moon className="h-[17px] w-[17px]" aria-hidden />}
-    </button>
-  );
+  return { theme, toggleTheme: () => window.NightNavy?.toggle() };
 }

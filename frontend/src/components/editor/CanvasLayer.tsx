@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { MoveRight } from "lucide-react";
 import type { FreeBlock } from "../../lib/types";
 import type { PNode, Screen } from "../../player/types";
@@ -19,6 +20,9 @@ export interface CanvasHandle {
   /** Where an element is, in its layer. */
   boxOf: (id: string) => { x: number; y: number; width: number } | null;
 }
+
+/** Height of the button « Relier à un écran ». */
+const HANDLE = 30;
 
 type Box = { left: number; top: number; width: number; height: number };
 interface Writing { id: string; text: string; box: Box; style: CSSProperties }
@@ -68,6 +72,8 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   free: string | null;
   selected: string | null;
   linking: boolean;
+  /** Where the selected element leads: the name of the screen. */
+  leadsTo: string | null;
   onSelect: (id: string) => void;
   /** A new block, or a block that changes place. */
   onPut: (block: FreeBlock, spot: Spot, created: boolean) => void;
@@ -80,12 +86,13 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   onLinking: (open: boolean) => void;
   onOver: (target: string | null) => void;
   onLink: (target: string) => void;
-}>(function CanvasLayer({ preview, screen, blocks, free, selected, linking, onSelect, onPut, onShift, onReorder, onWrite, onLinking, onOver, onLink }, ref) {
+}>(function CanvasLayer({ preview, screen, blocks, free, selected, linking, leadsTo, onSelect, onPut, onShift, onReorder, onWrite, onLinking, onOver, onLink }, ref) {
   const [line, setLine] = useState<Box | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
   const [arrow, setArrow] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
   const [writing, setWriting] = useState<Writing | null>(null);
   const [handle, setHandle] = useState<{ left: number; top: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const root = screen.root;
 
   const elementOf = useCallback((id: string): HTMLElement | null => preview.current?.querySelector<HTMLElement>(`.pl-root [data-pl-id="${CSS.escape(id)}"]`) ?? null, [preview]);
@@ -283,19 +290,32 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   // The arrow stays on the right edge of the selected element, whatever moves it.
   const placed = useRef<{ left: number; top: number } | null>(null);
   const place = useCallback(() => {
-    const element = selected && selected !== root?.id ? elementOf(selected) : null;
+    // One types in a field: a click that leaves the screen would be in the way.
+    const field = findNode(root, selected)?.role === "input";
+    const element = selected && selected !== root?.id && !field ? elementOf(selected) : null;
     const around = preview.current;
+    const outside = around?.parentElement;
     let next: { left: number; top: number } | null = null;
-    if (element && around) {
-      const box = within(element.getBoundingClientRect());
-      next = { left: Math.min(Math.max(box.left + box.width, 16), around.clientWidth - 16), top: Math.min(Math.max(box.top + box.height / 2, 16), around.clientHeight - 16) };
+    if (element && around && outside) {
+      const box = element.getBoundingClientRect();
+      const screenBox = around.getBoundingClientRect();
+      const origin = outside.getBoundingClientRect();
+      const width = button.current?.offsetWidth ?? 160;
+      const within = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+      // Beside the screen, level with the element; without room, or with something in between, under it.
+      const beside = screenBox.right + 10 + width <= origin.right && screenBox.right - box.right < 60;
+      const under = box.bottom + 6 + HANDLE <= screenBox.bottom ? box.bottom + 6 : box.top - 6 - HANDLE;
+      next = {
+        left: (beside ? screenBox.right + 10 : within(box.left, screenBox.left + 4, screenBox.right - width - 4)) - origin.left,
+        top: within(beside ? box.top + box.height / 2 - HANDLE / 2 : under, screenBox.top + 4, screenBox.bottom - HANDLE - 4) - origin.top,
+      };
     }
     const last = placed.current;
     // Runs after every drawing: draws again only when the arrow really moved.
     if (next === last || (next && last && Math.abs(next.left - last.left) < 0.5 && Math.abs(next.top - last.top) < 0.5)) return;
     placed.current = next;
     setHandle(next);
-  }, [selected, root, elementOf, within, preview]);
+  }, [selected, root, elementOf, preview]);
   useLayoutEffect(place);
   useEffect(() => {
     if (!preview.current) return;
@@ -315,7 +335,7 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
     event.preventDefault();
     event.stopPropagation();
     const own = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const from: [number, number] = [own.left + own.width / 2, own.top + own.height / 2];
+    const from: [number, number] = [own.left + 16, own.top + own.height / 2];
     let active = false;
     let target: string | null = null;
     let sliding = 0;
@@ -345,13 +365,13 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   return (
     <>
       {line && <div className="pointer-events-none absolute z-10 rounded-full bg-[#4B5BEF]" style={line} aria-hidden />}
-      {handle && !writing && !line && (
-        <button type="button" aria-label="Relier à un écran" aria-expanded={linking} title="Tirez la flèche vers un écran, ou cliquez pour en choisir un"
-          className="absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none items-center justify-center rounded-full border-2 border-[#FFFFFF] bg-[#4B5BEF] text-[#FFFFFF] shadow-md"
-          style={handle} onPointerDown={pull} onClick={(event) => { event.stopPropagation(); onLinking(!linking); }}>
-          <MoveRight className="h-3.5 w-3.5" aria-hidden />
-        </button>
-      )}
+      {handle && !writing && !line && preview.current?.parentElement && createPortal(
+        <button ref={button} type="button" aria-expanded={linking} title={leadsTo ? `Mène à « ${leadsTo} » : cliquez pour changer` : "Cliquez pour choisir l’écran, ou tirez la flèche jusqu’à lui"}
+          className="absolute z-10 flex max-w-[200px] cursor-pointer touch-none items-center gap-1.5 rounded-full border-2 border-[#FFFFFF] bg-[#4B5BEF] px-2.5 text-[12px] font-medium text-[#FFFFFF] shadow-md"
+          style={{ ...handle, height: HANDLE }} onPointerDown={pull} onClick={(event) => { event.stopPropagation(); onLinking(!linking); }}>
+          <MoveRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{leadsTo ? `Vers « ${leadsTo} »` : "Relier à un écran"}</span>
+        </button>, preview.current.parentElement)}
       {writing && <Writer key={writing.id} writing={writing} onEnd={(text) => {
         setWriting(null);
         if (text !== null && text !== writing.text) onWrite(writing.id, text);
