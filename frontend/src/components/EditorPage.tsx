@@ -204,7 +204,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     }
   }, [projectId, reload, toast]);
 
-  /** After a deletion: the message says it, with « Annuler » beside. */
+  /** After a deletion, or React code saved: the message says it, with « Annuler » beside. */
   const removed = useCallback(async (message: string) => {
     const last = (await api.history(projectId).catch(() => null))?.last;
     toast("info", message, last ? { label: "Annuler", run: () => void stepHistory(true, last) } : undefined);

@@ -107,7 +107,7 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
     if (!compiled.length) throw new Error(`Aucun fichier importé. ${errors.map((item) => `${item.file} : ${item.message}`).join(" ; ")}`);
     const loaded = await api.addReactFiles(projectId, compiled);
     if (errors.length) toast("error", `${plural(errors.length, "fichier non lu", "fichiers non lus")} : ${errors.slice(0, 3).map((item) => `${item.file} (${item.message})`).join(" ; ")}`);
-    else toast("success", `${plural(compiled.length, "fichier importé", "fichiers importés")}, ${plural(loaded.components.length, "composant trouvé", "composants trouvés")}.`);
+    else void onRemoved(`${plural(compiled.length, "fichier importé", "fichiers importés")}, ${plural(loaded.components.length, "composant trouvé", "composants trouvés")}.`);
     return loaded;
   });
   const importLibrary = (files: File[]) => run(async () => {
@@ -284,7 +284,10 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
                   });
                   const made = loaded?.components.find((entry) => entry.file === path);
                   if (made) pick(link && start ? { type: "figma", key: start.key } : { type: "react", id: made.id });
-                  if (loaded) toast("success", made ? `« ${made.name} » enregistré.` : "Fichier enregistré.");
+                  const message = made ? `« ${made.name} » enregistré.` : "Fichier enregistré.";
+                  // Linked, it is two changes: « Annuler » beside the message would only take back the link.
+                  if (loaded && link && start) toast("success", message);
+                  else if (loaded) void onRemoved(message);
                 }} />
             ) : figma && bundle ? (
               <LinkSheet key={figma.key + (react.links[figma.key]?.component ?? "")} item={figma} view={react} bundle={bundle} model={model} busy={busy}

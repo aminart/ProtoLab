@@ -110,7 +110,7 @@ def load_project(project_id: str) -> dict[str, Any]:
 # A request that changes the project names its change (see changes.py); the first save of the request
 # keeps the project as it was, so that « Annuler » can bring it back. Only the choices made in
 # ProtoLab come back: the imported files (Figma, Mapline, images, specs) stay as they are, except
-# those the change removed, which come back too (see removals.py).
+# those the change removed or replaced, which come back too (see removals.py).
 
 HISTORY_SIZE = 40
 FILE_KEYS = ("figma", "figma_files", "mapline", "images", "specs", "context", "library", "versions", "data_files", "figma_refused", "figma_previous", "react", "name", "id", "created_at")
@@ -174,7 +174,11 @@ def step_history(project_id: str, backwards: bool) -> str | None:
     current = load_project(project_id)
     restored = {**item["project"], **{key: current[key] for key in FILE_KEYS if key in current}}
     label, removed = item["label"], item.get("removed")
-    if removed and backwards:
+    if removed and removed["kind"] == "react_files":
+        if not removals.swap_code(restored, item["project"], removed):
+            label += " (code React gardé tel quel)"
+            removed = None
+    elif removed and backwards:
         if not removals.put_back(restored, item["project"], removed):
             label += " (remplacé depuis : gardé tel quel)"
             removed = None

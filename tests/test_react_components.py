@@ -95,7 +95,9 @@ def test_link_with_a_component_of_figma(client, mockup):
     version = client.get(base).json()["versions"][0]["id"]
     _add(client, base, [{"path": "ui/Button.tsx", "source": BUTTON, "code": "exports.Button = 2"}])
     assert client.get(f"{base}/versions/{version}").json()["react"]["files"]["ui/Button.tsx"].endswith("(){}")
-    # Undo takes the link back, not the files.
+    # Undo takes back the new code, then the link; the files stay.
+    assert client.post(f"{base}/undo").json()["label"] == "Code React enregistré"
+    assert client.get(f"{base}/prototype").json()["react"]["files"]["ui/Button.tsx"].endswith("(){}")
     assert client.post(f"{base}/undo").json()["label"] == "Composant relié à React"
     assert "react" not in client.get(f"{base}/prototype").json()
     assert len(client.get(f"{base}/react").json()["files"]) == 2

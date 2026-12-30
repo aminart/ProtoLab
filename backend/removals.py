@@ -1,5 +1,5 @@
-"""What the bins of the editor remove (a Figma export, the images, the Mapline tree, a spec…), kept
-aside so that « Annuler » brings it back, files included.
+"""What the bins of the editor remove (a Figma export, the images, the Mapline tree, a spec…) and the
+React code a save replaces, kept aside so that « Annuler » brings it back, files included.
 
 The files go to `trash/<id>/` in the folder of the project; the values come back from the copy of the
 project the history keeps. A folder of the trash lives as long as the change it belongs to."""
@@ -58,11 +58,54 @@ def take_away(project: dict[str, Any], kind: str, target: str | None = None) -> 
         holder[key] = [item for item in holder.get(key) or [] if item["id"] != target]
         if kind == "library_file" and not holder[key]:
             project["library"] = None
-    removed = {"kind": kind, "target": target, "trash": trash}
+    return _remembered({"kind": kind, "target": target, "trash": trash})
+
+
+def _remembered(removed: dict[str, Any]) -> dict[str, Any]:
     change = store.CHANGE.get()
     if change is not None:
         change["removed"] = removed
     return removed
+
+
+def _code_path(project_id: str, removed: dict[str, Any]) -> Path:
+    return store.project_dir(project_id) / "trash" / removed["trash"] / "react_files.json"
+
+
+def keep_code(project_id: str, before: dict[str, dict[str, str] | None]) -> None:
+    """Keeps the React files a save is about to replace; None: a file that was not there."""
+    removed = _remembered({"kind": "react_files", "trash": store.new_id()})
+    store.write_json(_code_path(project_id, removed), before)
+
+
+def swap_code(project: dict[str, Any], other: dict[str, Any], removed: dict[str, Any]) -> bool:
+    """Exchanges the React files with those kept aside: the same for « Annuler » and « Rétablir ».
+    `other`: the project as it was on that side of the change."""
+    import react_components as react
+
+    path = _code_path(project["id"], removed)
+    if not path.is_file():
+        return False
+    kept = store.read_json(path)
+    stored = store.read_react(project)
+    current = {name: stored.get(name) for name in kept}
+    for name, code in kept.items():
+        if code is None:
+            stored.pop(name, None)
+        else:
+            stored[name] = code
+    # The properties described by hand: those of now, and those the other code had made useless.
+    now = {item["id"]: item for item in (project.get("react") or {}).get("components") or []}
+    described = dict(now)
+    for item in (other.get("react") or {}).get("components") or []:
+        mine = now.get(item["id"])
+        typed = {prop["name"] for prop in mine["props"]} if mine else set()
+        back = [prop for prop in item.get("extra") or [] if mine is None or prop["name"] in typed]
+        described[item["id"]] = {**(mine or item), "extra": [*((mine or {}).get("extra") or []), *back]}
+    store.write_json(path, current)
+    store.write_react(project["id"], stored)
+    project["react"] = react.describe({"components": list(described.values())}, stored)
+    return True
 
 
 def _move_back(source: Path, goal: Path) -> None:

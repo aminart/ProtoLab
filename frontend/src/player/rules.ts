@@ -195,6 +195,14 @@ class Reader {
     return null;
   }
 
+  /** The word that is not understood, for the message: « poids » in « le poids ». Null when only an article is there. */
+  word(): string | null {
+    this.blank();
+    const article = [...ARTICLES].sort((a, b) => b.length - a.length).find((item) => `${this.folded.slice(this.at)} `.startsWith(item));
+    const found = this.text.slice(this.at + (article?.length ?? 0)).match(/^\s*([^\s,;()=]+)/)?.[1];
+    return found && (!article || /[\p{L}\p{N}]/u.test(found)) ? found : null;
+  }
+
   subject(): Subject | null {
     return this.named(this.names.subjects, (item) => [item.label, ...item.also]);
   }
@@ -246,7 +254,7 @@ class Reader {
     if (subject) return { is: "subject", subject };
     this.counted();
     this.at = start;
-    const word = this.text.slice(start).match(/^[^\s,;()]+/)?.[0];
+    const word = this.word();
     return this.fail(word ? `« ${word} » n’est ni un champ, ni une variable, ni une donnée.` : "Il manque la suite.",
       [...this.names.subjects.map((item) => `${item.label} `), ...this.names.lists.map((item) => `nombre de ${item.label} `)]);
   }
@@ -356,7 +364,7 @@ class Reader {
   target(): Subject {
     const subject = this.subject();
     if (!subject) {
-      const word = this.text.slice(this.at).trim().match(/^[^\s,;=]+/)?.[0] ?? "";
+      const word = this.word();
       this.fail(word ? `« ${word} » n’est ni une action, ni une variable.` : "Il manque ce qu’il faut faire.", [...EFFECT_HINTS, "revenir", ...this.names.subjects.filter((item) => item.kind !== "checked").map((item) => `${item.label} = `)]);
     }
     if (subject!.kind === "checked") this.fail("Une case se coche à la main.");
