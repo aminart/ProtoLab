@@ -109,3 +109,34 @@ def test_certificate_can_be_removed(client):
     saved = client.delete("/api/settings/certificate").json()
     assert saved["certificate"] is None and saved["api_base"] == "https://llm/v1"
     assert not settings_store.certificate_path().exists()
+
+
+def thinking_model(reasoning, prompt_tokens=None):
+    """Stands for the client of a model that spends `reasoning` tokens before it answers."""
+    from types import SimpleNamespace as NS
+
+    def create(**request):
+        prompt = request["messages"][0]["content"]
+        cut = request["max_tokens"] <= reasoning
+        text = "" if cut else "Rouge" if isinstance(prompt, list) else '{"ok": true}'
+        usage = NS(prompt_tokens=prompt_tokens or max(1, len(prompt) // 4))
+        return NS(choices=[NS(message=NS(content=text), finish_reason="length" if cut else "stop")], usage=usage)
+
+    return NS(chat=NS(completions=NS(create=create)))
+
+
+def test_a_model_that_reasons_passes_the_checks():
+    import settings_api
+
+    for probe in (settings_api._probe_json_mode, settings_api._probe_vision, settings_api._probe_prompt_size):
+        assert probe(thinking_model(300), "gemma4:26b")["ok"], probe
+    for probe in (settings_api._probe_json_mode, settings_api._probe_vision):
+        check = probe(thinking_model(10**6), "gemma4:26b")
+        assert not check["ok"] and "Non vérifié" in check["message"]
+
+
+def test_a_prompt_cut_silently_is_reported():
+    import settings_api
+
+    check = settings_api._probe_prompt_size(thinking_model(0, prompt_tokens=4095), "gemma4:26b")
+    assert not check["ok"] and "longueur de contexte" in check["message"]

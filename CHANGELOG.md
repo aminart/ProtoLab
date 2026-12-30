@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.7.0] — 2026-12-30
+
 ### Ajouté
 - **Le prototype se souvient** : le prénom tapé à la connexion se retrouve dans « Bonjour Camille », l’e-mail dans le compte. « Ajouter au panier » (ou aux favoris) remplit la liste avec la photo et le prix de l’article choisi ; quantités, « Retirer », total, « 2 articles » et pastille du menu suivent, et la commande confirmée vide le panier.
 - **Panier vide, Connexion erreur** : un écran nommé ainsi devient un état de l’écran « Panier » ou « Connexion » et s’affiche au bon moment.
@@ -50,6 +52,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - Un champ vide dans la maquette (sans texte d’exemple) et un champ dupliqué se remplissent.
 - Le message d’erreur d’un champ sans libellé s’affiche sous le champ, plus à l’intérieur.
 - Après une saisie refusée, le premier clic sur un bouton n’est plus perdu : le message d’erreur attend la fin du clic (Essayer, tests et exports).
+- **Test de connexion avec un modèle qui réfléchit** (gemma4, par exemple) : il a la place de répondre, et n’est plus signalé à tort comme incapable de lire les images ou d’écrire du JSON.
+- **Taille de prompt** : le test signale un service qui coupe les longues requêtes sans le dire, comme Ollama quand sa longueur de contexte est trop courte.
 
 ## [0.6.0] — 2026-12-28
 
