@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import ai_activity
 import changes
 import comments_api
 import components_api
@@ -34,11 +35,12 @@ from openai_client import get_missing_settings, get_model_name, is_custom_config
 FRONTEND_DIST = frontend_dist_dir()
 
 app = FastAPI(title="ProtoLab API", version=VERSION)
-for part in (settings_api, user_tests_api, comments_api, compose_api, projects_api, sources_api, figma_api, media_api, library_api,
+for part in (ai_activity, settings_api, user_tests_api, comments_api, compose_api, projects_api, sources_api, figma_api, media_api, library_api,
              prototype_settings_api, tree_api, screens_api, editor_api, data_api, components_api, prototype_api):
     app.include_router(part.router)
 
 app.middleware("http")(changes.name_the_change)
+app.middleware("http")(ai_activity.follow)
 # Added last, so it runs first: a request refused here never reaches the project.
 securite.proteger(app, APP_NAME)
 

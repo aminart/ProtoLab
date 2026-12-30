@@ -415,6 +415,8 @@ Développement de l’interface : `python backend/launcher.py --no-browser` et `
 - **IA locale** : un modèle qui tourne sur le poste (Ollama, LM Studio ou tout serveur compatible OpenAI). Seuls l’URL et le nom du modèle sont demandés ; ni clé, ni certificat, ni proxy ne sont utilisés. Avec Ollama : `http://localhost:11434/v1` ; avec LM Studio : `http://localhost:1234/v1`. Les écrans chargés donnent de longues requêtes : si les réponses ignorent une partie de l’écran, augmentez la longueur de contexte dans l’outil (`OLLAMA_CONTEXT_LENGTH` pour Ollama).
 - **IA d’entreprise** : URL du service compatible OpenAI et modèle (`mistral` par défaut). La clé API (chiffrée avec le compte Windows, ou rangée dans le trousseau sur Mac) et le certificat sont facultatifs, à renseigner si le service les demande.
 
+Pendant une demande, l’app dit ce que fait le modèle et depuis combien de temps, et « Arrêter » l’interrompt (`backend/ai_activity.py`, `frontend/src/lib/aiCalls.ts`). Le délai maximal compte le temps sans aucun signe du modèle, pas la durée de la réponse.
+
 Une clé et un certificat déjà enregistrés sont gardés, sans être utilisés, tant que « IA locale » est choisi. Un fichier `.env` à côté de l’exe est prioritaire (`CUSTOM_AI_KIND` : `local` ou `entreprise`, `CUSTOM_API_BASE`, `CUSTOM_API_KEY`, `CUSTOM_CA_BUNDLE`, `CUSTOM_MODEL`, `CUSTOM_TIMEOUT_SECONDS`, `CUSTOM_MAX_OUTPUT_TOKENS`, `CUSTOM_VISION`).
 
 ### Données

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CircleCheck, Info, Loader2, TriangleAlert, Wand2, X } from "lucide-react";
 import type { Model } from "../../player/types";
+import { AiStopped } from "../../lib/aiCalls";
 import { api } from "../../lib/api";
 import { captureScreens } from "../../lib/capture";
 import type { Issue } from "./readiness";
@@ -67,9 +68,11 @@ export function BatchPanel({ projectId, model, vision, llmReady, onDone, onOpen,
       setProgress({ done: index, total: targets.length, current: screen.name });
       try {
         const image = vision ? (await captureScreens(model, [screen.id]))[screen.id] ?? null : null;
-        const entry = await api.chat(projectId, screen.id, MESSAGE, null, image);
+        const entry = await api.chat(projectId, screen.id, MESSAGE, null, image, "other");
         done.push({ screen: screen.id, name: screen.name, changes: entry.changes.length, reply: entry.reply });
       } catch (error) {
+        // « Arrêter » ends the whole pass, not only this screen.
+        if (error instanceof AiStopped) break;
         done.push({ screen: screen.id, name: screen.name, changes: 0, reply: "", error: (error as Error).message });
       }
       setResults([...done]);

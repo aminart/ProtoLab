@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, PanelLeftOpen, Plus, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
+import { useLatest } from "../lib/aiCalls";
 import { api, downloadExport, downloadReact, downloadReview } from "../lib/api";
 import { plural } from "../lib/files";
 import { captureElement, compareWithReference } from "../lib/capture";
@@ -77,6 +78,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   const [component, setComponent] = useState<string | null>(null);
   // How to work on the screen: shown until something is selected for the first time.
   const [learned, setLearned] = usePersistentState("canvas-learned", false);
+  const [chatFailure, setChatFailure] = useState<{ screen: string; why: string } | null>(null);
   const [history, setHistory] = useState<ChatEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [storedView, storeView] = usePersistentState<ViewId | "react">(`view:${projectId}`, "screens");
@@ -483,18 +485,26 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // The model can take minutes: by then, another screen may be open.
+  const openScreen = useLatest(screenId);
   const send = async (message: string): Promise<boolean> => {
     if (!screenId) return false;
+    const here = () => openScreen.current === screenId;
+    const name = screen?.name ?? "";
     setBusy("chat");
+    setChatFailure(null);
     try {
       const element = vision ? preview.current?.querySelector<HTMLElement>(".pl-root") : null;
       const image = element ? await captureElement(element) : null;
       const entry = await api.chat(projectId, screenId, message, selection?.id ?? null, image);
-      setHistory((items) => [...items, entry]);
+      if (here()) setHistory((items) => [...items, entry]);
+      else toast("info", `« ${name} » : ${entry.reply}`);
       if (entry.changes.length) await reload();
       return true;
     } catch (error) {
-      toast("error", (error as Error).message);
+      const why = (error as Error).message;
+      if (here()) setChatFailure({ screen: screenId, why });
+      else toast("error", `« ${name} » : ${why}`);
       return false;
     } finally {
       setBusy(null);
@@ -844,7 +854,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           <LinkTray model={model} screen={screen} label={labelOf(selection)} target={currentTarget(screen, selection)} over={linkOver} onPick={(target) => void linkTo(target)} onClose={() => setLinking(false)} />
         )}
         {screen?.root && (
-          <ChatDock key={screenId} history={history} selection={selection} onClearSelection={() => choose(null)} onSend={send} onUndo={undo} busy={busy === "chat"} llmReady={llmReady} onSettings={onSettings} />
+          <ChatDock key={screenId} history={history} selection={selection} onClearSelection={() => choose(null)} onSend={send} onUndo={undo} busy={busy === "chat"} failure={chatFailure?.screen === screenId ? chatFailure.why : null} llmReady={llmReady} onSettings={onSettings} />
         )}
       </main>
 

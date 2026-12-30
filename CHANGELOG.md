@@ -4,13 +4,20 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+## [0.8.0] — 2026-12-30
+
 ### Ajouté
+- **Suivre l’IA pendant qu’elle travaille** : chaque demande dit ce que fait le modèle (il se charge ou lit, il réfléchit, il écrit), depuis combien de temps, et si le service ne répond plus. « Arrêter » interrompt aussi le calcul du modèle.
 - **Automatismes expliqués** : un élément qui réagit tout seul dit pourquoi, dans la partie « Automatique » du panneau de droite, avec une case pour le désactiver.
 - **« Automatismes »** dans le menu « … » remplace « Liens automatiques » : une case par famille pour tout le prototype, et les éléments concernés. Les gestes du téléphone s’y règlent aussi.
 - **« Pourquoi ? »** dans Essayer explique ce qui vient de réagir et permet de le désactiver sur place. Absent des tests et des fichiers exportés.
 - Ce qui est désactivé redevient comme dessiné, partout, le reste après un réimport Figma et s’annule.
 
 ### Corrigé
+- **Modèle lent** : une longue réponse n’est plus coupée au bout du délai ni redemandée en silence. Le délai des Paramètres compte désormais le temps sans aucun signe du modèle.
+- **Échec d’une demande** : il reste affiché dans les demandes à l’IA et dit quoi vérifier (service arrêté, modèle introuvable, clé refusée).
+- Le projet reste modifiable pendant que l’IA décrit un écran, écrit un composant ou compare des maquettes.
+- Une réponse qui arrive après un changement d’écran ne s’affiche plus dans les demandes du mauvais écran.
 - **Code React enregistré ou importé** : il s’annule, avec les flèches ou « Annuler » dans le message. L’ancien code n’est plus perdu.
 - Fichier de commentaires : « Léa » donne « commentaires-lea.json », et non plus « commentaires-le-a.json ».
 - Règle mal écrite : le message cite le mot inconnu (« poids »), et non plus son article (« le »).

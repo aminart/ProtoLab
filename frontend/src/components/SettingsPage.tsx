@@ -443,7 +443,7 @@ export function SettingsPage({ onSaved, onLater }: { onSaved: (settings: Connect
             </summary>
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               {!isLocal && modelField}
-              <SettingsField label="Délai maximal (secondes)" htmlFor="timeout" hint={fromEnv("timeout") ? envHint : undefined}>
+              <SettingsField label="Délai maximal (secondes)" htmlFor="timeout" hint={fromEnv("timeout") ? envHint : "Sans aucun signe du modèle. Une longue réponse n’est pas coupée."}>
                 <TextInput id="timeout" type="number" value={timeout} onChange={setTimeoutValue} disabled={fromEnv("timeout")} />
               </SettingsField>
               <label className="flex items-start gap-3 sm:col-span-2">
