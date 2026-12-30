@@ -103,8 +103,70 @@ def test_the_button_of_the_message_only_undoes_its_own_change(client, base):
 
 def test_the_files_go_with_the_history(client, base, monkeypatch):
     monkeypatch.setattr(store, "HISTORY_SIZE", 3)
+    kept = len(_trash(base))  # the React file added above
     client.delete(f"{base}/images")
-    assert len(_trash(base)) == 1
+    assert len(_trash(base)) == kept + 1
     for name in ("A", "B", "C"):
         client.put(f"{base}/profiles", json={"profiles": [{"name": name, "start": None}]})
     assert _trash(base) == []
+
+
+def _save(client, base, *files):
+    answer = client.post(f"{base}/react/files", json={"files": [{"path": path, "source": source, "code": f"// {source}"} for path, source in files]})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _code(client, base):
+    pid = base.rsplit("/", 1)[1]
+    return {path: (item["source"], item["code"]) for path, item in store.read_react(store.load_project(pid)).items()}
+
+
+def test_react_code_replaced_comes_back(client, base):
+    first = _code(client, base)
+    view = client.get(f"{base}/react").json()
+    client.put(f"{base}/react/components/{view['components'][0]['id']}/props", json={"props": [{"name": "tone", "type": "string"}]})
+    before = client.get(f"{base}/react").json()["components"]
+    # « tone » is now typed: what was described by hand is dropped, and must come back. Two files at once, one new.
+    after = _save(client, base, ("Tag.tsx", "export function Tag({ tone }: { tone: string }) { return null }"), ("Puce.tsx", "export function Puce() { return null }"))["components"]
+    second = _code(client, base)
+    _save(client, base, ("Tag.tsx", "export function Tag() { return 3 }"))
+    third = _code(client, base)
+
+    assert client.get(f"{base}/history").json()["undo"][0] == "Code React enregistré"
+    client.post(f"{base}/undo")
+    assert _code(client, base) == second
+    client.post(f"{base}/undo")
+    assert _code(client, base) == first
+    assert client.get(f"{base}/react").json()["components"] == before
+    client.post(f"{base}/redo")
+    assert _code(client, base) == second
+    assert client.get(f"{base}/react").json()["components"] == after
+    client.post(f"{base}/redo")
+    assert _code(client, base) == third
+    client.post(f"{base}/undo")
+    assert _code(client, base) == second
+
+
+def test_react_code_replaced_then_removed_comes_back_step_by_step(client, base):
+    first = _code(client, base)
+    _save(client, base, ("Tag.tsx", "export function Tag() { return 2 }"))
+    second = _code(client, base)
+    client.delete(f"{base}/react/files?path=Tag.tsx")
+    client.post(f"{base}/undo")
+    assert _code(client, base) == second
+    client.post(f"{base}/undo")
+    assert _code(client, base) == first
+
+
+def test_react_code_refused_changes_nothing(client, base):
+    first, undo = _code(client, base), client.get(f"{base}/history").json()["undo"]
+    assert client.post(f"{base}/react/files", json={"files": [{"path": "../x.tsx", "source": "", "code": ""}]}).status_code == 422
+    assert _code(client, base) == first and client.get(f"{base}/history").json()["undo"] == undo
+
+
+def test_the_code_kept_aside_goes_with_the_history(client, base, monkeypatch):
+    monkeypatch.setattr(store, "HISTORY_SIZE", 2)
+    for number in range(4):
+        _save(client, base, ("Tag.tsx", f"export function Tag() {{ return {number} }}"))
+    assert len(_trash(base)) == 2
