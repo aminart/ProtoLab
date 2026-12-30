@@ -30,7 +30,7 @@ def _found(*children):
     return drawn_fields.find(_at(_frame("1:1", "Écran", list(children)), 0))
 
 
-@pytest.mark.parametrize("label, text", [("Adresse e-mail", "paul@example.net"), ("Mot de passe", "••••••••"), ("Prénom *", "Camille"), ("Nom", None)])
+@pytest.mark.parametrize("label, text", [("Adresse e-mail", "lea@exemple.org"), ("Mot de passe", "••••••••"), ("Prénom *", "Camille"), ("Nom", None)])
 def test_a_box_under_its_label(label, text):
     assert _found(_words("a", label, 20, 100), _box("b", 124, text)) == ["b"]
 
@@ -49,11 +49,11 @@ def test_what_is_not_a_field():
     label = _words("a", "Adresse e-mail", 20, 100)
     assert _found(label, _box("b", 124, "Modifier", **CLICK)) == []
     assert _found(label, _box("b", 124, "Envoyer", primaryAxisAlignItems="CENTER")) == []
-    assert _found(label, _box("b", 124, "paul@example.net", fill=WHITE, border=False, visible=False)) == []
+    assert _found(label, _box("b", 124, "lea@exemple.org", fill=WHITE, border=False, visible=False)) == []
     # A step, a message, a value without any box, an empty rectangle, a box far below a text.
     assert _found(_box("b", 124, "Praticien")) == []
     assert _found(_box("b", 124, "Votre rendez-vous est pris")) == []
-    assert _found(label, _words("c", "paul@example.net", 20, 124)) == []
+    assert _found(label, _words("c", "lea@exemple.org", 20, 124)) == []
     assert _found(_box("b", 124)) == []
     assert _found(label, _box("b", 200, "Praticien")) == []
     assert _found(_box("b", 124, "Rechercher un vol", fill=BLACK, border=False)) == []
@@ -62,10 +62,10 @@ def test_what_is_not_a_field():
 def test_one_types_in_it_once_imported(client):
     placed = _put({"id": "r", "name": "Rectangle 1", "type": "RECTANGLE", "fills": [{"type": "SOLID", "color": WHITE}], "strokes": [{"type": "SOLID", "color": GREY}], "strokeWeight": 1}, 20, 224, 300, 44)
     free = _put({"id": "z", "name": "Groupe", "type": "FRAME", "children": [_words("l", "Mot de passe", 20, 200), placed, _words("v", "••••••", 36, 237)]}, 0, 190, 390, 90)
-    pid = _project(client, _export("Clinique", [_at(_frame("1:1", "Connexion", [_words("a", "Adresse e-mail *", 20, 100), _box("b", 124, "paul@example.net"), free]), 0)]))
+    pid = _project(client, _export("Essai", [_at(_frame("1:1", "Connexion", [_words("a", "Adresse e-mail *", 20, 100), _box("b", 124, "lea@exemple.org"), free]), 0)]))
     screen = client.get(f"/api/projects/{pid}/prototype").json()["screens"][0]
     fields = {node["id"]: node["input"] for node in _walk(screen["root"]) if node.get("role") == "input"}
-    assert {key: (item["label"], item["placeholder"]) for key, item in fields.items()} == {"b": ("Adresse e-mail *", "paul@example.net"), "r": ("Mot de passe", "••••••")}
+    assert {key: (item["label"], item["placeholder"]) for key, item in fields.items()} == {"b": ("Adresse e-mail *", "lea@exemple.org"), "r": ("Mot de passe", "••••••")}
     rules = screen["behaviors"]["fields"]
     assert (rules["b"]["format"], rules["b"]["required"]) == ("email", True)
     # Not a field after all: the choice made in ProtoLab wins.

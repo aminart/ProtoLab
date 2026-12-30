@@ -281,7 +281,7 @@ def _auto_lists(root: dict[str, Any], screen: dict[str, Any], harvest: "Harvest"
         if any(SUMMARY.match(normalize(value)) for row in columns for value in row):
             continue  # « Livraison 5 € », « Total 126 € »: the sum of a list, not a list
         if not targets and _is_filter(root, container, columns):
-            continue  # « Tous · Cardiologie · Pédiatrie »: acts on the list beside it (living_data.py)
+            continue  # « Tous · Pneumologie · Pédiatrie »: acts on the list beside it (living_data.py)
         fields: dict[str, str] = {}
         names: list[str] = []
         for index, text in enumerate(template_texts):
@@ -525,7 +525,7 @@ def _bind_screen(screen: dict[str, Any], entity: str, rows: list[dict[str, str]]
             part = None if whole else max((field for field, value in row.items() if _shows(text, value)), key=lambda field: len(row[field]), default=None)
             if whole or part:
                 found[node["id"]] = {"entity": entity, "field": whole or part, "chosen": True, **({"part": row[part]} if part else {})}
-                # « Lundi 4 janvier 2027 à 09:30 » says two of them.
+                # « Lundi 1 mars 2027 à 09:30 » says two of them.
                 others = [field for field, value in row.items() if part and field != part and value != row[part] and (_shows(text, value) or re.fullmatch(r"\d{1,2}[:h]\d{2}", value) and value in text)]
                 if others:
                     found[node["id"]]["parts"] = [{"field": field, "part": row[field]} for field in others]

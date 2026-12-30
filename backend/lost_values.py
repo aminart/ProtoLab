@@ -29,7 +29,7 @@ def _is_date(text: str) -> bool:
 
 
 def _day(example: str, near: list[str]) -> str | None:
-    """« Lun. », « 04 » above the slot: written as the example, « Mardi 5 janvier 2027 »."""
+    """« Mar. », « 02 » above the slot: written as the example, « Mardi 2 mars 2027 »."""
     whole = next((text for text in near if _is_date(text)), None)
     if whole:
         return whole
@@ -117,7 +117,7 @@ def restore(payload: Any) -> int:
     for entry in payload["nodes"].values():
         if isinstance(entry, dict) and isinstance(entry.get("document"), dict):
             visit(entry["document"], [])
-    # « Dr Martin · Médecine générale » also sets the reason of the visit: the known value that speaks of it.
+    # « Dr Martin · Chirurgie générale » also sets the reason of the visit: the known value that speaks of it.
     for action, clicked in left:
         known = {value: _words(value) for value in [examples[str(action["variableId"])], *seen.get(str(action["variableId"]), [])]}
         common = set.intersection(*known.values()) if len(known) > 1 else set()

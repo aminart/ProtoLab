@@ -36,14 +36,14 @@ def _visit(node_id, what, when, who):
 
 
 def screens():
-    chips = _box("1:20", "Filtres", _chip("1:21", "Tous", True), _chip("1:22", "Cardiologie"), _chip("1:23", "Dermatologie"), layoutMode="HORIZONTAL")
-    doctors = _box("1:40", "Annuaire", _click(_doctor("1:41", "Dr Alice Morel", "Cardiologie", "Lyon"), "3:1"), _doctor("1:42", "Dr Karim Haddad", "Dermatologie", "Paris"),
-                   _doctor("1:43", "Dr Paul Girard", "Cardiologie", "Nantes"))
+    chips = _box("1:20", "Filtres", _chip("1:21", "Tous", True), _chip("1:22", "Pneumologie"), _chip("1:23", "Dermatologie"), layoutMode="HORIZONTAL")
+    doctors = _box("1:40", "Annuaire", _click(_doctor("1:41", "Dr Alice Morel", "Pneumologie", "Lyon"), "3:1"), _doctor("1:42", "Dr Karim Haddad", "Dermatologie", "Paris"),
+                   _doctor("1:43", "Dr Paul Girard", "Pneumologie", "Nantes"))
     search = _box("1:10", "Zone", _text("1:11", "Texte", "Rechercher un praticien"), strokes=_paint(0.8, 0.8, 0.8), strokeWeight=1, paddingTop=12, paddingBottom=12, paddingLeft=12,
                   absoluteBoundingBox={"x": 0, "y": 60, "width": 350, "height": 44}, layoutSizingHorizontal="FILL")
     order = _box("1:30", "Tri", _text("1:31", "Texte", "Trier par : Nom"))
-    visits = _box("2:10", "Mes visites", _visit("2:11", "Bilan annuel", "Mardi 12 janvier 2027", "Dr Paul Girard"), _visit("2:12", "Contrôle", "Lundi 4 janvier 2027", "Dr Karim Haddad"))
-    head = _box("4:20", "Carte", _text("4:21", "Titre", "PROCHAINE VISITE"), _text("4:22", "Quoi", "Contrôle"), _text("4:23", "Quand", "Lundi 4 janvier 2027 avec Dr Karim Haddad"),
+    visits = _box("2:10", "Mes visites", _visit("2:11", "Bilan annuel", "Mardi 9 mars 2027", "Dr Paul Girard"), _visit("2:12", "Contrôle", "Lundi 1 mars 2027", "Dr Karim Haddad"))
+    head = _box("4:20", "Carte", _text("4:21", "Titre", "PROCHAINE VISITE"), _text("4:22", "Quoi", "Contrôle"), _text("4:23", "Quand", "Lundi 1 mars 2027 avec Dr Karim Haddad"),
                 _click(_button("4:24", "Voir"), "2:1"), fills=_paint(1, 1, 1), cornerRadius=12, paddingTop=16, paddingLeft=16, paddingBottom=16)
     return [
         _at(_frame("1:1", "Annuaire", [_text("1:2", "Titre", "Annuaire"), search, chips, order, _text("1:35", "Nombre", "3 praticiens trouvés"), doctors]), 0),
@@ -67,7 +67,7 @@ def test_the_list_is_searched_filtered_and_ordered(client):
     query = behaviors["queries"]["1:40"]
     assert query["search"] == "1:10" and query["sorter"] == "1:30"
     assert query["chips"] == {"field": "specialite", "active": "1:21", "options": [
-        {"node": "1:21", "value": None}, {"node": "1:22", "value": "Cardiologie"}, {"node": "1:23", "value": "Dermatologie"}]}
+        {"node": "1:21", "value": None}, {"node": "1:22", "value": "Pneumologie"}, {"node": "1:23", "value": "Dermatologie"}]}
     assert behaviors["bindings"]["1:35"] | {"entity": ""} == {"entity": "", "field": "", "aggregate": "count", "part": "3", "live": True, "shown": "1:40"}
 
 
@@ -76,7 +76,7 @@ def test_the_card_shows_the_next_item(client):
     assert home["digests"] == {"4:20": {"entity": "mes_visites", "which": "next"}}
     assert home["bindings"]["4:22"] == {"entity": "mes_visites", "digest": "4:20", "field": "nom"}
     when = home["bindings"]["4:23"]
-    assert when["part"] == "Lundi 4 janvier 2027" and [item["part"] for item in when["parts"]] == ["Dr Karim Haddad"]
+    assert when["part"] == "Lundi 1 mars 2027" and [item["part"] for item in when["parts"]] == ["Dr Karim Haddad"]
     # « 2 visites prévues », on another screen than the list.
     assert home["bindings"]["4:30"]["aggregate"] == "count" and "shown" not in home["bindings"]["4:30"]
 
@@ -110,4 +110,4 @@ def test_rules_gestures_and_calculations_are_kept(client):
 
 
 def test_words_that_look_alike():
-    assert living_data._same("Terminées", "terminé") and living_data._same("Cardiologies", "Cardiologie") and not living_data._same("Cardiologie", "Neurologie")
+    assert living_data._same("Terminées", "terminé") and living_data._same("Pneumologies", "Pneumologie") and not living_data._same("Pneumologie", "Neurologie")
