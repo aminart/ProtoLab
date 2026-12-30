@@ -30,26 +30,26 @@ def mark(client, pid, screen, node, on=True):
 
 
 def test_unnamed_box_becomes_a_field_and_stays_after_an_import(client, mockup):
-    pid, sent = project(client, mockup, [anonymous("Nom", "Votre nom", 80), anonymous("Ville", "Votre ville", 170), anonymous("Code", "", 260)])
+    pid, sent = project(client, mockup, [anonymous("Repas", "Couscous", 80), anonymous("Boisson", "Limonade", 170), anonymous("Menu", "", 260)])
     screen, nodes = only(client, pid)
     assert not any(node.get("role") for node in nodes.values())
     # The text was selected: the box around it is the field.
-    assert mark(client, pid, screen, "Nom:text").json() == {"node": "Nom:box"}
-    assert mark(client, pid, screen, "Code:box").status_code == 200
+    assert mark(client, pid, screen, "Repas:text").json() == {"node": "Repas:box"}
+    assert mark(client, pid, screen, "Menu:box").status_code == 200
     send(client, pid, sent)
     screen, nodes = only(client, pid)
-    assert nodes["Nom:box"]["role"] == "input"
-    assert nodes["Nom:box"]["input"] == {"box": "Nom:box", "valueText": "Nom:text", "placeholder": "Votre nom", "label": "Nom", "multiline": False}
-    assert nodes[nodes["Code:box"]["input"]["valueText"]]["type"] == "text"
-    assert "« Nom » devient un champ" in screen["layout_changes"]
+    assert nodes["Repas:box"]["role"] == "input"
+    assert nodes["Repas:box"]["input"] == {"box": "Repas:box", "valueText": "Repas:text", "placeholder": "Couscous", "label": "Repas", "multiline": False}
+    assert nodes[nodes["Menu:box"]["input"]["valueText"]]["type"] == "text"
+    assert "« Repas » devient un champ" in screen["layout_changes"]
     # A group of fields is a form, not a list of data.
     assert not screen["groups"]
-    client.put(f"/api/projects/{pid}/texts/{screen['id']}", json={"node": "Nom:text", "text": "Marie"})
-    assert only(client, pid)[1]["Nom:box"]["input"]["placeholder"] == "Marie"
+    client.put(f"/api/projects/{pid}/texts/{screen['id']}", json={"node": "Repas:text", "text": "Marie"})
+    assert only(client, pid)[1]["Repas:box"]["input"]["placeholder"] == "Marie"
     exported = client.get(f"/api/projects/{pid}/export-react")
     assert exported.status_code == 200
-    mark(client, pid, screen, "Nom:box", False)
-    assert not only(client, pid)[1]["Nom:box"].get("role")
+    mark(client, pid, screen, "Repas:box", False)
+    assert not only(client, pid)[1]["Repas:box"].get("role")
 
 
 def test_text_alone_and_its_example(client, mockup):

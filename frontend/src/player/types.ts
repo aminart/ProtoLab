@@ -192,11 +192,61 @@ export interface Condition {
   profiles?: string[];
 }
 
+/** Rows a designer drew one by one: each keeps its drawing and shows a record. */
+export interface TableRow {
+  node: string;
+  /** The record it shows; none for « created ». */
+  record?: string;
+  /** The columns each text shows, joined by « · ». */
+  cells: Record<string, string[]>;
+  /** What is drawn in each column. */
+  values: Record<string, string>;
+  /** The Figma variable that shows or hides the row, and those of what opens inside it. */
+  visible: string | null;
+  inner: string[];
+  /** The row of what the visitor makes: the variable each column shows. */
+  created?: Record<string, string>;
+}
+
+export interface TableBinding {
+  entity: string;
+  rows: TableRow[];
+}
+
+/** A card drawn for one record (« Prochain rendez-vous »): the next one or the last one of its table. */
+export interface Digest {
+  entity: string;
+  which: "next" | "last";
+  /** The card drawn for when there is none. */
+  instead?: string;
+}
+
+/** What acts on a list beside it: a search field, chips, « Trier par », the headings of the columns. */
+export interface Query {
+  search?: string;
+  chips?: { field: string; active: string | null; options: { node: string; value: string | null }[] };
+  sorter?: string;
+  headers?: Record<string, string>;
+  sort?: { field: string; order: "asc" | "desc" };
+}
+
+/** What a finger does on an element, besides a tap. */
+export interface GestureAction { type: "navigate" | "back" | "delete"; target: string | null }
+export type Gestures = Partial<Record<"left" | "right" | "hold", GestureAction>>;
+
 export interface TextBinding {
+  /** « calcul »: worked out from a formula written in French (rules.ts). */
+  formula?: string;
+  /** Shows the record of this card (Digest). */
+  digest?: string;
+  /** count: what the list of this screen shows now, searched and filtered. */
+  shown?: string;
   entity: string;
   field: string;
   /** The value replaces only this part of the text (« Marie » in « Bonjour Marie »). */
   part?: string;
+  /** The other values the same text shows (« lundi 4 à 9:30 »). */
+  parts?: { field: string; part: string }[];
   /** Read in the mockup of a detail: shown as drawn until an item of the list is chosen. */
   chosen?: boolean;
   /** Number of items, or total of a numeric field. */
@@ -225,8 +275,14 @@ export interface Behaviors {
   fields?: Record<string, FieldRule>;
   actions?: Record<string, Action>;
   lists?: Record<string, ListBinding>;
+  tables?: Record<string, TableBinding>;
   bindings?: Record<string, TextBinding>;
   visibility?: Record<string, Condition>;
+  /** Sentences read at the click, in order (rules.ts). */
+  rules?: Record<string, { lines: string[] }>;
+  gestures?: Record<string, Gestures>;
+  queries?: Record<string, Query>;
+  digests?: Record<string, Digest>;
   /** Photos that follow the item chosen in a list: the image of each item of the mockup. */
   pictures?: Record<string, { entity: string; refs: (string | null)[]; originals: Record<string, unknown>[] }>;
 }
@@ -324,6 +380,8 @@ export interface Model {
   seed: Record<string, DataRecord[]>;
   /** Lists filled during the test (the basket): empty, unless the test starts on them. */
   starts_empty?: string[];
+  /** Figma variables that say what became of a row (cancelled, booked): they last as long as the data. */
+  lasting?: string[];
   theme: Theme;
   /** Test profiles (requester, manager…). */
   profiles?: Profile[];
@@ -334,7 +392,7 @@ export interface Model {
   /** The families the layers ask for, and the font files the project or the app gives for them. */
   font_families?: string[];
   fonts?: { family: string; weight: string; style: string; url: string }[];
-  settings?: { transition: TransitionKind; loading: boolean; loading_ms: number };
+  settings?: { transition: TransitionKind; loading: boolean; loading_ms: number; gestures?: boolean };
   variables?: Variable[];
   /** Figma variables: value in each mode (aliases as { var }), and their collections (modes). */
   figma_variables?: Record<string, { name: string; type: string; collection: string; values: Record<string, unknown> }>;

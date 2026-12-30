@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Database, Info, RotateCcw, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Database, Info, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ProjectOverview } from "../../lib/types";
@@ -37,17 +37,17 @@ function textOf(root: PNode | null | undefined, id: string): string {
 }
 
 /** A name you can change in place: saved when you leave the field. */
-function Rename({ value, label, onCommit, className = "" }: { value: string; label: string; onCommit: (value: string) => void; className?: string }) {
+function Rename({ value, label, onCommit, className = "", empty = false }: { value: string; label: string; onCommit: (value: string) => void; className?: string; /** May be left empty: the cell of a table. */ empty?: boolean }) {
   return (
     <input
       key={value}
       defaultValue={value}
       aria-label={label}
-      title="Cliquez pour renommer"
+      title={empty ? undefined : "Cliquez pour renommer"}
       className={`min-w-0 rounded border border-transparent bg-transparent px-1 hover:border-line-strong focus:border-accent focus:bg-surface focus:outline-none ${className}`}
       onBlur={(event) => {
         const next = event.target.value.trim();
-        if (next && next !== value) onCommit(next);
+        if ((next || empty) && next !== value) onCommit(next);
       }}
       onKeyDown={(event) => event.key === "Enter" && (event.target as HTMLInputElement).blur()}
     />
@@ -58,6 +58,84 @@ function show(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "oui" : "non";
   return String(value);
+}
+
+const SHOWN = 8;
+
+/** The records of an object, changed in place: a cell when one leaves it, a row added or removed at once. */
+function RecordsTable({ entity, records: saved, busy, onRename, onWrite }: { entity: Entity; records: DataRecord[]; busy: boolean; onRename: (field: string, label: string) => void; onWrite: (records: Record<string, unknown>[]) => Promise<unknown> }) {
+  // What is typed quickly from cell to cell is saved in order, each time with what came before.
+  const [records, setRecords] = useState(saved);
+  const latest = useRef(saved);
+  const waiting = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    if (waiting.current) return;
+    latest.current = saved;
+    setRecords(saved);
+  }, [saved]);
+  const write = (change: (records: DataRecord[]) => DataRecord[]) => {
+    const next = change(latest.current);
+    latest.current = next;
+    setRecords(next);
+    waiting.current += 1;
+    queue.current = queue.current.then(() => {
+      waiting.current -= 1;
+      return onWrite(next);
+    });
+  };
+  const [all, setAll] = useState(false);
+  const shown = all ? records : records.slice(0, SHOWN);
+  const add = () => {
+    // Filled like the last one: it shows at once in the mockup, one changes what differs.
+    const first = entity.fields.find((field) => field.type === "text" || field.type === "long_text");
+    setAll(true);
+    write((rows) => [...rows, { ...rows[rows.length - 1], ...(first ? { [first.name]: "Nouveau" } : {}), id: `${entity.name}_n${Date.now().toString(36)}` }]);
+  };
+  return (
+    <>
+      <div className="overflow-x-auto rounded-lg border border-line">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-surface-2 text-xs text-ink-muted">
+            <tr>
+              {entity.fields.map((field) => (
+                <th key={field.name} className="px-1 py-1.5 font-medium">
+                  <Rename value={field.label} label={`Nom de la colonne ${field.label}`} className="w-full font-medium text-ink-body" onCommit={(label) => onRename(field.name, label)} />
+                </th>
+              ))}
+              <th className="w-10"><span className="sr-only">Supprimer</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((record, index) => (
+              <tr key={record.id} className="border-t border-line">
+                {entity.fields.map((field) => (
+                  <td key={field.name} className="min-w-[120px] px-1 py-1">
+                    <Rename value={record[field.name] === null || record[field.name] === undefined ? "" : show(record[field.name])} label={`${field.label}, ligne ${index + 1}`} empty className="w-full py-0.5 text-ink-body"
+                      onCommit={(value) => write((rows) => rows.map((item) => (item.id === record.id ? { ...item, [field.name]: value } : item)))} />
+                  </td>
+                ))}
+                <td className="px-1 text-right">
+                  <button type="button" className="nn-icon-btn h-8 w-8 disabled:opacity-40" disabled={busy || records.length < 2} aria-label={`Supprimer la ligne ${index + 1}`} title="Supprimer la ligne"
+                    onClick={() => write((rows) => rows.filter((item) => item.id !== record.id))}>
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center gap-4">
+        <button type="button" className="flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-ink disabled:opacity-40" disabled={busy} onClick={add}>
+          <Plus className="h-4 w-4" aria-hidden /> Ajouter une ligne
+        </button>
+        {!all && records.length > SHOWN && (
+          <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setAll(true)}>Voir {plural(records.length - SHOWN, "autre ligne", "autres lignes")}</button>
+        )}
+      </div>
+    </>
+  );
 }
 
 /**
@@ -88,7 +166,10 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
     return {
       screen,
       fields: Object.entries(behaviors.fields ?? {}).map(([id, rule]) => ({ id, label: textOf(screen.root, id), rule })),
-      lists: Object.entries(behaviors.lists ?? {}).map(([id, list]) => ({ id, list })),
+      lists: [
+        ...Object.entries(behaviors.lists ?? {}).map(([id, list]) => ({ id, entity: list.entity, fields: Object.values(list.fields), target: list.target })),
+        ...Object.entries(behaviors.tables ?? {}).map(([id, table]) => ({ id, entity: table.entity, fields: Object.keys(table.rows[0]?.values ?? {}), target: null })),
+      ],
       shown: Object.entries(behaviors.bindings ?? {}).filter(([, binding]) => !binding.aggregate),
       sends: Object.entries(behaviors.actions ?? {}).filter(([, action]) => action.type === "submit").map(([id, action]) => ({ id, label: textOf(screen.root, id), action })),
     };
@@ -96,6 +177,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
 
   const names = new Map(model.screens.map((screen) => [screen.id, screen.name]));
   const entities: Entity[] = model.entities;
+  const labels = new Map(entities.map((entity) => [entity.name, entity]));
 
   return (
     <div className="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-4 py-6 sm:px-7">
@@ -103,7 +185,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
         <div>
           <h1 className="text-[26px] font-bold text-ink">Données et saisie</h1>
           <p className="mt-1 max-w-[640px] text-sm leading-normal text-ink-muted">
-            Rien à préparer dans Figma : ProtoLab repère seul les champs, les boutons qui valident et les listes. Renommez ici les données,
+            Rien à préparer dans Figma : ProtoLab repère seul les champs, les boutons qui valident et les listes. Modifiez ici les données,
             et réglez le reste en cliquant sur un élément de l’écran.
           </p>
         </div>
@@ -142,13 +224,13 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
         </div>
         {!entities.length ? (
           <p className="text-sm leading-normal text-ink-muted">
-            Aucune liste repérée pour l’instant. ProtoLab reconnaît une liste quand des éléments identiques se répètent et ne diffèrent que par
+            Aucune liste repérée pour l’instant. ProtoLab reconnaît une liste quand des éléments semblables se répètent et diffèrent par
             leurs textes. Vous pouvez aussi importer un tableau ci-dessous.
           </p>
         ) : (
           entities.map((entity) => {
             const records: DataRecord[] = model.seed[entity.name] ?? [];
-            const origin = fromImport.has(entity.name) ? "généré ou importé" : "valeurs de la maquette";
+            const origin = fromImport.has(entity.name) ? "modifié, généré ou importé" : "valeurs de la maquette";
             return (
               <div key={entity.name} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -170,33 +252,13 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                     </button>
                   )}
                 </div>
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-surface-2 text-xs text-ink-muted">
-                      <tr>
-                        {entity.fields.map((field) => (
-                          <th key={field.name} className="px-2 py-1.5 font-medium">
-                            <Rename
-                              value={field.label}
-                              label={`Nom de la colonne ${field.label}`}
-                              className="w-full max-w-[160px] font-medium text-ink-body"
-                              onCommit={(label) => void run(`label:${entity.name}`, () => api.renameData(project.id, entity.name, { fields: { [field.name]: label } }))}
-                            />
-                            <span className="px-1 font-normal text-ink-subtle">{field.type}</span>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {records.slice(0, 8).map((record) => (
-                        <tr key={record.id} className="border-t border-line">
-                          {entity.fields.map((field) => <td key={field.name} className="px-3 py-1.5 text-ink-body">{show(record[field.name])}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {records.length > 8 && <p className="text-xs text-ink-subtle">… et {plural(records.length - 8, "autre", "autres")}.</p>}
+                <RecordsTable
+                  entity={entity}
+                  records={records}
+                  busy={busy !== null}
+                  onRename={(field, label) => void run(`label:${entity.name}`, () => api.renameData(project.id, entity.name, { fields: { [field]: label } }))}
+                  onWrite={(next) => run(`write:${entity.name}`, () => api.writeData(project.id, entity.name, next))}
+                />
               </div>
             );
           })
@@ -224,9 +286,9 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
                   {rule.required ? ", obligatoire" : ""}
                 </li>
               ))}
-              {lists.map(({ id, list }) => (
+              {lists.map(({ id, ...list }) => (
                 <li key={id}>
-                  Liste de <b className="font-medium">{list.entity}</b> ({Object.values(list.fields).join(", ")})
+                  Liste de <b className="font-medium">{labels.get(list.entity)?.label ?? list.entity}</b> ({list.fields.map((name) => labels.get(list.entity)?.fields.find((field) => field.name === name)?.label ?? name).join(", ")})
                   {list.target ? ` → un élément relié à « ${names.get(list.target) ?? list.target} »` : ""}
                 </li>
               ))}

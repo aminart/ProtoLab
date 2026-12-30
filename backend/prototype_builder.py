@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from ai_enrichment import KINDS
 from context_reader import ContextDocument, normalize, read_context
 from figma_reader import repeat_groups
 from figma_reader import Converter, FigmaError, Report, convert_screen, default_page_id, iter_nodes, list_pages, load_figma
@@ -25,6 +26,7 @@ import editable
 import figma_data
 import fonts
 import free_screens
+import living_data
 import react_components
 import layout as layout_ops
 import memory
@@ -34,6 +36,8 @@ from wording import plural
 
 MODEL_VERSION = 1
 FIGMA_ONLY_MODULE = {"id": "_figma", "title": "Écrans Figma hors du flow"}
+# Where a prototype starts, when neither Figma nor the user says it.
+ENTRANCES = {"connexion", "se connecter", "authentification", "identification", "login", "log in", "sign in", "splash", "splash screen", "bienvenue", "welcome"}
 NAME_NOISE = re.compile(r"^(ecran|screen|page|vue|view|frame)\s+|\s+(v\d+|version \d+|copy|copie|final|ok)$")
 
 
@@ -281,7 +285,9 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     active_ids = {screen["id"] for screen in active}
     result.start = (
         start_override if start_override in active_ids else result.structure.get("start") if result.structure.get("start") in active_ids
-        else (active[0]["id"] if active else None)
+        else next((screen["id"] for screen in active if screen.get("frame") in (project.get("figma_flows") or [])), None)
+        or next((screen["id"] for screen in active if screen["kind"] == "figma" and normalize(screen["name"]) in ENTRANCES), None)
+        or (active[0]["id"] if active else None)
     )
     _complete_mockups(project, result, global_library)
     _coherence(result)
@@ -512,10 +518,12 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "states": [state for state in screen.get("states") or [] if state["id"] in active_ids],
             **({"state_of": screen["state_of"]} if screen.get("state_of") else {}),
             **({"free": frame["free"]} if frame.get("free") else {}),
-            "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in ("fields", "actions", "lists", "bindings", "visibility")},
+            "behaviors": {key: value for key, value in (behaviors.get(screen["id"]) or {}).items() if key in KINDS},
         })
     # Data and fields read in the Figma layers ({{…}}, lists, labels): the base the behaviours set in ProtoLab refine.
-    figma_entities, figma_seed = figma_data.apply(screens, analysis, bool(project.get("direct")))
+    figma_variables, figma_collections = figma_data.variables_model(project)
+    lasting: list[str] = []
+    figma_entities, figma_seed = figma_data.apply(screens, analysis, bool(project.get("direct")), figma_variables, lasting)
     starts_empty: list[str] = []
     if project.get("direct"):
         # What one types, chooses or adds is found again further on; « Panier vide » is a state of « Panier ».
@@ -523,6 +531,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             memory.pair_states(screens)
         known = {entity["name"] for entity in analysis.get("entities") or []}
         starts_empty = [name for name in memory.apply(screens, behaviors) if name not in known]
+        living_data.apply(screens, (analysis.get("entities") or []) + figma_entities, {**figma_seed, **(analysis.get("seed") or {})}, lasting, figma_variables, behaviors)
     modules = [
         {"id": module["id"], "title": module["title"], "screens": [sid for sid in module["screens"] if any(s["id"] == sid for s in screens)]}
         for module in result.modules
@@ -552,7 +561,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         "start": result.start,
         "modules": [module for module in modules if module["screens"]],
         "screens": screens,
-        "entities": figma_data.apply_labels((analysis.get("entities") or []) + figma_entities, project.get("data_labels") or {}),
+        "entities": figma_data.apply_labels(figma_data.drawn_tables.in_order((analysis.get("entities") or []) + figma_entities, screens), project.get("data_labels") or {}),
         "seed": {**figma_seed, **(analysis.get("seed") or {})},
         "theme": theme_from([project.get("library"), global_library]),
     }
@@ -561,10 +570,13 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         model["starts_empty"] = starts_empty
     # The components as set in ProtoLab: the variant of each state, the animation, the changes of look.
     model["components"] = model_components(component_catalog(model, project.get("components")))
-    model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, **(project.get("prototype") or {})}
+    model["settings"] = {"transition": "slide", "loading": True, "loading_ms": 800, "gestures": True, **(project.get("prototype") or {})}
     model["variables"] = project.get("variables") or []
     # Figma variables (set variable, conditions, texts and colours bound to them, modes).
-    model["figma_variables"], model["figma_collections"] = figma_data.variables_model(project)
+    model["figma_variables"], model["figma_collections"] = figma_variables, figma_collections
+    if lasting:
+        # What became of a row (cancelled, booked): kept with the data, until « Réinitialiser ».
+        model["lasting"] = lasting
     # Fields whose typed value a text can show (« shows what was typed in … »).
     model["typed_fields"] = figma_data.typed_fields(model["screens"])
     # The other format of a screen (desktop beside mobile): same links and behaviours, by layer names.

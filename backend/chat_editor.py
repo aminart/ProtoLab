@@ -13,12 +13,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from ai_enrichment import MAX_SPEC_CHARS, clean_analysis, clean_behaviors, slug
+from ai_enrichment import KINDS, MAX_SPEC_CHARS, clean_analysis, clean_behaviors, slug
 from figma_reader import iter_nodes, outline, repeat_groups
 from openai_client import complete_json
 from wording import plural
 
-KINDS = ("fields", "actions", "lists", "bindings", "visibility")
 HISTORY_LIMIT = 200
 MAX_RECORDS = 40
 
@@ -83,12 +82,24 @@ def _describe(kind: str, value: dict[str, Any] | None, label: str, screens: dict
             extra.append(f"triée par {value['sort']['field']}" + (" décroissant" if value["sort"]["order"] == "desc" else ""))
         return (f"Liste « {label} » remplie par {value.get('entity')}" + (f", clic → {screens.get(value['target'], value['target'])}" if value.get("target") else "")
                 + (f" ({', '.join(extra)})" if extra else ""))
+    if kind == "bindings" and value.get("entity") == "calcul":
+        return f"Texte « {label} » affiche {value['formula']}"
     if kind == "bindings":
         if value.get("aggregate") == "count":
             return f"Texte « {label} » affiche le nombre de {value.get('entity')}" + (" (filtré)" if value.get("where") else "")
         if value.get("aggregate") == "sum":
             return f"Texte « {label} » affiche le total de {value.get('entity')}.{value.get('field')}"
         return f"Texte « {label} » affiche {value.get('entity')}.{value.get('field')}"
+    if kind == "rules":
+        return f"Règle de « {label} » : " + " ; ".join(value["lines"])
+    if kind == "gestures":
+        words = {"left": "balayé vers la gauche", "right": "balayé vers la droite", "hold": "appuyé longtemps"}
+        does = {"back": "revient", "delete": "supprime la ligne"}
+        return f"« {label} » " + ", ".join(f"{words[name]} : {does.get(item['type']) or 'mène à ' + screens.get(item['target'], '')}" for name, item in value.items())
+    if kind == "queries":
+        return f"Liste « {label} » : " + ", ".join(filter(None, [
+            ("avec recherche" if value["search"] else "sans recherche") if "search" in value else "",
+            f"triée par {value['sort']['field']}" + (" décroissant" if value["sort"]["order"] == "desc" else "") if value.get("sort") else ""]))
     if kind == "visibility":
         parts = []
         if value.get("field"):
@@ -180,6 +191,7 @@ Réponds avec ce JSON, en n’y mettant que ce que la demande change (tableaux v
   "lists": [{{"container": "<id d’un conteneur répété>", "entity": "<objet>", "fields": {{"<id d’un texte du premier élément>": "<champ>"}}, "target": "<id de l’écran ouvert au clic, ou null>", "search": "<id d’un INPUT de recherche ou null>", "filters": [{{"node": "<id d’un élément cliquable>", "field": "<champ>", "op": "==", "value": "…"}}], "sort": {{"field": "<champ>", "order": "asc|desc"}}}}],
   "bindings": [{{"node": "<id d’un TEXTE>", "entity": "<objet>", "field": "<champ>", "aggregate": null, "where": null}}],
   "visibility": [{{"node": "<id>", "entity": "<objet ou null>", "field": "<champ ou null>", "op": "==", "value": "…", "profiles": []}}],
+  "rules": [{{"node": "<id d’un élément cliquable>", "lines": ["Si le motif est Suivi et le montant > 500, alors aller à Confirmation"]}}],
   "remove": ["<id d’un calque dont il faut retirer le comportement>"],
   "entities": [{{"name": "demande", "label": "Demande", "fields": [{{"name": "objet", "label": "Objet", "type": "text"}}]}}],
   "seed": {{"demande": [{{"id": "demande_1", "objet": "…"}}]}}
@@ -191,6 +203,7 @@ Règles :
 - Une liste peut avoir un champ de recherche ("search"), des filtres qu’un clic active ou désactive ("filters") et un ordre ("sort").
 - Un texte peut afficher un nombre d’éléments ("aggregate": "count", "where" facultatif) ou un total ("aggregate": "sum" sur un champ numérique).
 - "visibility" n’affiche un calque que si une condition est vraie : sur un champ de l’élément choisi (ou de l’élément de la liste), et/ou pour certains profils de test (identifiants listés ci-dessus).
+- "rules" : des phrases lues au clic, dans l’ordre, sur ce qui est saisi (libellé du champ), les variables et les données : « Si <nom> est|n’est pas|contient|>|<|est vide <valeur> et|ou …, alors aller à <écran>|afficher « message »|<variable> = <calcul>, sinon … ». À préférer pour plusieurs conditions ou un calcul.
 - N’importe quel calque peut recevoir une action (bouton, carte, icône, lien texte) ; un clic sur un élément d’une liste ouvre "target" de la liste avec cet élément.
 - "entities" et "seed" seulement pour créer ou modifier des données : au plus {MAX_RECORDS} éléments, réalistes et en français, chacun avec un "id".
 - N’écris dans "reply" que ce que contiennent les tableaux de ta réponse : sans changement dedans, ne dis jamais que c’est fait.
@@ -434,7 +447,7 @@ def set_behavior(project: dict[str, Any], screen: dict[str, Any], root: dict[str
         known = (project.get("analysis") or {}).get("entities") or []
         # Objects read in the mockups, and « saisie » (what was typed), count too.
         entities = known + [entity for entity in extra_entities or [] if entity["name"] not in {item["name"] for item in known}]
-        item = {**value, ("container" if kind == "lists" else "node"): key}
+        item = {**value, ("container" if kind in ("lists", "queries") else "node"): key}
         cleaned, dropped = clean_behaviors({kind: [item]}, root, entities, set(names), {p["id"] for p in project.get("profiles") or []},
                                            {v["name"]: v for v in project.get("variables") or []})
         after = cleaned[kind].get(key)

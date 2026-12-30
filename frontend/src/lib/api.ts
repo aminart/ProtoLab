@@ -1,7 +1,7 @@
 import type { FileKind } from "./importFolder";
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, AutowireView, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, ReviewComment, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -124,6 +124,7 @@ export const api = {
   removeBehavior: (id: string, screenId: string, kind: string, key: string) =>
     request<ChatEntry>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors/${kind}/${encodeURIComponent(key)}`, undefined, "DELETE"),
   uploadData: (id: string, files: File[]) => uploadMany<{ analysis: AnalysisSummary | null; import_errors: ImportError[] }>(`${project(id)}/data`, files),
+  writeData: (id: string, entity: string, records: Record<string, unknown>[]) => request<{ records: { id: string }[] }>(`${project(id)}/data/${encodeURIComponent(entity)}`, { records }, "PUT"),
   deleteData: (id: string, entity: string) => request<{ analysis: AnalysisSummary | null }>(`${project(id)}/data/${encodeURIComponent(entity)}`, undefined, "DELETE"),
   uploadLibrary: (id: string, files: File[]) => uploadMany<ProjectOverview>(`${project(id)}/library`, files),
   deleteLibraryFile: (id: string, fileId: string) => request<ProjectOverview>(`${project(id)}/library/files/${fileId}`, undefined, "DELETE"),
@@ -195,6 +196,9 @@ export const api = {
   sessions: (id: string, testId: string) => request<SessionSummary[]>(`${project(id)}/tests/${testId}/sessions`),
   synthesis: (id: string, testId: string) => request<Synthesis>(`${project(id)}/tests/${testId}/synthesis`),
   /** The files sent back by the participants. */
+  comments: (id: string) => request<{ comments: ReviewComment[] }>(`${project(id)}/comments`),
+  importComments: (id: string, files: File[]) => uploadMany<{ comments: ReviewComment[]; added: number; import_errors: ImportError[] }>(`${project(id)}/comments`, files),
+  changeComment: (id: string, comment: { file: string; id: string }, change: { done?: boolean; removed?: boolean }) => request<{ comments: ReviewComment[] }>(`${project(id)}/comments/${comment.file}/${comment.id}`, change, "PATCH"),
   importResults: (id: string, files: File[]) => uploadMany<{ imported: { session: string; test: string; test_name: string; participant: string }[]; import_errors: ImportError[] }>(`${project(id)}/results`, files),
   session: (id: string, sessionId: string) => request<TestSession>(`${project(id)}/sessions/${sessionId}`),
   freshness: (id: string, testId: string) => request<{ changed: boolean }>(`${project(id)}/tests/${testId}/freshness`),
@@ -212,6 +216,11 @@ export async function downloadExport(id: string, versionId?: string): Promise<vo
 /** The test of a participant, as one file to send. */
 export async function downloadTest(id: string, testId: string): Promise<void> {
   await download(`${project(id)}/tests/${testId}/export`, "test.html");
+}
+
+/** The prototype to send to someone who comments on it. */
+export async function downloadReview(id: string): Promise<void> {
+  await download(`${project(id)}/export-review`, "prototype-a-commenter.html");
 }
 
 /** The prototype as a React project (a zip). */

@@ -1,5 +1,5 @@
 import type { NoteKind, SessionEvent, TaskResult, TestSession } from "../../lib/types";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Player, ScaledFrame, inFormat } from "../../player/Player";
 import type { Device, Model } from "../../player/types";
@@ -54,11 +54,13 @@ export function describeEvent(event: SessionEvent, session: TestSession): string
 }
 
 /** A screen shown as an image (nothing in it can be clicked or focused), with the clicks drawn over it. */
-export function ScreenPreview({ model, screen, device = "auto", clicks = [] }: {
+export function ScreenPreview({ model, screen, device = "auto", clicks = [], children }: {
   model: Model;
   screen: string;
   device?: Device;
   clicks?: { x: number; y: number; miss: boolean; label?: string }[];
+  /** Other marks. */
+  children?: ReactNode;
 }) {
   const found = model.screens.find((item) => item.id === screen);
   if (!found) return <p className="p-4 text-sm text-ink-muted">Cet écran n’est pas dans cette version du prototype.</p>;
@@ -78,6 +80,7 @@ export function ScreenPreview({ model, screen, device = "auto", clicks = [] }: {
           <ClickMark miss={click.miss} />
         </span>
       ))}
+      {children}
     </div>
   );
 }

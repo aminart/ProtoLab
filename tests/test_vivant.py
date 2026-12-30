@@ -14,7 +14,7 @@ def project(client, mockup):
 def test_settings_and_variables(client, mockup):
     pid = project(client, mockup)
     body = client.get(f"/api/projects/{pid}/settings").json()
-    assert body["settings"] == {"transition": "slide", "loading": True, "loading_ms": 800}
+    assert body["settings"] == {"transition": "slide", "loading": True, "loading_ms": 800, "gestures": True}
     body = client.put(f"/api/projects/{pid}/settings", json={"transition": "smart", "loading_ms": 99999}).json()
     assert body["settings"]["transition"] == "smart" and body["settings"]["loading_ms"] == 5000
     assert client.put(f"/api/projects/{pid}/settings", json={"transition": "warp"}).status_code == 422

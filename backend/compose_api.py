@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import components as component_ops
+import drawn_tables
 import editable
 import figma_to_react
 import free_screens
@@ -190,6 +191,7 @@ def change_text(project_id: str, screen_id: str, payload: NewText) -> dict[str, 
         node_id = payload.node if payload.node in nodes else payload.node.split("~c")[0]
         if (nodes.get(node_id) or {}).get("type") != "text" and not marks.get(node_id):
             raise HTTPException(status_code=404, detail="Ce texte n’est plus dans la maquette.")
+        drawn_tables.follow_text(project, build_model(project, result, store.load_global_library()), screen_id, node_id, text)
         _set_layout(project, screen_id, texts={**(layout.get("texts") or {}), node_id: text})
     store.save_project(project)
     return {"text": text}

@@ -24,15 +24,16 @@ def _data(value: dict[str, Any]) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def build_html(model: dict[str, Any], title: str, test: dict[str, Any] | None = None) -> str:
-    """With `test`, the file of a participant: the instructions, the prototype, then the results to send back."""
+def build_html(model: dict[str, Any], title: str, test: dict[str, Any] | None = None, review: dict[str, Any] | None = None) -> str:
+    """With `test`, the file of a participant: the instructions, the prototype, then the results to send back.
+    With `review`, the file sent to be commented on."""
     try:
         bundle = player_bundle().read_text(encoding="utf-8")
     except OSError as exc:
         raise PlayerMissing("Le lecteur de prototype n’est pas compilé (npm run build dans frontend).") from exc
     # In the data, every « < » is written \u003c: names and texts of the mockup cannot open a tag.
     data = _data(model)
-    asked = f"window.__PROTOLAB_TEST__ = {_data(test)};" if test else ""
+    asked = f"window.__PROTOLAB_TEST__ = {_data(test)};" if test else f"window.__PROTOLAB_REVIEW__ = {_data(review)};" if review else ""
     return f"""<!doctype html>
 <html lang="fr">
 <head>

@@ -10,7 +10,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { Page } from "./types";
 
-export type ViewId = "screens" | "tree" | "components" | "data" | "fidelity";
+export type ViewId = "screens" | "tree" | "components" | "data" | "fidelity" | "comments";
 export interface Route {
   page: Page | "play";
   project?: string | null;
@@ -22,7 +22,7 @@ export interface Route {
 }
 
 const PAGES: [Page, string][] = [["projects", "projets"], ["libraries", "design-system"], ["settings", "parametres"]];
-const VIEWS: [ViewId, string][] = [["screens", "ecrans"], ["tree", "arbre"], ["components", "composants"], ["data", "donnees"], ["fidelity", "fidelite"]];
+const VIEWS: [ViewId, string][] = [["screens", "ecrans"], ["tree", "arbre"], ["components", "composants"], ["data", "donnees"], ["fidelity", "fidelite"], ["comments", "commentaires"]];
 
 const read = <T,>(pairs: [T, string][], word: string | undefined): T | null => pairs.find(([, name]) => name === word)?.[0] ?? null;
 const write = <T,>(pairs: [T, string][], value: T | null | undefined): string | null => pairs.find(([id]) => id === value)?.[1] ?? null;

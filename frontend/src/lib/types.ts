@@ -427,7 +427,7 @@ export interface LinkIdea {
 }
 
 export interface PrototypeSettingsView {
-  settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number };
+  settings: { transition: import("../player/types").TransitionKind; loading: boolean; loading_ms: number; gestures: boolean };
   variables: import("../player/types").Variable[];
 }
 
@@ -522,6 +522,20 @@ export interface SessionSummary {
   notes: number;
   /** Time spent on the tasks, in ms. */
   time: number | null;
+}
+
+/** Written on the prototype shared as a file, by someone who sent it back. */
+export interface ReviewComment {
+  id: string;
+  /** The file it came in. */
+  file: string;
+  author: string;
+  screen: string;
+  screen_name: string;
+  x: number;
+  y: number;
+  text: string;
+  done?: boolean;
 }
 
 export interface TestSession {

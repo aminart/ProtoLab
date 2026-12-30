@@ -1,13 +1,16 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import type { FreeBlock, FreeScreensView } from "../../lib/types";
-import type { Action, Condition, Entity, FieldRule, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
+import type { Action, Condition, Entity, FieldRule, GestureAction, Gestures, Query, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, layerLabel, nodeKind, nodeLabel, walk } from "./describe";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
 import { QuickActions } from "./QuickActions";
+import { Rules, Sentence } from "./Rules";
+import { namesOf } from "../../player/rules";
+import { orders } from "../../player/query";
 
 /** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
 function useDraft<T>(value: T): [T, (next: T) => void] {
@@ -17,7 +20,7 @@ function useDraft<T>(value: T): [T, (next: T) => void] {
   return [draft, setDraft];
 }
 
-type Kind = "fields" | "actions" | "lists" | "bindings" | "visibility";
+type Kind = "fields" | "actions" | "lists" | "bindings" | "visibility" | "rules" | "gestures" | "queries";
 const FORMATS: [FieldRule["format"], string][] = [
   ["text", "Texte"],
   ["long_text", "Texte long"],
@@ -106,7 +109,7 @@ export interface BlockEditing {
  * des données, visibilité, taille) est replié. Chaque réglage est vérifié, s'inscrit dans
  * l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent }: {
+export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent, onVariable }: {
   model: Model;
   screen: Screen;
   node: PNode;
@@ -124,6 +127,8 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   onResetLayout: () => Promise<void>;
   /** Opens a component of Figma, set once for all its instances. */
   onComponent: (key: string) => void;
+  /** Creates a number a rule can change. */
+  onVariable: (name: string) => Promise<void>;
 }) {
   const isRoot = node.id === screen.root?.id;
   const behaviors = screen.behaviors;
@@ -146,10 +151,18 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   const click = (
     <Section title="Au clic">
       <QuickActions key={node.id} model={model} screen={screen} node={node} action={action} onSet={(value) => onSet("actions", node.id, value)} />
+      {node.role !== "input" && <Rules key={`rules-${node.id}`} model={model} screen={screen} lines={behaviors.rules?.[node.id]?.lines ?? []} onCreate={onVariable} onSet={(lines) => onSet("rules", node.id, lines.length ? { lines } : null)} />}
     </Section>
   );
+  const table = behaviors.tables?.[node.id];
+  const inTable = Object.keys(behaviors.tables ?? {}).find((id) => behaviors.tables![id].rows.some((row) => row.node === node.id));
+  const query = behaviors.queries?.[node.id];
+  const setQuery = (patch: Partial<Query>) => {
+    const next = { ...(query?.search !== undefined ? { search: query.search } : {}), ...(query?.sort ? { sort: query.sort } : {}), ...patch };
+    return onSet("queries", node.id, Object.values(next).some((value) => value !== undefined) ? (next as Record<string, unknown>) : null);
+  };
   // Fields and lists have something of their own to set first; a click on a text is rare.
-  const clickFirst = Boolean(action || node.nav) || (node.type !== "text" && !group && node.role !== "input" && (node.role !== undefined || Boolean(node.component || node.react) || !(node.children?.length)));
+  const clickFirst = Boolean(action || node.nav || behaviors.rules?.[node.id]) || (!table && node.type !== "text" && !group && node.role !== "input" && (node.role !== undefined || Boolean(node.component || node.react) || !(node.children?.length)));
   const editable = !isRoot && !group && canBeField(screen, node);
   // A field with a link of Figma, or an action: a click leaves the screen before one can type.
   const typing = node.role === "input" && !node.nav && !action && !node.reactions?.some((reaction) => reaction.trigger === "click");
@@ -163,7 +176,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   const rare = node.role === "button" || Boolean(action);
   let component: PNode | null = node;
   while (component && !component.component) component = findParent(screen.root, component.id);
-  const more = [behaviors.visibility?.[node.id], behaviors.bindings?.[node.id]].filter(Boolean).length;
+  const more = [behaviors.visibility?.[node.id], behaviors.bindings?.[node.id], behaviors.gestures?.[node.id]].filter(Boolean).length;
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -188,6 +201,12 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
         </button>
       )}
 
+      {inTable && (
+        <button type="button" className="btn-soft btn-sm self-start" onClick={() => { const holder = findNode(screen.root, inTable); if (holder) onSelect(holder); }}>
+          Cet élément fait partie d’une liste : régler la liste
+        </button>
+      )}
+
       {block && !inner && editing && <BlockLook block={block} view={editing.view} onChange={editing.onChange} />}
       {texts.length > 0 && texts.length <= 4 && !isRoot && !group && (
         <div className="flex flex-col gap-2">
@@ -203,6 +222,8 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       {group && (
         <ListSection
           list={behaviors.lists?.[node.id]}
+          found={query?.search}
+          onFound={(search) => setQuery({ search })}
           texts={group.texts.map((id) => findNode(screen.root, id)).filter((item): item is PNode => Boolean(item))}
           inputs={inputs}
           entities={entities}
@@ -211,14 +232,17 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
         />
       )}
 
+      {table && <TableSection query={query} inputs={inputs} entity={entity(table.entity)} records={model.seed[table.entity] ?? []} onSet={setQuery} />}
+
       <Fold title="Plus de réglages" note={more ? `· ${more} en place` : undefined}>
         {editable && rare && typeIn}
         {!clickFirst && !isRoot && click}
         <VariantClick node={node} model={model} action={action} onSet={(value) => onSet("actions", node.id, value)} />
         {node.type === "text" && (
-          <TextSection text={node.text ?? ""} binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} onSet={(value) => onSet("bindings", node.id, value)} />
+          <TextSection text={node.text ?? ""} binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} model={model} screen={screen} onSet={(value) => onSet("bindings", node.id, value)} />
         )}
         <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
+        {node.role !== "input" && <GestureSection key={node.id} model={model} screen={screen} gestures={behaviors.gestures?.[node.id] ?? {}} row={Boolean(inTable || (parent && behaviors.lists?.[parent.id]))} onSet={(value) => onSet("gestures", node.id, value)} />}
         {block && !inner && editing && (
           <Section title="Taille et place">
             <BlockSize block={block} blocks={editing.list} top={editing.top} onChange={editing.onChange} onParent={editing.onParent} onPlace={editing.onPlace} />
@@ -381,15 +405,21 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
   );
 }
 
+/** The figure a calculation replaces: « 36 » in « Total : 36 € ». */
+const numberIn = (text: string): string | undefined => text.match(/\d[\d\s]*(?:[.,]\d+)?/)?.[0].trim();
+
 /** The part of a text a typed value most likely replaces: its last word (« Bonjour Marie » → « Marie »). */
 function guessPart(text: string): string {
   const words = text.trim().split(/\s+/);
   return words.length > 1 ? words[words.length - 1].replace(/[.,!?;:]+$/, "") : text;
 }
 
-function TextSection({ text, binding, entities, typed, onSet }: { text: string; binding?: TextBinding; entities: Entity[]; typed: { name: string; label: string; screen: string }[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
-  if (!entities.length && !typed.length) return null;
-  const current = binding?.entity === "saisie" ? `field|saisie|${binding.field}` : binding ? (binding.aggregate === "count" ? `count|${binding.entity}` : binding.aggregate === "sum" ? `sum|${binding.entity}|${binding.field}` : `field|${binding.entity}|${binding.field}`) : "";
+function TextSection({ text, binding, entities, typed, model, screen, onSet }: { model: Model; screen: Screen; text: string; binding?: TextBinding; entities: Entity[]; typed: { name: string; label: string; screen: string }[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  const names = useMemo(() => namesOf(model, screen), [model, screen]);
+  const [working, setWorking] = useState(false);
+  if (!names.subjects.length) return null;
+  const formula = binding?.entity === "calcul" ? binding.formula ?? "" : null;
+  const current = working || formula !== null ? "calcul" : binding?.entity === "saisie" ? `field|saisie|${binding.field}` : binding ? (binding.aggregate === "count" ? `count|${binding.entity}` : binding.aggregate === "sum" ? `sum|${binding.entity}|${binding.field}` : `field|${binding.entity}|${binding.field}`) : "";
   return (
     <Section title="Affiche">
       <select
@@ -398,12 +428,15 @@ function TextSection({ text, binding, entities, typed, onSet }: { text: string; 
         aria-label="Ce que le texte affiche"
         onChange={(event) => {
           const [type, entityName, field] = event.target.value.split("|");
+          setWorking(type === "calcul");
+          if (type === "calcul") return;
           if (!type) return void onSet(null);
           if (type === "field" && entityName === "saisie") return void onSet({ entity: "saisie", field, part: guessPart(text) });
           void onSet(type === "field" ? { entity: entityName, field } : { entity: entityName, field: field ?? null, aggregate: type });
         }}
       >
         <option value="">Le texte de la maquette</option>
+        <option value="calcul">Un calcul…</option>
         {typed.length > 0 && (
           <optgroup label="Ce qui a été saisi dans le champ…">
             {typed.map((field) => (
@@ -429,6 +462,10 @@ function TextSection({ text, binding, entities, typed, onSet }: { text: string; 
           </optgroup>
         ))}
       </select>
+      {(working || formula !== null) && (
+        <Sentence key={formula ?? ""} names={names} how="formula" value={formula ?? ""} label="Calcul" placeholder="Ex. : quantité × prix" action="Enregistrer" onCancel={working ? () => setWorking(false) : undefined}
+          onDone={(next) => { setWorking(false); if (next !== formula) void onSet({ entity: "calcul", formula: next, part: binding?.part ?? numberIn(text) }); }} />
+      )}
       {binding?.entity === "saisie" && (
         <Row label="Remplace">
           <LazyInput
@@ -443,8 +480,11 @@ function TextSection({ text, binding, entities, typed, onSet }: { text: string; 
   );
 }
 
-function ListSection({ list, texts, inputs, entities, screens, onSet }: {
+function ListSection({ list, found, onFound, texts, inputs, entities, screens, onSet }: {
   list?: ListBinding;
+  /** The search field recognised in the mockup. */
+  found?: string;
+  onFound: (search: string) => Promise<void>;
   texts: PNode[];
   inputs: PNode[];
   entities: Entity[];
@@ -527,7 +567,7 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
           </Row>
           {inputs.length > 0 && (
             <Row label="Recherche">
-              <select className={control} value={current.search ?? ""} onChange={(event) => update({ search: event.target.value || undefined })}>
+              <select className={control} value={current.search ?? found ?? ""} onChange={(event) => (current.search === undefined && found ? void onFound(event.target.value) : update({ search: event.target.value || undefined }))}>
                 <option value="">Aucune</option>
                 {inputs.map((input) => (
                   <option key={input.id} value={input.id}>
@@ -538,6 +578,67 @@ function ListSection({ list, texts, inputs, entities, screens, onSet }: {
             </Row>
           )}
         </>
+      )}
+    </Section>
+  );
+}
+
+/** What acts on the rows drawn one by one: a search field, their order. */
+function TableSection({ query, inputs, entity, records, onSet }: { query?: Query; inputs: PNode[]; entity?: Entity; records: Model["seed"][string]; onSet: (patch: Partial<Query>) => Promise<void> }) {
+  if (!entity) return null;
+  return (
+    <Section title={`Liste · ${entity.label}`}>
+      <Row label="Trier par">
+        <select className={control} value={query?.sort ? `${query.sort.field}|${query.sort.order}` : ""} onChange={(event) => {
+          const [field, order] = event.target.value.split("|");
+          void onSet({ sort: field ? { field, order: order as "asc" | "desc" } : undefined });
+        }}>
+          <option value="">Ordre de la maquette</option>
+          {orders(entity, records).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      </Row>
+      {inputs.length > 0 && (
+        <Row label="Recherche">
+          <select className={control} value={query?.search ?? ""} onChange={(event) => void onSet({ search: event.target.value })}>
+            <option value="">Aucune</option>
+            {inputs.map((input) => <option key={input.id} value={input.id}>{nodeLabel(input)}</option>)}
+          </select>
+        </Row>
+      )}
+    </Section>
+  );
+}
+
+const GESTURES: [keyof Gestures, string][] = [["left", "Balayer à gauche"], ["right", "Balayer à droite"], ["hold", "Appui long"]];
+
+function GestureSection({ model, screen, gestures, row, onSet }: { model: Model; screen: Screen; gestures: Gestures; row: boolean; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+  const [added, setAdded] = useState<keyof Gestures | null>(null);
+  const shown = GESTURES.filter(([name]) => gestures[name] || name === added);
+  const left = GESTURES.filter((item) => !shown.includes(item));
+  const change = (name: keyof Gestures, value: string) => {
+    const next = { ...gestures };
+    if (value) next[name] = (value === "back" || value === "delete" ? { type: value, target: null } : { type: "navigate", target: value }) as GestureAction;
+    else delete next[name];
+    if (!value) setAdded(null);
+    if (value || gestures[name]) void onSet(Object.keys(next).length ? next : null);
+  };
+  return (
+    <Section title="Gestes">
+      {shown.map(([name, label]) => (
+        <Row key={name} label={label}>
+          <select className={control} value={gestures[name] ? gestures[name]!.target ?? gestures[name]!.type : ""} onChange={(event) => change(name, event.target.value)}>
+            <option value="">Rien</option>
+            {row && <option value="delete">Supprimer la ligne</option>}
+            <option value="back">Revenir</option>
+            <optgroup label="Aller à">{model.screens.filter((item) => item.id !== screen.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>
+          </select>
+        </Row>
+      ))}
+      {left.length > 0 && (
+        <select className={control} aria-label="Ajouter un geste" value="" onChange={(event) => setAdded(event.target.value as keyof Gestures)}>
+          <option value="">Ajouter un geste…</option>
+          {left.map(([name, label]) => <option key={name} value={name}>{label}</option>)}
+        </select>
       )}
     </Section>
   );

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Eye, Plus, X } from "lucide-react";
+import { Eye, X } from "lucide-react";
 import { ScreenChoices, linkOrigin } from "./LeadsTo";
 import { nodeLabel, walk } from "./describe";
 import type { Action, Branch, Model, PNode, Screen } from "../../player/types";
@@ -105,7 +105,7 @@ export function QuickActions({ model, screen, node, action, onSet }: {
       )}
       {shown === "collect" && picker("Puis aller à", pages, "")}
       {(shown === "submit" || (shown === "go" && target)) && (
-        <Cases model={model} screen={screen} pages={pages} branches={action?.branches ?? []}
+        <Cases model={model} screen={screen} branches={action?.branches ?? []}
           onChange={(branches) => void onSet({ ...(action ?? { type: shown === "submit" ? "submit" : "navigate", target, entity: null }), branches })} />
       )}
       {shown === "variable" && <VariableAction model={model} action={action} pages={pages} onSet={onSet} />}
@@ -117,18 +117,15 @@ export function QuickActions({ model, screen, node, action, onSet }: {
 
 const listName = (model: Model, name: string | undefined) => model.entities.find((item) => item.name === name)?.label ?? name ?? "";
 
-const CASE_CONTROL = "input-area min-h-[32px] min-w-0 flex-1 py-0.5 text-[12px]";
 const TESTS: Record<string, [Branch["op"], string][]> = {
   typed: [["!=", "n’est pas"], ["==", "est"], ["empty", "est vide"], ["not_empty", "est rempli"], [">", "est plus grand que"], ["<", "est plus petit que"]],
   checked: [["empty", "n’est pas cochée"], ["not_empty", "est cochée"]],
   count: [["empty", "est vide"], ["not_empty", "n’est pas vide"], [">", "a plus de"], ["<", "a moins de"]],
   variable: [["==", "est"], ["!=", "n’est pas"], [">", "est plus grand que"], ["<", "est plus petit que"]],
 };
-const isPassword = (name: string) => /mot_de_passe|password|mdp/.test(name);
 
-/** « Si le mot de passe n'est pas 1234, dire Mot de passe incorrect »: what changes the way, one line per case. */
-function Cases({ model, screen, pages, branches, onChange }: { model: Model; screen: Screen; pages: Screen[]; branches: Branch[]; onChange: (next: Branch[]) => void }) {
-  const [draft, setDraft] = useState<Branch | null>(null);
+/** The special cases set before the rules (0.7.0), read again and removable. */
+function Cases({ model, screen, branches, onChange }: { model: Model; screen: Screen; branches: Branch[]; onChange: (next: Branch[]) => void }) {
   const subjects: { key: string; label: string }[] = [];
   const seen = new Set<string>();
   const add = (from: string, field: string, label: string) => {
@@ -144,20 +141,13 @@ function Cases({ model, screen, pages, branches, onChange }: { model: Model; scr
   for (const item of model.typed_fields ?? []) add("typed", item.name, `${item.label} (${item.screen})`);
   for (const item of model.entities) if (item.name !== "saisie" && model.screens.some((other) => Object.values(other.behaviors.lists ?? {}).some((list) => list.entity === item.name))) add("count", item.name, `Liste « ${item.label} »`);
   for (const item of model.variables ?? []) add("variable", item.name, item.label);
-  if (!subjects.length) return null;
   // The cases of an analysis bear on the record made: shown in « Interactions », kept as they are.
   const own = branches.filter((branch) => branch.from);
   const kept = branches.filter((branch) => !branch.from);
   const save = (next: Branch[]) => onChange([...next, ...kept]);
   const labelOf = (branch: Branch) => subjects.find((item) => item.key === `${branch.from}|${branch.field}`)?.label ?? branch.field;
   const words = (branch: Branch) => `${labelOf(branch)} ${(TESTS[branch.from!] ?? []).find(([op]) => op === branch.op)?.[1] ?? branch.op}${branch.op === "empty" || branch.op === "not_empty" ? "" : ` « ${String(branch.value ?? "")} »`}`;
-  const start = () => {
-    const secret = subjects.find((item) => item.key.startsWith("typed|") && isPassword(item.key));
-    const [from, field] = (secret ?? subjects[0]).key.split("|");
-    setDraft({ from: from as Branch["from"], field, op: TESTS[from][0][0], value: "", target: null, message: secret ? "Mot de passe incorrect." : "" });
-  };
-  const noValue = draft && (draft.op === "empty" || draft.op === "not_empty");
-  const ready = draft && (noValue || String(draft.value ?? "").trim()) && (draft.target || draft.message?.trim());
+  if (!own.length) return null;
   return (
     <div className="flex flex-col gap-1.5 text-[12px] text-ink-muted" role="group" aria-label="Cas particuliers">
       {own.map((branch, index) => (
@@ -166,42 +156,6 @@ function Cases({ model, screen, pages, branches, onChange }: { model: Model; scr
           <button type="button" className="nn-icon-btn h-6 w-6 shrink-0" aria-label="Retirer ce cas" title="Retirer ce cas" onClick={() => save(own.filter((_, other) => other !== index))}><X className="h-3.5 w-3.5" aria-hidden /></button>
         </div>
       ))}
-      {!draft ? (
-        <button type="button" className="inline-flex min-h-[30px] items-center gap-1 self-start font-medium text-accent hover:underline" onClick={start}><Plus className="h-3.5 w-3.5" aria-hidden />Ajouter un cas particulier</button>
-      ) : (
-        <form className="flex flex-col gap-1.5 rounded-lg bg-surface-2 p-2.5" onSubmit={(event) => {
-          event.preventDefault();
-          if (!ready) return;
-          save([...own, { ...draft, value: noValue ? null : draft.value, message: draft.target ? undefined : draft.message }]);
-          setDraft(null);
-        }}>
-          <label className="flex items-center gap-2"><span className="w-8 shrink-0">Si</span>
-            <select className={CASE_CONTROL} value={`${draft.from}|${draft.field}`} onChange={(event) => {
-              const [from, field] = event.target.value.split("|");
-              setDraft({ ...draft, from: from as Branch["from"], field, op: from === draft.from ? draft.op : TESTS[from][0][0] });
-            }}>
-              {subjects.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-            </select>
-          </label>
-          <div className="flex items-center gap-2 pl-10">
-            <select className={CASE_CONTROL} aria-label="Condition" value={draft.op} onChange={(event) => setDraft({ ...draft, op: event.target.value as Branch["op"] })}>
-              {TESTS[draft.from!].map(([op, label]) => <option key={op} value={op}>{label}</option>)}
-            </select>
-            {!noValue && <input className={CASE_CONTROL} aria-label="Valeur" autoFocus value={String(draft.value ?? "")} onChange={(event) => setDraft({ ...draft, value: event.target.value })} />}
-          </div>
-          <label className="flex items-center gap-2"><span className="w-8 shrink-0">Alors</span>
-            <select className={CASE_CONTROL} value={draft.target ?? ""} onChange={(event) => setDraft({ ...draft, target: event.target.value || null })}>
-              <option value="">afficher un message</option>
-              {pages.map((item) => <option key={item.id} value={item.id}>aller à {item.name}</option>)}
-            </select>
-          </label>
-          {!draft.target && <div className="flex pl-10"><input className={CASE_CONTROL} aria-label="Message affiché" placeholder="Ex. : Mot de passe incorrect." value={draft.message ?? ""} onChange={(event) => setDraft({ ...draft, message: event.target.value })} /></div>}
-          <div className="flex justify-end gap-1">
-            <button type="button" className="btn-ghost btn-sm" onClick={() => setDraft(null)}>Annuler</button>
-            <button type="submit" className="btn-soft btn-sm" disabled={!ready}>Ajouter</button>
-          </div>
-        </form>
-      )}
     </div>
   );
 }

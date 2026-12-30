@@ -9,9 +9,13 @@
  */
 import { useFonts } from "./fonts";
 import { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { allTables, cellText, createdRow, isMade, memoryPlace, movedTo, readMemory, rewriteActions, rowFor, rowShown, viewOf, writeMemory, type RowView } from "./tables";
 import { branchTarget, cloneSeed, coerce, compare, formatValue, parseNumber, validate } from "./engine";
 import { afterPress } from "./press";
-import type { Action, Branch, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TextBinding, Transition, TransitionKind, FigmaAction, Reaction, ReactionTrigger, Expr } from "./types";
+import { agree, digestRecord, dressed, orders, select, type Asked } from "./query";
+import { holds, namesOf, readFormula, readRule, typedIn, showResult, work, type Effect, type Names, type Subject, type World } from "./rules";
+import { swipe, usePull, edgeBack } from "./gestures";
+import type { Action, Branch, Condition, DataRecord, Device, ListBinding, Model, OverlaySettings, PNode, Scenario, Screen, TableBinding, TextBinding, Transition, TransitionKind, FigmaAction, GestureAction, Reaction, ReactionTrigger, Expr } from "./types";
 import { adaptVariant, findVariant, layerIndex, norm, sameProps, targetProps, type InteractionState } from "./variants";
 import { applyLook, candidateStates, componentKey } from "./components";
 import type { FrameClick, PropValue } from "./ReactFrame";
@@ -27,6 +31,12 @@ export interface PlayerHandle {
   reset: () => void;
   /** Changes a variable of the prototype during the test. */
   setVariable: (name: string, value: unknown) => void;
+  /** The variables as they are now. */
+  variables: () => Record<string, unknown>;
+  /** The screen under a point of the window, and where on it (0 to 1). */
+  pointAt: (x: number, y: number) => { screen: string; x: number; y: number } | null;
+  /** Where a screen is in the window, whole; null when it is not shown. */
+  boxOf: (screenId: string) => DOMRect | null;
 }
 
 interface PlayerState {
@@ -52,10 +62,18 @@ interface PlayerState {
   fvars: Record<string, unknown>;
   /** Mode chosen for a collection of Figma variables (light / dark…), by collection id. */
   modes: Record<string, string>;
+  /** What opens inside the row of a record that was added (its preview…), by record: each has its own. */
+  scoped: Record<string, Record<string, unknown>>;
+  /** What was asked of a list: the chip chosen, its order. By "screen:list". */
+  asked: Record<string, { chip?: string | null; sort?: Asked["sort"] }>;
 }
 
 interface RenderContext {
   key: string;
+  /** Inside a row drawn by hand: the record it shows. */
+  row?: RowView;
+  /** Inside « Prochain rendez-vous »: the record it shows. */
+  digest?: { entity: string; id: string };
   record?: { entity: string; record: DataRecord; fields: Record<string, string>; target: string | null; isRoot: boolean;
     swaps?: Record<string, string[]>; originals?: Record<string, unknown>[]; photo?: string[];
     /** The item can be dragged: its list (container) and its place in it. */
@@ -157,9 +175,17 @@ export function evaluate(expr: Expr | null | undefined, state: VarState): unknow
 const SECRET = /mot de passe|password|mdp/i;
 const isSecret = (input: PNode | undefined): boolean => Boolean(input && SECRET.test(`${input.input?.label ?? ""} ${input.name}`));
 
-function hasIcon(node: PNode | undefined): boolean {
-  if (!node) return false;
-  return node.type === "svg" || (node.children ?? []).some(hasIcon);
+/** The eye drawn in a password field: the icon after the text. One before it (a padlock) is only drawn. */
+function eyeOf(input: PNode | undefined): Set<string> {
+  const icons = new Set<string>();
+  let after = false;
+  const visit = (node: PNode): void => {
+    if (node.id === input?.input?.valueText) after = true;
+    else if (node.type === "svg" && after) icons.add(node.id);
+    (node.children ?? []).forEach(visit);
+  };
+  if (input) visit(input);
+  return icons;
 }
 
 function showValue(value: unknown): string {
@@ -222,7 +248,16 @@ function initialState(model: Model, screen?: string | null, profile?: string | n
     typed: {},
     fvars: {},
     modes: {},
+    scoped: {},
+    asked: {},
   };
+}
+
+/** The state at the start, with what an earlier visit left on this device. */
+function rememberedState(model: Model, screen: string | null | undefined, profile: string | null | undefined, drawn: boolean, place: string | null): PlayerState {
+  const state = initialState(model, screen, profile, drawn);
+  const kept = place ? readMemory(place) : null;
+  return kept ? { ...state, data: { ...state.data, ...kept.data }, fvars: kept.fvars, typed: kept.typed, vars: { ...state.vars, ...kept.vars } } : state;
 }
 
 /** The transitions set in ProtoLab, as Figma transitions. Back: the other way. */
@@ -340,7 +375,7 @@ function playerCss(primary: string): string {
 .pl-root *::-webkit-scrollbar{display:none}
 .pl-input{border:0;background:transparent;outline:none;padding:0;margin:0;font:inherit;letter-spacing:inherit;resize:none}
 .pl-input::placeholder{color:var(--pl-ph,#98A2B3);opacity:1}
-.pl-field:focus-within{box-shadow:0 0 0 2px var(--pl-primary) !important}
+.pl-field:focus-within{box-shadow:inset 0 0 0 2px var(--pl-primary) !important}
 .pl-click{cursor:pointer}
 .pl-click:hover{filter:brightness(0.96)}
 .pl-press{cursor:pointer}
@@ -396,6 +431,8 @@ export const Player = forwardRef<PlayerHandle, {
   onScreenChange?: (screenId: string) => void;
   /** « edit » : un clic sélectionne l'élément au lieu de l'activer. */
   mode?: "test" | "edit";
+  /** In edit mode: without the layers hidden at the start, as Figma draws the screen. */
+  asDrawn?: boolean;
   selected?: string | null;
   onSelect?: (node: PNode | null) => void;
   /** Test scenario: as designed, empty lists, loading, or a failing service. */
@@ -408,8 +445,11 @@ export const Player = forwardRef<PlayerHandle, {
   onEvent?: (event: PlayerEvent) => void;
   /** On a phone: the height to fill, in px of the mockup. The screen scrolls inside, its bars stay in view. */
   height?: number | null;
-}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent, height = null }, ref) {
-  const [state, setState] = useState<PlayerState>(() => initialState(model, initialScreen, profile, mode === "edit"));
+  /** Keeps the data on this device from one visit to the next, until « Réinitialiser ». Never in a user test. */
+  remember?: boolean;
+}>(function Player({ model, initialScreen, showHotspots, onScreenChange, mode = "test", asDrawn = false, selected = null, onSelect, scenario = "normal", profile = null, device = "auto", onEvent, height = null, remember = false }, ref) {
+  const place = useMemo(() => (remember && mode !== "edit" ? memoryPlace(model) : null), [model, remember, mode]);
+  const [state, setState] = useState<PlayerState>(() => rememberedState(model, initialScreen, profile, mode === "edit", place));
   // Element clicked while it loads (a button that turns), before its action runs.
   const [busy, setBusy] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -418,6 +458,8 @@ export const Player = forwardRef<PlayerHandle, {
   const flip = useRef<{ rects: Map<string, DOMRect>; clicked: { name: string; rect: DOMRect } | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
+  // Said by a rule: neither good nor bad news.
+  const [notice, setNotice] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [pressed, setPressed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -456,13 +498,33 @@ export const Player = forwardRef<PlayerHandle, {
   const scrolls = useRef(new Map<string, number>());
   const stateRef = useRef(state);
   stateRef.current = state;
+  const tables = useMemo(() => allTables(model), [model]);
+  const lasting = useMemo(() => new Set(model.lasting ?? []), [model]);
+  // Passwords stay out of what is kept.
+  const secrets = useMemo(() => {
+    const names = new Set<string>();
+    for (const screen of model.screens) walkNodes(screen.root, (node) => {
+      const field = screen.behaviors.fields?.[node.id]?.field;
+      if (field && isSecret(node)) names.add(field);
+    });
+    return names;
+  }, [model]);
+  useEffect(() => {
+    if (!place) return;
+    const timer = window.setTimeout(() => writeMemory(place, {
+      data: state.data, vars: state.vars,
+      fvars: Object.fromEntries(Object.entries(state.fvars).filter(([id]) => lasting.has(id))),
+      typed: Object.fromEntries(Object.entries(state.typed).filter(([name]) => !secrets.has(name))),
+    }), 150);
+    return () => window.clearTimeout(timer);
+  }, [place, lasting, secrets, state.data, state.vars, state.fvars, state.typed]);
   useFonts(model);
 
   const entities = useMemo(() => new Map(model.entities.map((entity) => [entity.name, entity])), [model]);
 
   useEffect(() => {
     // A new model (regenerated prototype): keep the screen when it still exists, restart the data.
-    setState((current) => initialState(model, current.screen, undefined, editing));
+    setState((current) => rememberedState(model, current.screen, undefined, editing, place));
   }, [model]);
 
   useEffect(() => {
@@ -531,6 +593,8 @@ export const Player = forwardRef<PlayerHandle, {
       : bar ? frame.top : holder.querySelector("[data-pl-id]")?.getBoundingClientRect().top ?? frame.top;
     return new DOMRect(frame.left, top, frame.width, tall);
   };
+  const placeRef = useRef<(holder: HTMLElement) => DOMRect>(() => new DOMRect());
+  placeRef.current = (holder) => placeOf(holder, screens.get(holder.dataset.plScreen ?? "")?.root);
   /** User tests: where the participant clicks, and whether something answers there. */
   const recordClick = (target: EventTarget | null, point?: { x: number; y: number }, within?: PNode) => {
     if (!eventRef.current || !(target instanceof Element)) return;
@@ -617,7 +681,13 @@ export const Player = forwardRef<PlayerHandle, {
 
   /** The actions of a Figma interaction, in order: go to a screen, open, swap or close an overlay,
    * scroll to a layer, change the variant of the instance, open a web link. */
-  const runFigma = useCallback(function runFigma(actions: FigmaAction[], node: PNode | null, screenId: string, options: { temporary?: boolean } = {}): void {
+  const runFigma = useCallback(function runFigma(actions: FigmaAction[], node: PNode | null, screenId: string, options: { temporary?: boolean; row?: RowView } = {}): void {
+    const read = (id: string) => variableValue(id, { model, fvars: stateRef.current.fvars, modes: stateRef.current.modes });
+    // « Se connecter » puts everything back as at the start: not what was booked or cancelled since.
+    const sets = actions.filter((action) => action.kind === "setvar" && action.variable);
+    const restarts = sets.length >= 4 && sets.every((action) => action.value && "lit" in action.value && action.value.lit === variableValue(action.variable!, { model, fvars: {}, modes: {} }));
+    const chosenHere = new Set(Object.values(screens.get(screenId)?.behaviors.bindings ?? {}).filter((binding) => binding.chosen).map((binding) => binding.entity));
+    const made: string[] = [];
     for (const action of actions) {
       const transition = action.transition ?? null;
       if (action.kind === "navigate" && action.screen) {
@@ -650,9 +720,36 @@ export const Player = forwardRef<PlayerHandle, {
       } else if (action.kind === "setvar" && action.variable) {
         const variable = action.variable;
         const current = stateRef.current;
+        if (restarts && lasting.has(variable)) continue;
+        if (options.row?.extra && options.row.row.inner.includes(variable)) {
+          const id = options.row.record.id;
+          const inside = evaluate(action.value, { model, fvars: current.fvars, modes: current.modes });
+          setState((state) => ({ ...state, scoped: { ...state.scoped, [id]: { ...state.scoped[id], [variable]: inside } } }));
+          continue;
+        }
+        // A record that was added is cancelled: it goes, not the row of the mockup drawn like it.
+        const subject = tables.filter(({ table }) => chosenHere.has(table.entity)).map(({ table }) => {
+          const record = (current.data[table.entity] ?? []).find((item) => item.id === current.current[table.entity]);
+          const drawn = record && !table.rows.some((row) => row.record === record.id) ? rowFor({ ...table, rows: table.rows.filter((row) => !row.created) }, record) : null;
+          return record && drawn ? { entity: table.entity, record, row: drawn.row } : null;
+        }).find(Boolean);
+        if (subject && lasting.has(variable)) {
+          const on = Boolean(evaluate(action.value, { model, fvars: current.fvars, modes: current.modes }));
+          const other = tables.flatMap(({ table }) => table.rows.filter((row) => row.visible === variable && !row.created && table.entity !== subject.entity).map((row) => ({ entity: table.entity, row })))[0];
+          if (subject.row.visible === variable) {
+            if (!on) setState((state) => ({ ...state, data: { ...state.data, [subject.entity]: (state.data[subject.entity] ?? []).filter((item) => item.id !== subject.record.id) } }));
+            continue;
+          }
+          if (other) {
+            const moved = movedTo(subject.record, subject.row, other.row, `${other.entity}_${Date.now().toString(36)}`);
+            if (on) setState((state) => ({ ...state, data: { ...state.data, [other.entity]: [moved, ...(state.data[other.entity] ?? [])] } }));
+            continue;
+          }
+        }
         const value = evaluate(action.value, { model, fvars: current.fvars, modes: current.modes });
         stateRef.current = { ...current, fvars: { ...current.fvars, [variable]: value } };
         setState((state) => ({ ...state, fvars: { ...state.fvars, [variable]: value } }));
+        if (value) made.push(variable);
       } else if (action.kind === "setmode" && action.collection && action.mode) {
         const { collection, mode } = action;
         stateRef.current = { ...stateRef.current, modes: { ...stateRef.current.modes, [collection]: mode } };
@@ -663,7 +760,21 @@ export const Player = forwardRef<PlayerHandle, {
         if (block) runFigma(block.actions, node, screenId, options);
       }
     }
-  }, [go, back, screens, model]);
+    // « Nouvelle réservation » is turned on: one more record, with the values chosen on the way.
+    const done = new Set<string>();
+    for (const { table } of tables) {
+      const row = createdRow(table);
+      if (!row?.visible || !made.includes(row.visible) || done.has(table.entity)) continue;
+      done.add(table.entity);
+      const values = { ...row.values, ...Object.fromEntries(Object.entries(row.created ?? {}).map(([name, id]) => [name, showValue(read(id))])) };
+      const id = `${table.entity}_${Date.now().toString(36)}`;
+      setState((state) => {
+        const records = state.data[table.entity] ?? [];
+        const known = records.find((record) => Object.entries(values).every(([name, value]) => record[name] === value));
+        return known ? state : { ...state, data: { ...state.data, [table.entity]: [...records, { id, ...values, _made: true }] } };
+      });
+    }
+  }, [go, back, screens, model, tables, lasting]);
 
   const closeTemporary = useCallback(() => {
     const opened = temporary.current;
@@ -777,10 +888,25 @@ export const Player = forwardRef<PlayerHandle, {
     },
     reset: () => {
       scrolls.current.clear();
+      if (place) writeMemory(place, null);
       setState(initialState(model, null, profile));
     },
     setVariable: (name: string, value: unknown) => setState((current) => ({ ...current, vars: { ...current.vars, [name]: value } })),
-  }), [model, profile]);
+    variables: () => stateRef.current.vars,
+    pointAt: (x: number, y: number) => {
+      for (const element of document.elementsFromPoint(x, y)) {
+        const holder = rootRef.current?.contains(element) ? element.closest<HTMLElement>("[data-pl-screen]") : null;
+        const box = holder && placeRef.current(holder);
+        if (!holder || !box?.width || !box.height) continue;
+        return { screen: holder.dataset.plScreen!, x: Math.min(1, Math.max(0, (x - box.left) / box.width)), y: Math.min(1, Math.max(0, (y - box.top) / box.height)) };
+      }
+      return null;
+    },
+    boxOf: (screenId: string) => {
+      const holder = [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-pl-screen]") ?? [])].find((item) => item.dataset.plScreen === screenId && !item.classList.contains("pl-bar"));
+      return holder ? placeRef.current(holder) : null;
+    },
+  }), [model, profile, place]);
 
   // Loading scenario: every screen shows its skeleton for a moment.
   useEffect(() => {
@@ -795,6 +921,17 @@ export const Player = forwardRef<PlayerHandle, {
     const timer = window.setTimeout(() => setAlert(null), 4000);
     return () => window.clearTimeout(timer);
   }, [alert]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  /** What the rules of a screen can speak of. */
+  const ruleNames = useMemo(() => new Map<string, Names>(), [model]);
+  const phone = Boolean(height) && !editing;
+  const pull = usePull(phone && model.settings?.gestures !== false, model.theme.primary);
 
   // A test scenario shows the state of the screen drawn for it, when the tree has one
   // (« Mes demandes · vide » in the empty scenario), instead of emptying the screen itself.
@@ -851,7 +988,153 @@ export const Player = forwardRef<PlayerHandle, {
   const chooseVariants = (changes: Record<string, Record<string, string>>) =>
     setState((current) => ({ ...current, variants: { ...current.variants, ...Object.fromEntries(Object.entries(changes).map(([id, props]) => [variantKey(id), props])) } }));
 
-  const varState = { model, fvars: state.fvars, modes: state.modes };
+  // The detail of a record that was added: neither cancelled nor hidden like the row it is drawn from.
+  const screenScope: Record<string, unknown> = {};
+  if (!editing) for (const entity of new Set(Object.values(screen.behaviors.bindings ?? {}).filter((binding) => binding.chosen).map((binding) => binding.entity))) {
+    const table = tables.find((item) => item.table.entity === entity)?.table;
+    const record = table && (state.data[entity] ?? []).find((item) => item.id === state.current[entity]);
+    if (!table || !record || table.rows.some((row) => row.record === record.id)) continue;
+    for (const item of tables) for (const row of item.table.rows) if (row.visible && !row.created && lasting.has(row.visible)) screenScope[row.visible] = item.table.entity === entity;
+  }
+  const varState = { model, fvars: { ...state.fvars, ...screenScope }, modes: state.modes };
+  const varsFor = (ctx: RenderContext) => (ctx.row ? { ...varState, fvars: { ...varState.fvars, ...ctx.row.scope } } : varState);
+  // --- The data around the lists: « Prochain rendez-vous », search, chips, order ---------------------
+
+  /** The records that still stand: neither cancelled nor hidden for good. */
+  const standing = (entity: string): DataRecord[] => {
+    if (emptyData) return [];
+    const records = state.data[entity] ?? [];
+    const table = tables.find((item) => item.table.entity === entity)?.table;
+    if (!table) return records;
+    return records.filter((record) => {
+      const own = table.rows.find((row) => row.record === record.id);
+      return !own?.visible || !lasting.has(own.visible) || Boolean(variableValue(own.visible, { model, fvars: state.fvars, modes: state.modes }));
+    });
+  };
+  const digests = editing ? {} : screen.behaviors.digests ?? {};
+  const digestShown = new Map(Object.entries(digests).map(([id, digest]) => [id, digestRecord(standing(digest.entity), digest.which)]));
+  /** A card drawn for a record goes away without one, and lets the card drawn for that take its place. */
+  const digestSays = (id: string): boolean | null => {
+    if (digestShown.has(id)) return Boolean(digestShown.get(id));
+    const other = Object.entries(digests).find(([, digest]) => digest.instead === id);
+    return other ? !digestShown.get(other[0]) : null;
+  };
+
+  const queries = editing ? {} : screen.behaviors.queries ?? {};
+  const chipOf = new Map(Object.entries(queries).flatMap(([list, query]) => (query.chips?.options ?? []).map((option) => [option.node, { list, chips: query.chips!, value: option.value }] as const)));
+  const headerOf = new Map(Object.entries(queries).flatMap(([list, query]) => Object.entries(query.headers ?? {}).map(([node, field]) => [node, { list, field }] as const)));
+  const sorterOf = new Map(Object.entries(queries).flatMap(([list, query]) => (query.sorter ? [[query.sorter, list] as const] : [])));
+  const sorterText = new Map([...sorterOf].flatMap(([id, list]) => {
+    const texts: PNode[] = [];
+    walkNodes(nodesById.get(id)?.node, (node) => { if (node.type === "text" && node.text?.trim()) texts.push(node); });
+    return texts.length ? [[texts[texts.length - 1].id, { list, alone: texts.length === 1 }] as const] : [];
+  }));
+  const entityOf = (list: string): string => screen.behaviors.tables?.[list]?.entity ?? screen.behaviors.lists?.[list]?.entity ?? "";
+  /** The chip in force: the one clicked, else the one drawn chosen, if the list drawn is really what it says. */
+  const chipNow = (list: string): { node: string | null; value: string | null } => {
+    const chips = queries[list]?.chips;
+    if (!chips) return { node: null, value: null };
+    const chosen = state.asked[`${screen.id}:${list}`]?.chip;
+    if (chosen !== undefined) return { node: chips.options.find((option) => option.value === chosen)?.node ?? null, value: chosen };
+    const value = chips.options.find((option) => option.node === chips.active)?.value ?? null;
+    const drawn = model.seed[entityOf(list)] ?? [];
+    return { node: chips.active, value: value && drawn.every((record) => compare(record[chips.field], "==", value)) ? value : null };
+  };
+  const askedOf = (list: string): Asked => ({
+    search: queries[list]?.search ? fieldValue(queries[list].search!, state.forms[screen.id] ?? {}, state.typed) : "",
+    chip: chipNow(list).value,
+    sort: state.asked[`${screen.id}:${list}`]?.sort ?? null,
+  });
+  const ask = (list: string, change: PlayerState["asked"][string]) =>
+    setState((current) => ({ ...current, asked: { ...current.asked, [`${screen.id}:${list}`]: { ...current.asked[`${screen.id}:${list}`], ...change } } }));
+  const orderName = (list: string): string | null => {
+    const sort = state.asked[`${screen.id}:${list}`]?.sort;
+    const entity = entityOf(list);
+    return sort ? orders(entities.get(entity), state.data[entity] ?? []).find((item) => item.value === `${sort.field}|${sort.order}`)?.label ?? null : null;
+  };
+  /** The rows of a table that show now. */
+  const tableRecords = (list: string, table: TableBinding): DataRecord[] => {
+    if (emptyData) return [];
+    const read = (id: string) => variableValue(id, varState);
+    return select(state.data[table.entity] ?? [], queries[list], askedOf(list)).filter((record) => {
+      const view = viewOf(table, record, entities.get(table.entity), state.scoped[record.id]);
+      return view && rowShown(table, view, read);
+    });
+  };
+
+  // --- Rules written in French ----------------------------------------------------------------------
+
+  const names = (): Names => {
+    if (!ruleNames.has(screen.id)) ruleNames.set(screen.id, namesOf(model, screen));
+    return ruleNames.get(screen.id)!;
+  };
+  const worldOf = (record?: { entity: string; record: DataRecord }): World => {
+    const now = stateRef.current;
+    const form = now.forms[screen.id] ?? {};
+    return {
+      records: (entity) => (tables.some((item) => item.table.entity === entity) ? standing(entity) : now.data[entity] ?? []),
+      valueOf: (subject) => {
+        if (subject.kind === "checked") return Boolean(form[subject.key]);
+        if (subject.kind === "variable") return now.vars[subject.key];
+        if (subject.kind === "figma") return variableValue(subject.key, { model, fvars: now.fvars, modes: now.modes });
+        if (subject.kind === "typed") {
+          const own = Object.entries(screen.behaviors.fields ?? {}).find(([, rule]) => rule.field === subject.key);
+          return own ? fieldValue(own[0], form, now.typed, own[1]) : now.typed[subject.key] ?? "";
+        }
+        if (record && record.entity === subject.entity) return record.record[subject.key];
+        const list = now.data[subject.entity ?? ""] ?? [];
+        return (list.find((item) => item.id === now.current[subject.entity ?? ""]) ?? list[0])?.[subject.key];
+      },
+    };
+  };
+  const assign = (subject: Subject, value: unknown, record?: { entity: string; record: DataRecord }) => {
+    const yes = value === true || /^(oui|vrai|true)$/i.test(String(value));
+    const change = (now: PlayerState): PlayerState => {
+      if (subject.kind === "variable") {
+        const type = model.variables?.find((item) => item.name === subject.key)?.type;
+        return { ...now, vars: { ...now.vars, [subject.key]: type === "bool" ? yes : type === "number" ? parseNumber(String(value)) ?? 0 : String(value) } };
+      }
+      if (subject.kind === "figma") {
+        const type = model.figma_variables?.[subject.key]?.type;
+        return { ...now, fvars: { ...now.fvars, [subject.key]: type === "BOOLEAN" ? yes : type === "FLOAT" ? parseNumber(String(value)) ?? 0 : showResult(value) } };
+      }
+      if (subject.kind === "typed") {
+        const own = Object.entries(screen.behaviors.fields ?? {}).find(([, rule]) => rule.field === subject.key)?.[0];
+        return { ...now, typed: { ...now.typed, [subject.key]: showResult(value) }, ...(own ? { forms: { ...now.forms, [screen.id]: { ...now.forms[screen.id], [own]: showResult(value) } } } : {}) };
+      }
+      const entity = subject.entity ?? "";
+      const id = record?.entity === entity ? record.record.id : now.current[entity] || now.data[entity]?.[0]?.id;
+      const number = entities.get(entity)?.fields.find((field) => field.name === subject.key)?.type === "number";
+      return { ...now, data: { ...now.data, [entity]: (now.data[entity] ?? []).map((item) => (item.id === id ? { ...item, [subject.key]: number ? value : showResult(value) } : item)) } };
+    };
+    stateRef.current = change(stateRef.current);
+    setState(change);
+  };
+  /** The rules of an element, in order: they change values, then may say something or lead elsewhere. */
+  const followRules = (nodeId: string | undefined, record?: { entity: string; record: DataRecord }, submitting = false): { stop: boolean; back?: boolean; target?: string } => {
+    for (const line of (nodeId && screen.behaviors.rules?.[nodeId]?.lines) || []) {
+      const rule = readRule(line, names()).value;
+      if (!rule) continue;
+      const effects: Effect[] = !rule.when || holds(rule.when, worldOf(record)) ? rule.then : rule.otherwise;
+      let end: { stop: boolean; back?: boolean; target?: string } | null = null;
+      for (const effect of effects) {
+        if (effect.do === "set") assign(effect.subject, work(effect.value, worldOf(record)), record);
+        else if (effect.do === "say") {
+          // « Si le mot de passe n'est pas… »: said under the field, as a form does.
+          const fields = submitting && !effects.some((item) => item.do === "go" || item.do === "back" || item.do === "set") ? typedIn(rule.when).filter((key) => Object.values(screen.behaviors.fields ?? {}).some((item) => item.field === key)) : [];
+          if (fields.length === 1) refuse({ from: "typed", field: fields[0], message: effect.text } as Branch);
+          else setNotice(effect.text);
+          end ??= { stop: true };
+        }
+        else if (effect.do === "stay") end ??= { stop: true };
+        else if (effect.do === "back") end = { stop: true, back: true };
+        else end = { stop: false, target: effect.screen };
+      }
+      if (end) return end;
+    }
+    return { stop: false };
+  };
+
   /** A layer of a list item that changes from one item to the next: the one of the matching item of the mockup. */
   const swapped = (node: PNode, ctx: RenderContext): PNode | null => {
     const choices = ctx.record?.swaps?.[node.id];
@@ -862,7 +1145,7 @@ export const Player = forwardRef<PlayerHandle, {
     return nodesById.get(id)?.node ?? null;
   };
   /** Hidden by a Figma variable (« visible » bound to a variable that is false). */
-  const hiddenByVariable = (node: PNode): boolean => Boolean(node.vars?.visible && !editing && !variableValue(node.vars.visible, varState));
+  const hiddenByVariable = (node: PNode, ctx: RenderContext): boolean => digestSays(node.id) !== null ? !digestSays(node.id) : Boolean(node.vars?.visible && !variableValue(node.vars.visible, varsFor(ctx)));
 
   const reactionsOf = (node: PNode, trigger: ReactionTrigger): Reaction[] => (node.reactions ?? []).filter((reaction) => reaction.trigger === trigger);
 
@@ -1260,10 +1543,13 @@ export const Player = forwardRef<PlayerHandle, {
       const card = screen.state_of ? screens.get(screen.state_of) : undefined;
       // The drawing of an error has no link of its own: its button does what that of the screen does.
       const twin = card && Object.values(card.behaviors.actions ?? {}).find((item) => item.type === "submit" && (item.target || item.branches?.length));
-      const wanted = caseOf(action.branches?.length ? action.branches : twin?.branches);
+      const ruled = followRules(nodeId, entity && record ? { entity, record } : undefined, true);
+      if (ruled.back) return back();
+      if (ruled.stop) return;
+      const wanted = ruled.target ? { target: ruled.target } as Branch : caseOf(action.branches?.length ? action.branches : twin?.branches);
       if (wanted?.message) return refuse(wanted);
       const values = snapshot.forms[screen.id] ?? {};
-      let next = snapshot.data;
+      let next = stateRef.current.data;
       let current = snapshot.current;
       let created: Record<string, unknown> = {};
       if (entity) {
@@ -1272,7 +1558,7 @@ export const Player = forwardRef<PlayerHandle, {
           if (rule.entity === entity && rule.field) created[rule.field] = coerce(fieldValue(nodeId, values, snapshot.typed, rule), rule);
         }
         Object.assign(created, action.set ?? {});
-        next = { ...snapshot.data, [entity]: [created as DataRecord, ...(snapshot.data[entity] ?? [])] };
+        next = { ...next, [entity]: [created as DataRecord, ...(next[entity] ?? [])] };
         current = { ...snapshot.current, [entity]: String(created.id) };
       }
       // Without a target of its own, « Envoyer » goes where its link says (the next card of the tree).
@@ -1327,10 +1613,45 @@ export const Player = forwardRef<PlayerHandle, {
     act(node, ctx);
   };
 
+  const choose = (entity: string, id: string) => {
+    stateRef.current = { ...stateRef.current, current: { ...stateRef.current.current, [entity]: id } };
+    setState((current) => ({ ...current, current: { ...current.current, [entity]: id } }));
+  };
+
   const act = (node: PNode, ctx: RenderContext) => {
     const action = screen.behaviors.actions?.[node.id];
     if (ctx.record) {
       setState((current) => ({ ...current, current: { ...current.current, [ctx.record!.entity]: ctx.record!.record.id } }));
+    }
+    const chip = chipOf.get(node.id);
+    // Clicked again, without a « Tous » beside it: everything shows again.
+    if (chip) return ask(chip.list, { chip: chipNow(chip.list).node === node.id && !chip.chips.options.some((option) => option.value === null) ? null : chip.value });
+    const header = headerOf.get(node.id);
+    if (header) {
+      const sort = state.asked[`${screen.id}:${header.list}`]?.sort;
+      return ask(header.list, { sort: sort?.field === header.field ? (sort.order === "asc" ? { field: header.field, order: "desc" } : null) : { field: header.field, order: "asc" } });
+    }
+    if (ctx.row) choose(ctx.row.entity, ctx.row.record.id);
+    else if (ctx.digest) choose(ctx.digest.entity, ctx.digest.id);
+    else if (!editing) {
+      // Opened from elsewhere (« Prochain rendez-vous »), a detail is that of the mockup again.
+      const targets = new Set([node.nav?.screen, ...reactionsOf(node, "click").flatMap((reaction) => reaction.actions.map((item) => item.screen))]);
+      for (const { table } of tables) {
+        const tied = (id: string | undefined) => Object.values((id && screens.get(id)?.behaviors.bindings) || {}).some((binding) => binding.chosen && binding.entity === table.entity);
+        if (!tied(screen.id) && [...targets].some(tied)) choose(table.entity, "");
+      }
+    }
+    if (action?.type !== "submit") {
+      const ruled = followRules(node.id, ctx.record ?? ctx.row);
+      if (ruled.back) return back();
+      if (ruled.stop) return;
+      if (ruled.target) {
+        // What the click changes still happens; only the way is another one.
+        if (action && !["navigate", "back"].includes(action.type)) return runAction({ ...action, target: ruled.target, branches: undefined }, ctx.record?.record, node.id);
+        const changes = (actions: FigmaAction[]): FigmaAction[] => actions.flatMap((item) => (item.kind === "if" ? [{ ...item, blocks: item.blocks?.map((block) => ({ ...block, actions: changes(block.actions) })) }] : ["setvar", "setmode", "change"].includes(item.kind) ? [item] : []));
+        if (!action) runFigma(changes(reactionsOf(node, "click").flatMap((reaction) => reaction.actions)), node, screen.id, ctx.row ? { row: ctx.row } : {});
+        return go(ruled.target);
+      }
     }
     if (action) return runAction(action, ctx.record?.record, node.id);
     if (node.role === "upload" && !reactionsOf(node, "click").length) return pickFile(node);
@@ -1344,7 +1665,15 @@ export const Player = forwardRef<PlayerHandle, {
     // The interactions of Figma, all their actions in order (unless the link was changed in ProtoLab).
     const clicks = reactionsOf(node, "click");
     if (clicks.length && !node.nav?.source && !(ctx.record?.isRoot && ctx.record.target)) {
-      return runFigma(clicks.flatMap((reaction) => reaction.actions), node, screen.id);
+      const actions = clicks.flatMap((reaction) => reaction.actions);
+      if (!ctx.row) return runFigma(actions, node, screen.id);
+      if (ctx.row.row.created) {
+        // Its summary speaks of this one, not of the last one made.
+        const scope = ctx.row.scope;
+        stateRef.current = { ...stateRef.current, fvars: { ...stateRef.current.fvars, ...scope } };
+        setState((current) => ({ ...current, fvars: { ...current.fvars, ...scope } }));
+      }
+      return runFigma(rewriteActions(actions, ctx.row.changes), node, screen.id, { row: ctx.row });
     }
     if (node.change?.click && node.component && !node.nav) {
       return chooseVariants({ [node.id]: { ...propsOf(node.id), ...node.change.click } });
@@ -1373,6 +1702,17 @@ export const Player = forwardRef<PlayerHandle, {
       return;
     }
     go(nav.screen, { overlay: nav.overlay, transition: nav.transition });
+  };
+
+  const runGesture = (does: GestureAction, ctx: RenderContext) => {
+    const subject = ctx.record ?? ctx.row;
+    if (does.type === "back") return back();
+    if (does.type === "delete") {
+      if (subject) setState((current) => ({ ...current, data: { ...current.data, [subject.entity]: (current.data[subject.entity] ?? []).filter((item) => item.id !== subject.record.id) } }));
+      return;
+    }
+    if (subject) choose(subject.entity, subject.record.id);
+    go(does.target);
   };
 
   const setValue = (nodeId: string, value: string) => {
@@ -1423,7 +1763,7 @@ export const Player = forwardRef<PlayerHandle, {
     editing ? undefined : (state.data[entity] ?? []).find((item) => item.id === state.current[entity]);
 
   const isClickable = (node: PNode, ctx: RenderContext): boolean =>
-    Boolean(behaviors.actions?.[node.id] || node.nav || reactionsOf(node, "click").length || node.role === "checkbox" || node.role === "upload" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
+    Boolean(behaviors.actions?.[node.id] || behaviors.rules?.[node.id] || chipOf.has(node.id) || headerOf.has(node.id) || node.nav || reactionsOf(node, "click").length || node.role === "checkbox" || node.role === "upload" || filterNodes.has(node.id) || (node.change?.click && node.component) || (settingOf(node)?.click && node.component) || (ctx.record?.isRoot && ctx.record.target));
 
   const visible = (condition: Condition | undefined, ctx: RenderContext): boolean => {
     if (!condition) return true;
@@ -1461,11 +1801,14 @@ export const Player = forwardRef<PlayerHandle, {
         return order === "desc" ? -result : result;
       });
     }
-    return records;
+    const id = Object.entries(behaviors.lists ?? {}).find(([, item]) => item === list)?.[0];
+    return id && queries[id] ? select(records, queries[id], askedOf(id)) : records;
   };
 
   const aggregate = (binding: TextBinding): string => {
-    let records = emptyData ? [] : state.data[binding.entity] ?? [];
+    const table = binding.shown ? behaviors.tables?.[binding.shown] : undefined;
+    const list = binding.shown ? behaviors.lists?.[binding.shown] : undefined;
+    let records = emptyData ? [] : table ? tableRecords(binding.shown!, table) : list ? listRecords(list) : tables.some((item) => item.table.entity === binding.entity) ? standing(binding.entity) : state.data[binding.entity] ?? [];
     if (binding.where) records = records.filter((record) => compare(record[binding.where!.field], binding.where!.op, binding.where!.value));
     const pieces = (record: DataRecord) => (binding.times ? Number(record[binding.times]) || 1 : 1);
     if (binding.aggregate === "count") return records.reduce((sum, record) => sum + pieces(record), 0).toLocaleString("fr-FR");
@@ -1503,11 +1846,22 @@ export const Player = forwardRef<PlayerHandle, {
   const textOf = (node: PNode, ctx: RenderContext): string => {
     let text = node.text ?? "";
     if (node.vars?.text) {
-      const value = variableValue(node.vars.text, varState);
+      const value = variableValue(node.vars.text, varsFor(ctx));
       if (value !== null && value !== undefined) text = showValue(value);
     }
+    if (ctx.row && !node.vars?.text && !behaviors.bindings?.[node.id]) return cellText(ctx.row, node, text);
     const listField = ctx.record?.fields[node.id];
     const binding = behaviors.bindings?.[node.id];
+    if (headerOf.has(node.id)) {
+      const { list, field } = headerOf.get(node.id)!;
+      const sort = state.asked[`${screen.id}:${list}`]?.sort;
+      return sort?.field === field ? `${text} ${sort.order === "asc" ? "↑" : "↓"}` : text;
+    }
+    const sorter = sorterText.get(node.id);
+    if (sorter) {
+      const order = orderName(sorter.list);
+      return !order ? text : text.includes(":") ? `${text.split(":")[0].trimEnd()} : ${order}` : sorter.alone ? `${text} : ${order}` : order;
+    }
     if (ctx.record && listField) return formatValue(ctx.record.record[listField], entities.get(ctx.record.entity), listField);
     if (binding?.entity === "saisie") {
       // {{nom}}: what was typed in the field « nom », else the text of the mockup.
@@ -1516,18 +1870,38 @@ export const Player = forwardRef<PlayerHandle, {
       if (typed && binding.first) typed = typed.split(/\s+/)[0];
       return typed === null ? text : binding.part && text.includes(binding.part) ? text.replace(binding.part, () => typed!) : typed;
     }
+    if (binding?.entity === "calcul") {
+      const formula = editing ? null : readFormula(binding.formula ?? "", names()).value;
+      if (!formula) return text;
+      // Until something is typed or chosen, the text of the mockup.
+      let known = false;
+      const world = worldOf(ctx.record ?? ctx.row);
+      const value = work(formula, { records: (entity) => { known = true; return world.records(entity); }, valueOf: (subject) => { const found = world.valueOf(subject); if (found !== "" && found !== undefined && found !== null) known = true; return found; } });
+      if (!known) return text;
+      return binding.part && text.includes(binding.part) ? text.replace(binding.part, () => showResult(value)) : showResult(value);
+    }
+    if (binding?.digest) {
+      const shown = digestShown.get(binding.digest);
+      if (!shown) return text;
+      const entity = entities.get(binding.entity);
+      if (!binding.part) return formatValue(shown[binding.field], entity, binding.field);
+      return [{ field: binding.field, part: binding.part }, ...(binding.parts ?? [])].reduce((whole, item) => whole.replace(item.part, () => formatValue(shown[item.field], entity, item.field)), text);
+    }
     if (binding?.live && editing) return text;
     if (binding?.aggregate) {
       const shown = aggregate(binding);
       if (!binding.part || !text.includes(binding.part)) return shown;
       const whole = text.replace(binding.part, () => shown);
       // « 2 articles », « 1 article ».
-      return binding.aggregate === "count" ? whole.replace(/^(\D*(\d+)\s+)([^\d\s]+?)s?(?=\s|$|\))/u, (_, before, count, word) => `${before}${word}${Number(count) > 1 ? "s" : ""}`) : whole;
+      if (binding.aggregate !== "count" || shown === binding.part) return whole;
+      const [before, count, words] = [text.slice(0, text.indexOf(binding.part)), shown, text.slice(text.indexOf(binding.part) + binding.part.length)];
+      return `${before}${count}${agree(words, Number(count.replace(/\s/g, "")) || 0)}`;
     }
     const record = binding?.chosen ? chosenRecord(binding.entity) : binding ? currentRecord(binding.entity) : undefined;
     if (!binding || !record) return text;
     const shown = formatValue(record[binding.field], entities.get(binding.entity), binding.field);
-    return binding.part && text.includes(binding.part) ? text.replace(binding.part, () => shown) : shown;
+    if (!binding.part || !text.includes(binding.part)) return shown;
+    return [{ field: binding.field, part: binding.part }, ...(binding.parts ?? [])].reduce((whole, item) => whole.replace(item.part, () => formatValue(record[item.field], entities.get(binding.entity), item.field)), text);
   };
 
   /** The properties of the React component that draws a layer: from the link with Figma, or its own. */
@@ -1553,10 +1927,13 @@ export const Player = forwardRef<PlayerHandle, {
   const renderText = (original: PNode, ctx: RenderContext): ReactNode => {
     const other = swapped(original, ctx);
     if (other) return renderText(other, { ...ctx, record: ctx.record ? { ...ctx.record, swaps: undefined } : undefined });
-    if (hiddenByVariable(original)) return null;
+    if (hiddenByVariable(original, ctx)) {
+      if (!editing || asDrawn) return null;
+      original = { ...original, style: { ...original.style, opacity: "0.35" } };
+    }
     let node = original;
     if (node.vars?.color) {
-      const color = variableValue(node.vars.color, varState);
+      const color = variableValue(node.vars.color, varsFor(ctx));
       if (typeof color === "string") node = { ...node, style: { ...node.style, color } };
     }
     const shown = visible(behaviors.visibility?.[node.id], ctx);
@@ -1596,14 +1973,13 @@ export const Player = forwardRef<PlayerHandle, {
       const secret = isSecret(inputNode);
       const type = secret && !revealed[inputNode.id] ? "password" : rule?.format === "email" ? "email" : rule?.format === "date" ? "date" : rule?.format === "phone" ? "tel" : "text";
       const field = <input key={ctx.key + node.id} type={type} inputMode={rule?.format === "number" ? "decimal" : undefined} {...common} />;
-      const box = inputNode.input?.box ? nodesById.get(inputNode.input.box)?.node : undefined;
-      if (!secret || editing || hasIcon(box)) return field;
+      if (!secret || editing || eyeOf(inputNode).size) return field;
       // No eye drawn in the mockup: one is added, to show the password in clear.
       return [
         field,
         <button key={ctx.key + node.id + ":eye"} type="button" aria-label={revealed[inputNode.id] ? "Masquer le mot de passe" : "Afficher le mot de passe"}
           onClick={(event) => { event.stopPropagation(); setRevealed((current) => ({ ...current, [inputNode.id]: !current[inputNode.id] })); }}
-          style={{ border: 0, background: "transparent", padding: 2, marginLeft: 4, cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex",
+          style={{ border: 0, background: "transparent", padding: 2, margin: "-6px 0 -6px 4px", cursor: "pointer", color: node.style.color ?? "#667085", flexShrink: 0, display: "flex",
             // Without auto layout, the field does not place it at its end.
             ...(node.style.position === "absolute" ? { position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)" } : {}) }}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
@@ -1660,10 +2036,53 @@ export const Player = forwardRef<PlayerHandle, {
     );
   };
 
+  const noResult = (key: string): ReactNode => (
+    <div key={key + ":none"} role="status" style={{ color: "#667085", fontSize: 14, fontFamily: theme.font, padding: "16px 0", textAlign: "center", alignSelf: "stretch" }}>Aucun résultat</div>
+  );
+
+  /** The rows drawn one by one: a record in each, those that were added after them, as the row they resemble. */
+  const drawRows = (node: PNode, table: TableBinding, ctx: RenderContext, key: string): ReactNode[] => {
+    const rows = new Map(table.rows.map((row) => [row.node, row]));
+    const layers = new Map((node.children ?? []).map((child) => [child.id, child]));
+    const asked = askedOf(node.id);
+    const records = emptyData ? [] : editing ? state.data[table.entity] ?? [] : select(state.data[table.entity] ?? [], queries[node.id], asked);
+    // In an order of its own, what the visitor made is no longer apart.
+    const mixed = !editing && Boolean(asked.sort ?? queries[node.id]?.sort);
+    const entity = entities.get(table.entity);
+    const read = (id: string) => variableValue(id, varState);
+    const place = itemPlaces(table.rows.map((row) => layers.get(row.node)).filter((item): item is PNode => Boolean(item)));
+    // One row out of two is tinted: the tint stays with the place, not with the record.
+    const tints = table.rows.filter((row) => !row.created).map((row) => layers.get(row.node)?.style).map((style) => ({ background: style?.background, backgroundColor: style?.backgroundColor }));
+    const striped = !editing && tints.length > 2 && tints.every((tint, index) => JSON.stringify(tint) === JSON.stringify(tints[index % 2])) && JSON.stringify(tints[0]) !== JSON.stringify(tints[1]);
+    let position = 0;
+    let line = 0;
+    const draw = (record: DataRecord): ReactNode => {
+      const view = viewOf(table, record, entity, state.scoped[record.id]);
+      const layer = view && layers.get(view.row.node);
+      if (!view || !layer) return null;
+      const shown = rowShown(table, view, read);
+      if (!shown && (!editing || asDrawn)) return null;
+      const at = place?.(position++);
+      const style = { ...layer.style, ...(at ? { left: `${at.left}px`, top: `${at.top}px` } : {}), ...(shown ? {} : { opacity: "0.35" }), ...(striped && !view.row.created ? tints[line++ % 2] : {}) };
+      return renderNode({ ...layer, style: Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined)) as PNode["style"], vars: layer.vars ? { ...layer.vars, visible: undefined } : undefined }, { ...ctx, key: view.extra ? `${key}/${record.id}/` : ctx.key, row: view });
+    };
+    let started = false;
+    return (node.children ?? []).map((child): ReactNode[] => {
+      const row = rows.get(child.id);
+      if (!row) return [renderNode(child, ctx)];
+      if (row.created) return editing ? [renderNode(child, ctx)] : mixed ? [] : records.filter(isMade).map(draw);
+      if (started) return [];
+      started = true;
+      if (emptyData) return [<div key={key + ":empty"} style={{ color: "#667085", fontStyle: "italic", fontSize: 14, fontFamily: theme.font, padding: "8px 0" }}>Aucun élément</div>];
+      if (!editing && (asked.search.trim() || asked.chip) && !tableRecords(node.id, table).length) return [noResult(key)];
+      return records.filter((record) => mixed || !isMade(record)).map(draw);
+    });
+  };
+
   const renderNode = (original: PNode, ctx: RenderContext): ReactNode => {
     if (original.layout_hidden) {
       // Hidden in ProtoLab: left out in test; in the editor, faded so that it can be shown again.
-      if (!editing) return null;
+      if (!editing || asDrawn) return null;
       original = { ...original, layout_hidden: false, style: { ...original.style, opacity: "0.3", outline: "1.5px dashed #98A2B3" } };
     }
     // A layer fixed while the screen scrolls: a hidden copy keeps its place, the layer is drawn above.
@@ -1691,13 +2110,24 @@ export const Player = forwardRef<PlayerHandle, {
     const other = swapped(original, ctx);
     if (other) return renderNode(other, { ...ctx, record: ctx.record ? { ...ctx.record, swaps: undefined } : undefined });
     if (original.type === "text") return renderText(original, ctx);
-    if (hiddenByVariable(original)) return null;
+    if (hiddenByVariable(original, ctx)) {
+      // Not shown at the start of the prototype: faded in the editor, where it can still be linked.
+      if (!editing || asDrawn) return null;
+      original = { ...original, style: { ...original.style, opacity: "0.35" } };
+    }
     if (original.vars?.fill) {
-      const fill = variableValue(original.vars.fill, varState);
+      const fill = variableValue(original.vars.fill, varsFor(ctx));
       if (typeof fill === "string") original = { ...original, style: { ...original.style, backgroundColor: fill, background: fill } };
     }
     const shown = visible(behaviors.visibility?.[original.id], ctx);
     if (!shown && !editing) return null;
+    const chip = chipOf.get(original.id);
+    if (chip?.chips.active) {
+      const on = chipNow(chip.list).node === original.id;
+      const drawnOn = chip.chips.active === original.id;
+      const model = on === drawnOn ? undefined : nodesById.get(on ? chip.chips.active : chip.chips.options.find((option) => option.node !== chip.chips.active)!.node)?.node;
+      if (model) original = dressed(original, model);
+    }
     let node = original;
     // Component states: the instance is drawn with another variant of its set when there is one.
     const setKey = node.component?.setKey;
@@ -1754,10 +2184,11 @@ export const Player = forwardRef<PlayerHandle, {
     if (!shown) style.opacity = 0.35;
     // The spinner shows even with a « Chargement » variant: the label kept from the instance can make it look the same.
     const loadingHere = busy === node.id;
+    if (chip && !chip.chips.active && chipNow(chip.list).node === node.id) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
     if (filterNodes.has(node.id) && values[node.id] && !variantUsed) style.boxShadow = `inset 0 0 0 2px ${theme.primary}`;
 
     if (node.type === "svg") {
-      if (!editing && ctx.input && isSecret(ctx.input)) {
+      if (!editing && ctx.input && isSecret(ctx.input) && eyeOf(ctx.input).has(node.id)) {
         // The eye drawn in the mockup shows the password in clear.
         const inputId = ctx.input.id;
         return (
@@ -1783,8 +2214,24 @@ export const Player = forwardRef<PlayerHandle, {
     const selectable = node.component || node.react || original.react || node.role || node.nav || action || behaviors.lists?.[node.id] || behaviors.visibility?.[node.id] ? node : undefined;
     const selectTarget = selectable ?? ctx.selectTarget ?? node;
     if (selectable) childCtx = { ...childCtx, selectTarget: selectable };
+    const digest = digestShown.get(node.id);
+    if (digest) childCtx = { ...childCtx, digest: { entity: digests[node.id].entity, id: digest.id } };
     let className: string | undefined = node.image ? "pl-img" : undefined;
     const extra: ReactNode[] = [];
+    const sorted = sorterOf.get(node.id);
+    if (sorted) {
+      // The list of a real app, laid over the drawing.
+      const sort = state.asked[`${screen.id}:${sorted}`]?.sort;
+      if (!style.position) style.position = "relative";
+      extra.push(
+        <select key={key + ":sort"} aria-label="Trier" value={sort ? `${sort.field}|${sort.order}` : ""} onClick={(event) => event.stopPropagation()}
+          onChange={(event) => { const [field, order] = event.target.value.split("|"); ask(sorted, { sort: field ? { field, order: order as "asc" | "desc" } : null }); }}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 16 }}>
+          <option value="">Comme au départ</option>
+          {orders(entities.get(entityOf(sorted)), state.data[entityOf(sorted)] ?? []).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>,
+      );
+    }
     if (node.role === "upload" && values[node.id]) {
       extra.push(
         <div key={key + ":file"} style={{ display: "flex", alignItems: "center", gap: 6, alignSelf: "stretch", marginTop: 6, font: `500 13px ${theme.font}`, color: theme.text }}>
@@ -1867,8 +2314,11 @@ export const Player = forwardRef<PlayerHandle, {
 
     // A list bound to the data: the first item is the template, repeated for each record.
     const list = !ctx.record ? behaviors.lists?.[node.id] : undefined;
+    const table = !ctx.record && !ctx.row ? behaviors.tables?.[node.id] : undefined;
     let children: ReactNode[];
-    if (list) {
+    if (table && !loading) {
+      children = drawRows(node, table, childCtx, key);
+    } else if (list) {
       const template = node.children?.find((child) => child.id === list.template);
       const records = listRecords(list);
       children = [];
@@ -1884,7 +2334,9 @@ export const Player = forwardRef<PlayerHandle, {
             for (let index = 0; index < 3; index++) children.push(renderNode(template, { ...childCtx, key: `${key}/skeleton${index}/` }));
           }
         } else if (child.id === list.template && template) {
-          if (!records.length) {
+          const asked = queries[node.id] ? askedOf(node.id) : null;
+          if (!records.length && (asked?.search.trim() || asked?.chip || (list.search && String(values[list.search] ?? "").trim()))) children.push(noResult(key));
+          else if (!records.length) {
             children.push(
               <div key={key + ":empty"} style={{ color: "#667085", fontStyle: "italic", fontSize: 14, fontFamily: theme.font, padding: "8px 0" }}>
                 Aucun élément
@@ -1906,9 +2358,11 @@ export const Player = forwardRef<PlayerHandle, {
       // Without auto layout, a list longer than drawn pushes down what is under it.
       const pushes = editing || ctx.record ? [] : (node.children ?? []).flatMap((child) => {
         const inner = behaviors.lists?.[child.id];
-        const place = inner && child.style.position === "absolute" ? itemPlaces(inner.items.map((id) => nodesById.get(id)?.node).filter((item): item is PNode => Boolean(item))) : null;
-        const more = place && inner ? listRecords(inner).length - inner.items.length : 0;
-        const by = more > 0 ? place!(inner!.items.length + more - 1).top - place!(inner!.items.length - 1).top : 0;
+        const drawn = behaviors.tables?.[child.id];
+        const items = inner?.items ?? drawn?.rows.map((row) => row.node) ?? [];
+        const place = items.length && child.style.position === "absolute" ? itemPlaces(items.map((id) => nodesById.get(id)?.node).filter((item): item is PNode => Boolean(item))) : null;
+        const more = place ? (inner ? listRecords(inner).length : tableRecords(child.id, drawn!).length) - items.length : 0;
+        const by = more > 0 ? place!(items.length + more - 1).top - place!(items.length - 1).top : 0;
         return by > 0 ? [{ from: parseFloat(String(child.style.top)) + parseFloat(String(child.style.height)) - 2, by }] : [];
       });
       const pushed = (child: PNode) => pushes.reduce((sum, push) => sum + (child.style.position === "absolute" && !child.dock && !child.fixed && parseFloat(String(child.style.top)) >= push.from ? push.by : 0), 0);
@@ -2004,8 +2458,13 @@ export const Player = forwardRef<PlayerHandle, {
         }
       : {};
     const itemDrag = !ctx.inFixed ? itemDragHandlers(ctx) : {};
+    // A gesture set on a row goes for all the rows of its table.
+    const rowIds = ctx.row && ctx.row.row.node === original.id ? Object.values(behaviors.tables ?? {}).find((item) => item.rows.some((row) => row.node === original.id))?.rows.map((row) => row.node) ?? [] : [];
+    const gestures = editing ? undefined : behaviors.gestures?.[original.id] ?? rowIds.map((id) => behaviors.gestures?.[id]).find(Boolean);
+    const gesture = gestures ? swipe(gestures, (does) => runGesture(does, ctx), touchDragged) : {};
+    if (gestures) style = { ...style, touchAction: gestures.left || gestures.right ? "pan-y" : style.touchAction, userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" };
     const hoverHandlers = mergeHandlers(mergeHandlers(mergeHandlers(stateHandlers as Handlers, figmaHandlers(original)), carouselHandlers(original)),
-      mergeHandlers(itemDrag, list ? listDropHandlers(node, listRecords(list).length) : {}));
+      mergeHandlers(mergeHandlers(itemDrag, gesture as Handlers), list ? listDropHandlers(node, listRecords(list).length) : {}));
     const drag = ctx.record?.isRoot ? ctx.record.drag : undefined;
     // Marks read by the finger drag to find where it is (an item, or a list to drop at its end).
     const dragData: Record<string, string> = {};
@@ -2088,7 +2547,9 @@ export const Player = forwardRef<PlayerHandle, {
     if (!scroll) return content;
     return (
       <div style={{ position: "relative", width: screen.width, height: whole ? height! : screen.height, overflow: "hidden" }}>
+        {whole && pull.sign}
         <div
+          {...(whole ? pull.handlers(Object.keys(behaviors.tables ?? {}).length + Object.keys(behaviors.lists ?? {}).length > 0) : {})}
           ref={(element) => {
             if (!element || element.dataset.placed) return;
             element.dataset.placed = "1";
@@ -2163,6 +2624,7 @@ export const Player = forwardRef<PlayerHandle, {
       style={{ position: "relative", overflow: "hidden", textAlign: "left", ...(height && !editing ? { height } : {}) }}
       onMouseLeave={() => setEditHover(null)}
       {...recorders}
+      {...(phone && model.settings?.gestures !== false ? edgeBack(state.history.length > 0 || Boolean(state.overlay), back) : {})}
       {...keyboard}
     >
       {editing && onSelect && (
@@ -2196,6 +2658,12 @@ export const Player = forwardRef<PlayerHandle, {
         <div role="alert" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "calc(100% - 24px)",
           background: "#B42318", color: "#FFFFFF", borderRadius: 10, padding: "10px 14px", font: `500 14px ${model.theme.font}`, boxShadow: "0 8px 24px rgba(16,24,40,.2)" }}>
           {alert}
+        </div>
+      )}
+      {notice && (
+        <div role="status" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "calc(100% - 24px)", whiteSpace: "pre-wrap",
+          background: "#1D2939", color: "#FFFFFF", borderRadius: 10, padding: "10px 14px", font: `500 14px ${model.theme.font}`, boxShadow: "0 8px 24px rgba(16,24,40,.2)" }}>
+          {notice}
         </div>
       )}
       {overlayScreen && (

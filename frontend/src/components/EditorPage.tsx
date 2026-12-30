@@ -3,12 +3,12 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, PanelLeftOpen, Plus, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
-import { api, downloadExport, downloadReact } from "../lib/api";
+import { api, downloadExport, downloadReact, downloadReview } from "../lib/api";
 import { plural } from "../lib/files";
 import { captureElement, compareWithReference } from "../lib/capture";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
 import { FidelityPanel } from "./editor/FidelityPanel";
-import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, Structure } from "../lib/types";
+import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, ReviewComment, Structure } from "../lib/types";
 import { ChatDock } from "./editor/ChatDock";
 import { currentTarget, findNode, findParent, wiredTargets } from "./editor/describe";
 import { ScreensPanel } from "./editor/ScreensPanel";
@@ -29,6 +29,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { LinkMap } from "./editor/LinkMap";
 import { FigmaStart } from "./FigmaStart";
 import { FirstScreen } from "./editor/NewFreeScreen";
+import { CommentsPanel } from "./editor/CommentsPanel";
 import { DataPanel } from "./editor/DataPanel";
 import { navigate, parseRoute, useRoute, type ViewId } from "../lib/route";
 import { loadFonts, missingFonts } from "../player/fonts";
@@ -113,6 +114,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   // Bumped after « Annuler » : the views that keep their own copy reload it.
   const [revision, setRevision] = useState(0);
   const [componentsTodo, setComponentsTodo] = useState(0);
+  const [comments, setComments] = useState<ReviewComment[]>([]);
+  useEffect(() => {
+    api.comments(projectId).then((loaded) => setComments(loaded.comments)).catch(() => undefined);
+  }, [projectId]);
   // The map of the links, with those offered after an import; null: closed.
   const [ideas, setIdeas] = useState<LinkIdea[] | null>(null);
 
@@ -259,6 +264,17 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     try {
       const entry = await api.setBehavior(projectId, screenId, kind, key, value);
       setHistory((items) => [...items, entry]);
+      await reload();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
+  /** A number a rule changes (« total = quantité × prix »), created as it is written. */
+  const createVariable = async (name: string) => {
+    try {
+      const { variables } = await api.prototypeSettings(projectId);
+      await api.setVariables(projectId, [...variables.map((item) => ({ ...item })), { name, label: name, type: "number", options: [], initial: "0" }]);
       await reload();
     } catch (error) {
       toast("error", (error as Error).message);
@@ -490,6 +506,40 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     }
   };
 
+  const share = async () => {
+    setBusy("export:draft");
+    try {
+      await blocks.flush();
+      await downloadReview(projectId);
+      toast("success", "Envoyez le fichier téléchargé. Les commentaires reçus s’ajoutent dans « … », Commentaires.");
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const receive = async (files: File[]) => {
+    setBusy("comments");
+    try {
+      const result = await api.importComments(projectId, files);
+      setComments(result.comments);
+      for (const error of result.import_errors) toast("error", `${error.file} : ${error.message}`);
+      if (result.import_errors.length < files.length) toast(result.added ? "success" : "info", result.added ? `${plural(result.added, "commentaire ajouté", "commentaires ajoutés")}.` : "Ces commentaires étaient déjà là.");
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const changeComment = async (comment: ReviewComment, change: { done?: boolean; removed?: boolean }) => {
+    try {
+      setComments((await api.changeComment(projectId, comment, change)).comments);
+      if (change.removed) toast("info", "Commentaire supprimé.", { label: "Annuler", run: () => void changeComment(comment, { removed: false }) });
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
   if (!project || !structure || !model) return <main className="px-7 py-12 text-ink-muted">Chargement du projet…</main>;
 
   if (!model.screens.length && view !== "components") {
@@ -566,6 +616,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         onChanged={reload}
         onRemoved={removed}
         onExport={(what) => void exportAs(what)}
+        onShare={() => void share()}
+        comments={comments.filter((item) => !item.done).length}
         exporting={busy === "export:draft"}
         missingFonts={absent}
       />, bar)}
@@ -622,6 +674,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           }, 80);
         }}
       />
+    ) : view === "comments" ? (
+      <CommentsPanel model={model} comments={comments} back={toScreens} busy={busy === "comments" || busy === "export:draft"} onFiles={(files) => void receive(files)} onShare={() => void share()} onOpen={pick} onChange={(comment, change) => void changeComment(comment, change)} />
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[980px] px-4 pt-4 sm:px-7">{toScreens}</div>
@@ -722,6 +776,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
                 device={device}
                 initialScreen={screenId}
                 mode="edit"
+                asDrawn={Boolean(compare)}
                 selected={selection?.id ?? null}
                 onSelect={choose}
                 onScreenChange={onScreenChange}
@@ -805,6 +860,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
             onDuplicate={duplicate}
             onRemove={discard}
             onResetLayout={resetLayout}
+            onVariable={createVariable}
             onComponent={(key) => {
               setComponent(key);
               setView("components");

@@ -22,9 +22,12 @@ FIELD_TYPES = {"text", "long_text", "number", "date", "email", "phone", "enum", 
 FORMATS = {"text", "long_text", "number", "date", "email", "phone", "select"}
 ACTION_TYPES = {"navigate", "submit", "delete", "back", "set", "toggle", "select", "variable"}
 TRANSITIONS = {"none", "fade", "slide", "smart"}
+GESTURES = ("left", "right", "hold")
 VARIABLE_OPS = {"set", "toggle", "add"}
 # "toggle": the component switches between its variant and `props` at each click (accordion, switch);
 # "select": it takes `props` and the components of the same set beside it go back (tabs, segmented control).
+# What can be set by hand on the layers of a screen.
+KINDS = ("fields", "actions", "lists", "bindings", "visibility", "rules", "gestures", "queries")
 OPERATORS = {">", ">=", "<", "<=", "==", "!=", "empty", "not_empty"}
 SEED_RECORDS = 6
 
@@ -406,6 +409,12 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
     for item in raw.get("bindings") or []:
         if not isinstance(item, dict) or item.get("node") not in ids["text"]:
             continue
+        if item.get("entity") == "calcul":
+            # « quantité × prix », worked out by the player (rules.ts).
+            formula = " ".join(str(item.get("formula") or "").split())[:300]
+            if formula:
+                bindings[item["node"]] = {"entity": "calcul", "field": "", "formula": formula, **({"part": item["part"][:200]} if isinstance(item.get("part"), str) and item["part"].strip() else {})}
+            continue
         entity, field = entity_field(item.get("entity"), item.get("field"))
         aggregate = item.get("aggregate") if item.get("aggregate") in ("count", "sum") else None
         if entity and (field or aggregate == "count"):
@@ -431,7 +440,43 @@ def clean_behaviors(raw: dict[str, Any], root: dict[str, Any], entities: list[di
         else:
             dropped.append(f"condition d’affichage inconnue ({item.get('node')})")
 
-    return {"fields": fields, "actions": actions, "lists": lists, "bindings": bindings, "visibility": visibility}, dropped
+    # Sentences the player reads (rules.ts): « Si le motif est Suivi, alors aller à Confirmation ».
+    rules = {}
+    for item in raw.get("rules") or []:
+        lines = item.get("lines") if isinstance(item, dict) and item.get("node") in ids["all"] else None
+        said = [" ".join(line.split())[:500] for line in lines if isinstance(line, str) and line.strip()][:20] if isinstance(lines, list) else []
+        if said:
+            rules[item["node"]] = {"lines": said}
+
+    gestures = {}
+    for item in raw.get("gestures") or []:
+        if not isinstance(item, dict) or item.get("node") not in ids["all"]:
+            continue
+        found = {}
+        for name in GESTURES:
+            act = item.get(name) if isinstance(item.get(name), dict) else {}
+            target = act.get("target") if act.get("target") in screen_ids else None
+            if act.get("type") in ("back", "delete") or act.get("type") == "navigate" and target:
+                found[name] = {"type": act["type"], "target": target if act["type"] == "navigate" else None}
+        if found:
+            gestures[item["node"]] = found
+
+    # What acts on a list beside it; an empty text refuses what was read in the mockup.
+    queries = {}
+    for item in raw.get("queries") or []:
+        if not isinstance(item, dict) or item.get("container") not in ids["all"]:
+            continue
+        query: dict[str, Any] = {}
+        if item.get("search") == "" or item.get("search") in ids["input"]:
+            query["search"] = item["search"]
+        sort = item.get("sort") if isinstance(item.get("sort"), dict) else {}
+        if slug(sort.get("field") or "") in {name for names in entity_fields.values() for name in names}:
+            query["sort"] = {"field": slug(sort["field"]), "order": "desc" if sort.get("order") == "desc" else "asc"}
+        if query:
+            queries[item["container"]] = query
+
+    return {"fields": fields, "actions": actions, "lists": lists, "bindings": bindings, "visibility": visibility,
+            "rules": rules, "gestures": gestures, "queries": queries}, dropped
 
 
 def enrich_screen(screen: dict[str, Any], root: dict[str, Any], spec: str | None, entities: list[dict[str, Any]],
