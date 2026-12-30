@@ -184,6 +184,23 @@ def _checked_props(variants: list[dict[str, Any]], props: dict[str, str]) -> dic
 # --- One screen -------------------------------------------------------------------------------------------
 
 
+def _steps(items: list[dict[str, Any]]) -> tuple[float, float, int] | None:
+    """Items placed by hand, one after the other: how far the next column and the next line are, and
+    how many a line holds (0: a single line). None with auto layout, which places them."""
+    def number(value: Any) -> float | None:
+        text = str(value or "").removesuffix("px")
+        return float(text) if re.fullmatch(r"-?\d+(\.\d+)?", text) else None
+
+    places = [(number(item["style"].get("left")), number(item["style"].get("top"))) for item in items]
+    if len(places) < 2 or any(item["style"].get("position") != "absolute" for item in items) or any(None in place for place in places):
+        return None
+    row = sum(1 for place in places if abs(place[1] - places[0][1]) < 2)
+    across = round(places[1][0] - places[0][0], 2) if row > 1 else 0
+    if row == len(places):
+        return across, 0, 0
+    return across, round(places[row][1] - places[0][1], 2), row
+
+
 class Context:
     """Where a layer is drawn: in an item of a list, in a control, in a field."""
 
@@ -713,7 +730,15 @@ class ScreenWriter:
                 drawn = self.draw(child, ctx.with_(item=item), "item")
                 if drawn:
                     body = self.bare(drawn)
-                    lines += [f"{{{call}.map((item) => (", *self.indent(body), "))}", f'{{!{call}.length && <div className="proto-note">Aucun élément</div>}}']
+                    step = _steps([self.nodes[key] for key in rule.get("items") or [] if key in self.nodes])
+                    if step:
+                        # Drawn without auto layout: each line takes the place of its rank.
+                        across, down, row = step
+                        left = "0" if row == 1 else f"index * {across:g}" if row == 0 else f"(index % {row}) * {across:g}"
+                        top = "0" if row == 0 else f"index * {down:g}" if row == 1 else f"Math.floor(index / {row}) * {down:g}"
+                        spot = f'position: "absolute", left: {left}, top: {top}, width: "100%", height: 0'
+                        body = [f"<div key={{item.id}} style={{{{ {spot} }}}}>", *self.indent(drawn), "</div>"]
+                    lines += [f"{{{call}.map((item{', index' if step else ''}) => (", *self.indent(body), "))}", f'{{!{call}.length && <div className="proto-note">Aucun élément</div>}}']
             elif child["id"] not in (rule.get("items") or []):
                 lines += self.draw(child, ctx)
         return lines

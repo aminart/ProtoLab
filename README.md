@@ -44,9 +44,19 @@ L’export HTML ouvert sur un téléphone remplit l’écran quand la maquette e
 
 **Mobile et desktop** : sur une carte du plan, glissez la maquette de l’autre format dans « Autre format ». Les liens et comportements réglés sur l’écran valent pour les deux, d’après les noms de calques. En test, le format « Selon la fenêtre » choisit selon la fenêtre (desktop à partir de 768 px), ou on force mobile ou desktop.
 
+**La mémoire du prototype.** En mode direct, sans rien régler :
+
+- un texte de la maquette qui reprend la valeur d’exemple d’un champ (« Camille » dans « Bonjour Camille ») affiche ce qui a été tapé ;
+- un bouton « Ajouter au panier » ou « Ajouter aux favoris » remplit la liste de l’écran « Panier » ou « Favoris », vide au départ. Les boutons + et –, « Retirer », le total, le nombre d’articles et la pastille du menu suivent ;
+- un écran « Panier vide » ou « Connexion erreur » s’affiche à la place de « Panier » ou « Connexion » quand c’est le cas.
+
+**Les cas particuliers.** Sélectionnez un bouton, puis « Ajouter un cas particulier » : si un champ ne contient pas la valeur attendue, ou si une liste est vide, le bouton affiche un message ou mène à un autre écran.
+
 ## Réimporter depuis Figma
 
 Déposer un nouvel export d’écrans déjà importés ouvre « Que reprendre de Figma ? », où chaque changement se coche ou se laisse : écrans modifiés (textes changés, éléments ajoutés ou retirés, bouton renommé dont le lien est gardé), nouveaux écrans (ils iront dans le tiroir du plan, avec une suggestion de carte), écrans retirés (leur carte garde sa place), interactions gardées ou perdues. Si Figma change une propriété retouchée dans les composants, on choisit « Garder ma retouche » ou « Prendre Figma ». Rien n’est appliqué avant « Appliquer mes choix ». Un changement refusé est proposé décoché la fois suivante, et « Revenir aux maquettes d’avant le dernier import » (menu **…** › Fichiers importés › Maquettes Figma) échange les deux versions.
+
+Un écran ou un élément redessiné dans Figma change d’identifiant : ProtoLab le reconnaît à son nom, à son texte et à sa place, et garde ses liens. Dans le doute, il ne relie rien et liste ce qui sera à refaire. Un écran à la fois redessiné et renommé compte comme un nouvel écran.
 
 ## Écrans libres
 
@@ -168,6 +178,8 @@ Menu **… › Exporter le projet React** : un ZIP avec un projet Vite qui se la
 - `src/proto` : un petit moteur (navigation, fenêtres, formulaires, listes, variables), à remplacer par un routeur et des services pour en faire une vraie application.
 
 Ne sont pas repris : les animations, les états dessinés dans Figma (survol, focus, erreur, chargement), les interactions Figma au survol, au glissement et au clavier, les variables Figma, le glisser-déposer des listes, le second format d’un écran et les scénarios de test. Le README du projet le rappelle.
+
+Pas encore dans le projet React : le panier qui se remplit et les cas particuliers. L’export HTML les a.
 
 ## Ce qui passe par le modèle IA
 
@@ -353,7 +365,7 @@ Repris de la maquette, sans rien à refaire :
 - **transitions** : fondu, glissement depuis un côté, avec le mouvement des deux écrans (Move, Push, Slide, In et Out) ; Smart animate devient un fondu ;
 - **composants interactifs** : « au clic / au survol, changer pour » une autre variante (accordéon, interrupteur, onglet) marche dans le prototype. Ces interactions sont lues dans la maquette et dans la bibliothèque (réimportez la bibliothèque pour les obtenir). Le chat peut aussi en créer : « ce bloc s’ouvre et se ferme au clic » ;
 - **textes à plusieurs styles** : un mot en gras, un lien souligné ;
-- **comparer** (bouton calques dans la barre de l’éditeur, avec un rendu Figma) : superposition avec transparence, mode différence, ou mesure de l’écart (part des pixels qui diffèrent, affichés en rouge). Avec un modèle qui lit les images, « Décrire les écarts » les liste par importance.
+- **comparer** (menu « … », « Comparer à Figma ») : tous les écrans à côté de leur image Figma, les plus différents d’abord, avec les calques concernés. Un clic ouvre l’écran : superposition avec transparence, mode différence, ou mesure de l’écart (part des pixels qui diffèrent, affichés en rouge). Avec un modèle qui lit les images, « Décrire les écarts » les liste par importance.
 
 ### Bibliothèques
 

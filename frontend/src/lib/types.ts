@@ -403,12 +403,14 @@ export interface ReimportChange {
 export type Refusals = Record<string, "all" | Record<string, string>>;
 
 export interface ReimportDiff {
-  modified: { frame: string; name: string; screen: string | null; lines: string[]; changes: ReimportChange[] }[];
+  modified: { frame: string; name: string; screen: string | null; lines: string[]; changes: ReimportChange[]; recreated?: number }[];
   added: { frame: string; name: string; suggestion?: string | null }[];
   removed: { frame: string; name: string; screen: string | null; interactions: number }[];
   conflicts: { key: string; component: string; path: string; layer: string; prop: string; mine: string; before: string | null; after: string | null }[];
   kept: number;
   to_check: number;
+  /** The interactions whose element is gone from Figma. */
+  lost?: { screen: string; label: string }[];
   unchanged: number;
   errors: { file: string; message: string }[];
   first_import: boolean;

@@ -32,6 +32,7 @@ from openai_client import ModelAnswerError, get_missing_settings, get_model_name
 import removals
 import compose_api
 import screen_homes
+import recreated
 import reimport_choice
 import screen_match
 import react_writer
@@ -421,6 +422,30 @@ def _unzipped(files: list[UploadFile]) -> list[UploadFile]:
     return out
 
 
+def _follow_name(files: list[dict[str, Any]], export_name: str) -> None:
+    """A screen renamed in Figma replaces its earlier version, and keeps its place among the others."""
+    if not export_name.startswith("Figma › ") or any(meta["name"] == export_name for meta in files):
+        return
+    ending = export_name.rsplit(" · ", 1)[-1]
+    for meta in files:
+        if meta["name"].startswith("Figma › ") and meta["name"].rsplit(" · ", 1)[-1] == ending:
+            meta["name"] = export_name
+            return
+
+
+def _recognised(project: dict[str, Any], uploads: list[UploadFile], current: dict[str, dict[str, Any]]) -> tuple[list[Any], dict[str, str]]:
+    """The exports read (None: not JSON), where what was drawn again in Figma has the id it had, and
+    those ids (new → in the project)."""
+    payloads: list[Any] = []
+    for upload in uploads:
+        try:
+            payloads.append(json.loads(_read_upload(upload)))
+        except ValueError:
+            payloads.append(None)
+    same = recreated.recognise(current, [part for payload in payloads if payload is not None for _, part in _split_export("", payload)], project.get("figma_same")) if current else {}
+    return [recreated.renamed(payload, same) if same and payload is not None else payload for payload in payloads], same
+
+
 @app.post("/api/projects/{project_id}/figma/preview")
 def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """What importing these exports would change, without importing them."""
@@ -432,10 +457,13 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     after = list(current)
     errors = []
     files = _unzipped(files)
+    payloads, same = _recognised(project, files, reimport_choice.current_frames(current))
     for index, upload in enumerate(files):
         name = (upload.filename or "maquette.json").replace("\\", "/")
         try:
-            exports = _split_export(name, json.loads(_read_upload(upload)))
+            if payloads[index] is None:
+                raise ValueError
+            exports = _split_export(name, payloads[index])
             for part, (export_name, payload) in enumerate(exports):
                 pages = list_pages(load_figma(payload))
                 if isinstance(payload, dict):
@@ -443,6 +471,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
                 frames = set(reimport_choice.frames_of(payload))
                 # Screens kept from an earlier export: the new one takes over.
                 after = [(meta, kept) for meta, kept in after if not _kept_frame(meta) in frames]
+                _follow_name([meta for meta, _ in after], export_name)
                 position = next((i for i, (meta, _) in enumerate(after) if meta["name"] == export_name), None)
                 meta = {**(after[position][0] if position is not None else {"id": f"preview{index}-{part}", "name": export_name}), "page_id": default_page_id(pages)}
                 if position is None:
@@ -458,7 +487,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     before_result = _assembly(project)
     after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project), store.read_react(project))
     diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library),
-                   reimport_choice.current_frames(current), reimport_choice.current_frames(after))
+                   reimport_choice.current_frames(current), reimport_choice.current_frames(after), set(same.values()))
     if project.get("tree"):
         suggestions = tree_ops.suggestions(project["tree"], after_result.frames)
         names = {card["id"]: card["name"] for card in project["tree"].get("cards") or []}
@@ -544,11 +573,13 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
     skipped = 0
     errors: list[dict[str, str]] = []
     added = 0
-    for upload in _unzipped(files):
+    uploads = _unzipped(files)
+    payloads, same = _recognised(project, uploads, current)
+    if same:
+        project["figma_same"] = {**(project.get("figma_same") or {}), **same}
+    for upload, payload in zip(uploads, payloads):
         name = (upload.filename or "maquette.json").replace("\\", "/")
-        try:
-            payload = json.loads(_read_upload(upload))
-        except ValueError:
+        if payload is None:
             errors.append({"file": name, "message": "JSON invalide"})
             continue
         from_plugin = isinstance(payload, dict) and payload.get("format") in PLUGIN_FORMATS and isinstance(payload.get("nodes"), dict)
@@ -561,6 +592,7 @@ def upload_figma(project_id: str, files: list[UploadFile] = File(...), refused: 
             sent = left_out = 0
             for export_name, part in _split_export(name, payload):
                 chosen = reimport_choice.choose(part, current, choices) if choices else part
+                _follow_name(store.figma_files(project), export_name)
                 message = _add_figma_export(project, export_name, chosen) if chosen else None
                 left_out += chosen is None
                 if message:
@@ -693,6 +725,7 @@ def _save_image(project: dict[str, Any], stem: str, extension: str, content: byt
             frame_id = re.sub(r"(\d+)[_-](\d+)", r"\1:\2", stem)
         else:
             frame_id = frames.get(normalize_name(stem))
+        frame_id = (project.get("figma_same") or {}).get(frame_id or "", frame_id)
     if kind == "render" and frame_id is None:
         frame_id = stem
     store.write_image(project["id"], ("render-" if frame_id else "") + name, content)

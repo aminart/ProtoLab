@@ -74,7 +74,7 @@ export function EditorActions({ project, structure, history, onUndo, onRedo, onT
             <MenuEntry icon={<Workflow className={icon} />} onClick={() => setPanel("wiring")}>Liens automatiques</MenuEntry>
             {(onInteractions || onCompare || onWide) && <MenuLine />}
             {onInteractions && <MenuEntry icon={<ListChecks className={icon} />} onClick={() => { close(); onInteractions(); }}>Interactions de l’écran</MenuEntry>}
-            {onCompare && <MenuEntry icon={<Layers className={icon} />} onClick={() => { close(); onCompare(); }}>Comparer à la maquette Figma</MenuEntry>}
+            {onCompare && <MenuEntry icon={<Layers className={icon} />} onClick={() => { close(); onCompare(); }}>Comparer à Figma</MenuEntry>}
             {onWide && <MenuEntry icon={<PanelLeft className={icon} />} onClick={() => { close(); onWide(); }}>{wide ? "Afficher les colonnes" : "Masquer les colonnes"}</MenuEntry>}
             <MenuLine />
             <MenuEntry icon={<Download className={icon} />} disabled={exporting} onClick={() => { close(); onExport("html"); }}>Exporter en HTML</MenuEntry>

@@ -50,11 +50,13 @@ def choices(old: dict[str, Any] | None, new: dict[str, Any] | None, own: set[str
 
 
 def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict[str, Any], model_after: dict[str, Any],
-            old_frames: dict[str, dict[str, Any]] | None = None, new_frames: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+            old_frames: dict[str, dict[str, Any]] | None = None, new_frames: dict[str, dict[str, Any]] | None = None,
+            same: set[str] | None = None) -> dict[str, Any]:
     behaviors = project.get("behaviors") or {}
     frame_screen = {screen["frame"]: screen for screen in before.screens if screen.get("frame")}
     modified, added, removed = [], [], []
-    kept = to_check = 0
+    kept = 0
+    lost: list[dict[str, str]] = []
     for frame_id, frame in after.frames.items():
         if frame.get("free"):
             continue
@@ -82,14 +84,16 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
             elif _label(node) != _label(new_blocks[node_id]) and (node_id in own or node.get("nav")):
                 lines.append(f"« {_label(node)} » s’appelle désormais « {_label(new_blocks[node_id])} » : son lien est gardé")
         new_ids = {node["id"] for node in iter_nodes(new_root or {})}
+        old_nodes = {node["id"]: node for node in iter_nodes(old_root or {})}
         screen_kept = sum(1 for node_id in own if node_id in new_ids)
         kept += screen_kept
-        to_check += len(own) - screen_kept
+        lost += [{"screen": frame["name"], "label": _label(old_nodes[node_id])} for node_id in own if node_id not in new_ids and node_id in old_nodes]
         if screen_kept:
             lines.append(plural(screen_kept, "interaction gardée", "interactions gardées"))
         if (old_root or {}).get("style", {}).get("height") != (new_root or {}).get("style", {}).get("height"):
             lines.append("Taille de l’écran changée")
         modified.append({"frame": frame_id, "name": frame["name"], "screen": screen["id"] if screen else None,
+                         "recreated": sum(1 for node_id in own if node_id in new_ids and node_id in (same or ())),
                          "changes": choices(((old_frames or {}).get(frame_id) or {}).get("frame"), ((new_frames or {}).get(frame_id) or {}).get("frame"), set(own),
                                             (project.get("figma_refused") or {}).get(frame_id) or {}),
                          "lines": lines or ["Mise en forme changée (couleurs, positions)"]})
@@ -119,6 +123,6 @@ def compare(project: dict[str, Any], before: Any, after: Any, model_before: dict
                                               "prop": prop, "mine": mine, "before": was, "after": now})
     return {
         "modified": modified, "added": added, "removed": removed, "conflicts": conflicts,
-        "kept": kept, "to_check": to_check,
+        "kept": kept, "to_check": len(lost), "lost": lost[:12],
         "unchanged": sum(1 for frame_id, frame in after.frames.items() if frame_id in before.frames and not frame.get("free")) - len(modified),
     }

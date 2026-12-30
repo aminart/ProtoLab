@@ -5,6 +5,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **Le prototype se souvient** : le prénom tapé à la connexion se retrouve dans « Bonjour Camille », l’e-mail dans le compte. « Ajouter au panier » (ou aux favoris) remplit la liste avec la photo et le prix de l’article choisi ; quantités, « Retirer », total, « 2 articles » et pastille du menu suivent, et la commande confirmée vide le panier.
+- **Panier vide, Connexion erreur** : un écran nommé ainsi devient un état de l’écran « Panier » ou « Connexion » et s’affiche au bon moment.
+- **Cas particuliers sans code** : sur un bouton, « si le mot de passe n’est pas… » affiche un message ou mène à un autre écran.
+- **Comparer à Figma, tous les écrans à la fois** (menu « … ») : chaque écran à côté de son image Figma, les plus différents d’abord, les écarts en rouge avec le nom des calques, la police ou l’image absente.
+- **Un écran ou un bouton redessiné dans Figma est reconnu** au réimport, même avec un nouvel identifiant : ses liens et ses réglages restent. Ceux dont l’élément a disparu sont listés avant de valider.
 - **Plein écran sur téléphone** : le fichier HTML exporté, ouvert sur un téléphone, remplit l’écran. La maquette s’adapte à sa taille, le menu du bas reste visible et seul le contenu défile. Les réglages de l’essai tiennent dans un trait discret au bord droit ; pendant un test, les boutons du participant passent au-dessus de la maquette.
 - **Menu immobile** : le menu du bas, reconnu même s’il n’est pas fixé dans Figma, ne bouge plus d’un écran à l’autre quand les deux écrans ont le même.
 - **Les deux écrans glissent ensemble**, comme dans une app, au lieu d’un seul ; « Retour » fait l’inverse et retrouve la page où on l’avait laissée. Les transitions Figma Move, Push et Slide (In et Out) ont chacune leur mouvement.
@@ -37,6 +42,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Des mots courants** : « Plan des écrans » (l’arbre), « Fenêtre » (la modale), « Nom du champ » et « Texte d’exemple » (Label, Placeholder), « Modifier partout où il est utilisé » (le composant), « Nouvel écran » (écran libre).
 
 ### Corrigé
+- **Comparaison à Figma** : la mesure utilise les polices de la maquette et ne compte plus un texte décalé de moins d’un pixel.
+- Une liste dessinée sans auto layout ne superpose plus ses lignes, y compris dans le projet React exporté.
+- Un écran renommé dans Figma remplace l’ancien et garde sa place au réimport.
 - **L’IA ne dit plus « c’est fait » quand rien n’a changé** : sans modification utilisable, la demande est refaite une fois, puis l’app dit que rien n’a changé et ce que l’IA sait régler.
 - Un écran ou une zone de formulaire nommés « Saisie » ou « Recherche » n’étaient plus qu’un seul champ : leurs champs et leurs boutons marchent.
 - Un champ vide dans la maquette (sans texte d’exemple) et un champ dupliqué se remplissent.

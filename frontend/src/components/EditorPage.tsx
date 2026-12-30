@@ -4,8 +4,10 @@ import { ArrowLeft, PanelLeftOpen, Plus, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
 import type { Device, Model, PNode } from "../player/types";
 import { api, downloadExport, downloadReact } from "../lib/api";
+import { plural } from "../lib/files";
 import { captureElement, compareWithReference } from "../lib/capture";
 import { ComparePanel, type CompareState } from "./editor/ComparePanel";
+import { FidelityPanel } from "./editor/FidelityPanel";
 import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, Structure } from "../lib/types";
 import { ChatDock } from "./editor/ChatDock";
 import { currentTarget, findNode, findParent, wiredTargets } from "./editor/describe";
@@ -558,7 +560,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         }}
         componentsTodo={componentsTodo}
         onInteractions={view === "screens" && screen?.root ? () => setAside("interactions") : undefined}
-        onCompare={view === "screens" && screen?.reference ? () => setCompare({ mode: "overlay", opacity: 50, highlight: null }) : undefined}
+        onCompare={view !== "fidelity" && model.screens.some((item) => item.root && !item.free) ? () => void blocks.flush().then(() => setView("fidelity")) : undefined}
         wide={!column}
         onWide={view === "screens" ? () => setColumn(!column) : undefined}
         onChanged={reload}
@@ -595,6 +597,31 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
       <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
         <ComponentsPanel key={`components-${revision}`} back={toScreens} initial={component} projectId={projectId} model={model} llmReady={llmReady} onSettings={onSettings} onChanged={reload} onRemoved={removed} />
       </Suspense>
+    ) : view === "fidelity" ? (
+      <FidelityPanel
+        model={model}
+        absent={absent}
+        back={toScreens}
+        onFiles={async (files) => {
+          try {
+            const { images } = await api.uploadImages(projectId, files);
+            const count = images.renders - project.images.renders;
+            toast(count > 0 ? "success" : "error", count > 0 ? `${plural(count, "image d’écran ajoutée", "images d’écrans ajoutées")}.` : "Aucune image ne porte le nom d’un écran.");
+            await reload();
+          } catch (error) {
+            toast("error", (error as Error).message);
+          }
+        }}
+        onOpen={(target, highlight, nodeId) => {
+          pick(target);
+          const root = model.screens.find((item) => item.id === target)?.root;
+          // After the screen has changed, which closes the comparison of the previous one.
+          window.setTimeout(() => {
+            setCompare({ mode: highlight ? "highlight" : "overlay", opacity: 50, highlight });
+            if (nodeId) choose(findNode(root, nodeId));
+          }, 80);
+        }}
+      />
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[980px] px-4 pt-4 sm:px-7">{toScreens}</div>
@@ -639,7 +666,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
               const element = preview.current?.querySelector<HTMLElement>(".pl-root");
               if (!element || !screen.reference) return null;
               try {
-                const result = await compareWithReference(element, screen.reference);
+                const result = await compareWithReference(element, screen.reference, model);
                 setCompare((current) => (current ? { ...current, highlight: result.highlight, mode: "highlight" } : current));
                 return result.percent;
               } catch (error) {
