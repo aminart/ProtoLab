@@ -27,6 +27,7 @@ import editable
 import figma_data
 import fonts
 import free_screens
+import kept_values
 import living_data
 import react_components
 import layout as layout_ops
@@ -510,7 +511,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             known = automatic.fields(screen["id"], root, bool(frame.get("free")))
             wired = [layout_ops.apply(_resolve_navigation(known, {**screen, "links": active_links}, frame_to_screen, places.get(screen["id"]), at_work), layout)
                      for at_work in ([rules] if rules == every else [rules, every])]
-            drawn = automatic.dock(screen["id"], automatic.links(screen["id"], wired[0], wired[-1], names))
+            drawn = kept_values.apply(automatic.dock(screen["id"], automatic.links(screen["id"], wired[0], wired[-1], names)), (layout or {}).get("kept"))
         screens.append({
             "id": screen["id"],
             "name": screen["name"],
@@ -605,8 +606,10 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
         frame = result.frames[source["alt"]]
         resolved = _resolve_navigation(alt_root, {**source, "links": screen["links"]}, frame_to_screen, places.get(screen["id"]), rules)
         mapping = _same_layers(screen["root"], resolved)
-        marks = ((project.get("layout") or {}).get(source["id"]) or {}).get("editable") or {}
+        changed = (project.get("layout") or {}).get(source["id"]) or {}
+        marks = changed.get("editable") or {}
         resolved = editable.apply(resolved, {mapping[node_id]: on for node_id, on in marks.items() if node_id in mapping})
+        resolved = kept_values.apply(resolved, {mapping[node_id]: values for node_id, values in (changed.get("kept") or {}).items() if node_id in mapping})
         resolved = automatic.alike(screen["id"], resolved, mapping)
         screen["alt"] = {
             "width": frame.get("width") or 1440, "height": frame.get("height") or 900, "root": resolved,

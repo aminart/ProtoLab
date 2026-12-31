@@ -99,7 +99,8 @@ export function screenActions(s: WithDrag) {
     if (target) go(target, { overlay: nav?.screen === target && nav?.overlay, transition: action.transition ? appTransition(action.transition) : undefined });
   };
 
-  const runAction = (action: Action, record?: DataRecord, nodeId?: string) => {
+  /** `keep`: what Figma also changes at this click, done once nothing holds it back. */
+  const runAction = (action: Action, record?: DataRecord, nodeId?: string, keep?: () => void) => {
     const snapshot = stateRef.current;
     const entity = action.entity;
     if ((action.type === "toggle" || action.type === "select") && nodeId && action.props) {
@@ -148,6 +149,7 @@ export function screenActions(s: WithDrag) {
     }
     const special = action.type === "navigate" ? caseOf(action.branches) : undefined;
     if (special?.message) return refuse(special);
+    if (action.type === "navigate" || action.type === "back") keep?.();
     if (special?.target) return go(special.target);
     if (action.type === "navigate") return go(action.target, { transition: action.transition ? appTransition(action.transition) : undefined });
     if (action.type === "back") return back();
@@ -175,6 +177,8 @@ export function screenActions(s: WithDrag) {
       if (ruled.stop) return;
       const wanted = ruled.target ? { target: ruled.target } as Branch : caseOf(action.branches?.length ? action.branches : twin?.branches);
       if (wanted?.message) return refuse(wanted);
+      // A form that adds a record says it all.
+      if (!entity) keep?.();
       const values = snapshot.forms[screen.id] ?? {};
       let next = stateRef.current.data;
       let current = snapshot.current;
@@ -192,7 +196,7 @@ export function screenActions(s: WithDrag) {
       const target = wanted?.target ?? branchTarget(created, action.branches) ?? action.target ?? (nodeId ? nodesById.get(nodeId)?.node.nav?.screen : undefined) ?? twin?.target ?? null;
       setState((state) => ({
         ...state,
-        data: next,
+        ...(entity ? { data: next } : {}),
         current,
         forms: { ...state.forms, [screen.id]: {} },
         errors: { ...state.errors, [screen.id]: {} },
@@ -268,6 +272,12 @@ export function screenActions(s: WithDrag) {
         if (!tied(screen.id) && [...targets].some(tied)) choose(table.entity, "");
       }
     }
+    // Another way chosen in ProtoLab: what the click changes (the day, the time) still happens.
+    const changes = (actions: FigmaAction[]): FigmaAction[] => actions.flatMap((item) => (item.kind === "if" ? [{ ...item, blocks: item.blocks?.map((block) => ({ ...block, actions: changes(block.actions) })) }] : ["setvar", "setmode", "change"].includes(item.kind) ? [item] : []));
+    const keep = () => {
+      const kept = changes(reactionsOf(node, "click").flatMap((reaction) => reaction.actions));
+      if (kept.length) runFigma(rewriteActions(kept, ctx.row?.changes ?? []), node, screen.id, ctx.row ? { row: ctx.row } : {});
+    };
     if (action?.type !== "submit") {
       const ruled = followRules(node.id, ctx.record ?? ctx.row);
       if (ruled.back) return back();
@@ -275,12 +285,11 @@ export function screenActions(s: WithDrag) {
       if (ruled.target) {
         // What the click changes still happens; only the way is another one.
         if (action && !["navigate", "back"].includes(action.type)) return runAction({ ...action, target: ruled.target, branches: undefined }, ctx.record?.record, node.id);
-        const changes = (actions: FigmaAction[]): FigmaAction[] => actions.flatMap((item) => (item.kind === "if" ? [{ ...item, blocks: item.blocks?.map((block) => ({ ...block, actions: changes(block.actions) })) }] : ["setvar", "setmode", "change"].includes(item.kind) ? [item] : []));
-        if (!action) runFigma(changes(reactionsOf(node, "click").flatMap((reaction) => reaction.actions)), node, screen.id, ctx.row ? { row: ctx.row } : {});
+        keep();
         return go(ruled.target);
       }
     }
-    if (action) return runAction(action, ctx.record?.record, node.id);
+    if (action) return runAction(action, ctx.record?.record, node.id, keep);
     if (node.role === "upload" && !reactionsOf(node, "click").length) return pickFile(node);
     if (filterNodes.has(node.id)) {
       setState((current) => {

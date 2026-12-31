@@ -12,6 +12,7 @@ import drawn_tables
 import editable
 import figma_to_react
 import free_screens
+import kept_values
 import project_store as store
 import react_components as react
 import removals
@@ -173,10 +174,39 @@ def change_text(project_id: str, screen_id: str, payload: NewText) -> dict[str, 
         node_id = payload.node if payload.node in nodes else payload.node.split("~c")[0]
         if (nodes.get(node_id) or {}).get("type") != "text" and not marks.get(node_id):
             raise HTTPException(status_code=404, detail="Ce texte n’est plus dans la maquette.")
-        drawn_tables.follow_text(project, build_model(project, result, store.load_global_library()), screen_id, node_id, text)
-        _set_layout(project, screen_id, texts={**(layout.get("texts") or {}), node_id: text})
+        model = build_model(project, result, store.load_global_library())
+        shown = next((item for item in model["screens"] if item["id"] == screen_id), {})
+        bound = ((nodes.get(node_id) or {}).get("vars") or {}).get("text")
+        if bound in (model.get("figma_variables") or {}) and node_id not in ((shown.get("behaviors") or {}).get("bindings") or {}):
+            raise HTTPException(status_code=422, detail="Ce texte affiche une valeur retenue : sélectionnez-le pour voir d’où elle vient.")
+        drawn_tables.follow_text(project, model, screen_id, node_id, text)
+        _set_layout(project, screen_id, texts={**(layout.get("texts") or {}), node_id: text},
+                    kept=kept_values.follow_text(layout.get("kept"), shown.get("root") or root, payload.node, text))
     store.save_project(project)
     return {"text": text}
+
+
+class KeptValue(BaseModel):
+    node: str
+    variable: str
+    value: str
+
+
+@router.put("/kept/{screen_id}")
+def change_kept(project_id: str, screen_id: str, payload: KeptValue) -> dict[str, Any]:
+    """What a click on a layer keeps for the next screens (« Heure : 09:00 »)."""
+    project = open_project(project_id)
+    model = build_model(project, assembly_of(project), store.load_global_library())
+    root = next((item["root"] for item in model["screens"] if item["id"] == screen_id), None)
+    if root is None:
+        raise HTTPException(status_code=404, detail="Cet écran n’a pas de maquette.")
+    try:
+        kept = kept_values.change(((project.get("layout") or {}).get(screen_id) or {}).get("kept"), root, payload.node, payload.variable, payload.value)
+    except kept_values.NotKept as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _set_layout(project, screen_id, kept=kept)
+    store.save_project(project)
+    return {"value": kept[payload.node][payload.variable]}
 
 
 class Editable(BaseModel):

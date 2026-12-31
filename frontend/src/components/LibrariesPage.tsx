@@ -6,7 +6,32 @@ import { useToast } from "./Toasts";
 import { importMessage, LibraryFiles } from "./LibraryFiles";
 import { FileDrop, PageHead } from "./ui";
 
+/** What the design system does, said the same way wherever it is opened. */
+const PURPOSE = "Commun à tous vos projets. Ses composants se posent sur vos écrans ; ses couleurs et sa police habillent les blocs que vous ajoutez et les messages d’erreur. Vos maquettes gardent leur dessin.";
+
 export function LibrariesPage() {
+  return (
+    <main className="mx-auto flex max-w-[1100px] flex-col gap-7 px-4 py-10 sm:px-7">
+      <PageHead title="Design system" subtitle={PURPOSE} />
+      <DesignSystem />
+    </main>
+  );
+}
+
+/** The same, among the components of a project. */
+export function DesignSystemSheet({ onChanged }: { onChanged: () => void }) {
+  return (
+    <>
+      <div>
+        <h2 className="text-lg font-bold text-ink">Design system</h2>
+        <p className="mt-1 max-w-[680px] text-sm leading-normal text-ink-muted">{PURPOSE}</p>
+      </div>
+      <DesignSystem onChanged={onChanged} />
+    </>
+  );
+}
+
+function DesignSystem({ onChanged }: { onChanged?: () => void }) {
   const toast = useToast();
   const [library, setLibrary] = useState<GlobalLibrary | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -21,6 +46,7 @@ export function LibrariesPage() {
     try {
       const result = await api.uploadGlobalLibrary(files);
       setLibrary(result.library);
+      onChanged?.();
       const message = importMessage(result.imported, result.import_errors);
       toast(message.tone, message.text);
     } catch (error) {
@@ -34,32 +60,19 @@ export function LibrariesPage() {
   const others = (library?.tokens_list ?? []).filter((token) => token.type !== "color");
 
   return (
-    <main className="mx-auto flex max-w-[1100px] flex-col gap-7 px-4 py-10 sm:px-7">
-      <PageHead
-        title="Design system global"
-        subtitle="Importé une fois, partagé par tous les projets. Chaque projet ajoute sa propre bibliothèque dans ses sources. Il est distinct de Night Navy, qui habille ProtoLab."
-      />
-
+    <>
       <section className="card flex flex-col gap-4 p-6">
         <h2 className="text-[17px] font-bold text-ink">Fichiers</h2>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm leading-normal text-ink-muted">
-          <li>
-            <b className="font-medium text-ink-body">Tokens</b> : autant de fichiers qu’il faut (foundations, un fichier par composant…). Les alias comme{" "}
-            <code className="text-[13px]">{"{color.brand.primary}"}</code> sont résolus d’un fichier à l’autre. Les variables du fichier Figma (API REST, offres
-            Enterprise : <code className="text-[13px]">/v1/files/:key/variables/local</code>) conviennent aussi.
-          </li>
-          <li>
-            <b className="font-medium text-ink-body">Composants</b> : le JSON du ou des fichiers Figma du design system (pages des composants seulement, pour des fichiers
-            plus légers). Leurs styles de couleur servent de tokens à défaut.
-          </li>
-          <li>Déposez des fichiers, un .zip ou un dossier entier. Un fichier réimporté sous le même nom remplace l’ancien.</li>
-        </ul>
+        <p className="max-w-[680px] text-sm leading-normal text-ink-muted">
+          Déposez la bibliothèque Figma exportée par le plugin (Options › Bibliothèque), ou les fichiers de couleurs et de polices de votre équipe (tokens, variables Figma). Un fichier du même nom remplace l’ancien.
+        </p>
         {library && library.files.length > 0 && (
           <LibraryFiles
             library={library}
             onRemove={async (fileId) => {
               try {
                 setLibrary(await api.deleteGlobalLibraryFile(fileId));
+                onChanged?.();
               } catch (error) {
                 toast("error", (error as Error).message);
               }
@@ -91,7 +104,7 @@ export function LibrariesPage() {
 
       {others.length > 0 && (
         <section className="card flex flex-col gap-3 p-6">
-          <h2 className="text-[17px] font-bold text-ink">Autres tokens{others.length > 80 ? ` (80 sur ${others.length})` : ""}</h2>
+          <h2 className="text-[17px] font-bold text-ink">Polices, tailles et autres valeurs{others.length > 80 ? ` (80 sur ${others.length})` : ""}</h2>
           <div className="flex flex-wrap gap-2">
             {others.slice(0, 80).map((token) => (
               <span key={token.name} className="chip">
@@ -117,17 +130,18 @@ export function LibrariesPage() {
 
       <ConfirmDialog
         open={confirm}
-        title="Retirer le design system global ?"
+        title="Retirer le design system ?"
         confirmLabel="Retirer"
         onCancel={() => setConfirm(false)}
         onConfirm={async () => {
           await api.deleteGlobalLibrary();
           setLibrary(null);
+          onChanged?.();
           setConfirm(false);
         }}
       >
         <p>Les projets garderont leur bibliothèque ; leurs écrans générés reprendront les couleurs par défaut, sauf tokens dans la bibliothèque projet.</p>
       </ConfirmDialog>
-    </main>
+    </>
   );
 }

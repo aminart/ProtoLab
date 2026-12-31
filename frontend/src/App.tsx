@@ -170,7 +170,8 @@ function Workspace() {
               return (
                 <>
                   <MenuEntry icon={<FolderOpen className="h-4 w-4" />} current={page === "projects"} onClick={go("projects")}>Tous les projets</MenuEntry>
-                  <MenuEntry icon={<Palette className="h-4 w-4" />} current={page === "libraries"} onClick={go("libraries")}>Design system</MenuEntry>
+                  {/* In a project, it is with the components: menu « … ». */}
+                  {!inProject && <MenuEntry icon={<Palette className="h-4 w-4" />} current={page === "libraries"} onClick={go("libraries")}>Design system</MenuEntry>}
                   <MenuLine />
                   <MenuEntry icon={<Settings className="h-4 w-4" />} current={page === "settings"} onClick={go("settings")}
                     hint={health ? (llmReady ? `IA connectée : ${health.model}` : "IA non configurée") : undefined}>Paramètres</MenuEntry>

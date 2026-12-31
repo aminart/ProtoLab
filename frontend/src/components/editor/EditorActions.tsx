@@ -74,9 +74,8 @@ export function EditorActions({ project, model, structure, history, onUndo, onRe
           </div>
         ) : (
           <>
-            {project.direct
-              ? <MenuEntry icon={<Database className={icon} />} onClick={() => { close(); onView("data"); }}>Données et saisie</MenuEntry>
-              : <MenuEntry icon={<Component className={icon} />} note={componentsTodo > 0 && <span className="chip chip-warning px-2 py-0" title="Des états manquent">{componentsTodo}</span>} onClick={() => { close(); onView("components"); }}>Composants</MenuEntry>}
+            {project.direct && <MenuEntry icon={<Database className={icon} />} onClick={() => { close(); onView("data"); }}>Données et saisie</MenuEntry>}
+            <MenuEntry icon={<Component className={icon} />} note={!project.direct && componentsTodo > 0 && <span className="chip chip-warning px-2 py-0" title="Des états manquent">{componentsTodo}</span>} onClick={() => { close(); onView("components"); }}>Composants et design system</MenuEntry>
             <MenuEntry icon={<Files className={icon} />} onClick={() => setPanel("sources")}>Fichiers importés</MenuEntry>
             <MenuEntry icon={<Users className={icon} />} onClick={() => setPanel("profiles")}>Profils de test</MenuEntry>
             <MenuEntry icon={<Settings2 className={icon} />} onClick={() => setPanel("settings")}>Réglages du prototype</MenuEntry>

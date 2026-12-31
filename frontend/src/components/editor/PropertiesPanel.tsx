@@ -8,6 +8,7 @@ import { AutomaticSection, automaticFor } from "./Automatic";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
+import { keptBy, setBy, shownIn, variableLabel, type Place } from "./kept";
 import { QuickActions } from "./QuickActions";
 import { Rules, Sentence } from "./Rules";
 import { namesOf } from "../../player/rules";
@@ -110,7 +111,7 @@ export interface BlockEditing {
  * des données, visibilité, taille) est replié. Chaque réglage est vérifié, s'inscrit dans
  * l'historique et peut être annulé.
  */
-export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onAutomatic, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent, onVariable }: {
+export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet, onAutomatic, onText, onEditable, onStep, onDuplicate, onRemove, onResetLayout, onComponent, onVariable, onKept, onOpen }: {
   model: Model;
   screen: Screen;
   node: PNode;
@@ -132,6 +133,10 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   onComponent: (key: string) => void;
   /** Creates a number a rule can change. */
   onVariable: (name: string) => Promise<void>;
+  /** Changes what a click keeps for the next screens. */
+  onKept: (node: string, variable: string, value: string) => Promise<void>;
+  /** Shows an element of another screen. */
+  onOpen: (screen: string, node: string) => void;
 }) {
   const isRoot = node.id === screen.root?.id;
   const behaviors = screen.behaviors;
@@ -149,7 +154,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   const hidden = isHidden(screen.root, node.id);
   const copied = node.id.includes("~c") && !block;
   const texts: PNode[] = [];
-  if (!block || inner) walk(node, (item) => { if (item.type === "text" && !behaviors.bindings?.[item.id]) texts.push(item); });
+  if (!block || inner) walk(node, (item) => { if (item.type === "text" && !behaviors.bindings?.[item.id] && !model.figma_variables?.[item.vars?.text ?? ""]) texts.push(item); });
   const tool = "nn-icon-btn h-9 w-9 disabled:opacity-40";
   const click = (
     <Section title="Au clic">
@@ -181,6 +186,17 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   const rare = node.role === "button" || Boolean(action);
   let component: PNode | null = node;
   while (component && !component.component) component = findParent(screen.root, component.id);
+  const kept = keptBy(model, screen, node);
+  const shown = kept.length ? shownIn(model, kept.map((item) => item.variable)) : [];
+  // A text that shows what a click kept: where it comes from is the first thing to know of it.
+  const bound = node.type === "text" && model.figma_variables?.[node.vars?.text ?? ""] ? node.vars!.text! : null;
+  const givers = bound ? setBy(model, bound) : [];
+  const displays = node.type === "text" && (
+    <TextSection text={node.text ?? ""} kept={bound ? `${variableLabel(model, bound)}${givers.length ? ", retenu au clic" : ", variable Figma"}` : undefined}
+      binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} model={model} screen={screen} onSet={(value) => onSet("bindings", node.id, value)}>
+      {!behaviors.bindings?.[node.id] && <Places label="Vient de" places={givers} counted onOpen={onOpen} />}
+    </TextSection>
+  );
   const more = [behaviors.visibility?.[node.id], behaviors.bindings?.[node.id], behaviors.gestures?.[node.id]].filter(Boolean).length;
 
   return (
@@ -220,8 +236,15 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       )}
 
       <AutomaticSection items={alone} onChange={(item, on) => onAutomatic([item.id], on)} />
+      {bound && displays}
       {editable && !rare && typeIn}
       {clickFirst && click}
+      {kept.length > 0 && (
+        <Section title="Ce choix retient">
+          {kept.map((item) => <Row key={item.variable} label={item.label}><LazyInput value={item.value} onCommit={(value) => void onKept(node.id, item.variable, value)} /></Row>)}
+          <Places label="Affiché dans" places={shown} onOpen={onOpen} />
+        </Section>
+      )}
       {node.role === "input" && (
         <FieldSection rule={behaviors.fields?.[node.id]} entities={entities} onSet={(value) => onSet("fields", node.id, value)} />
       )}
@@ -244,9 +267,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
         {editable && rare && typeIn}
         {!clickFirst && !isRoot && click}
         <VariantClick node={node} model={model} action={action} onSet={(value) => onSet("actions", node.id, value)} />
-        {node.type === "text" && (
-          <TextSection text={node.text ?? ""} binding={behaviors.bindings?.[node.id]} entities={entities} typed={model.typed_fields ?? []} model={model} screen={screen} onSet={(value) => onSet("bindings", node.id, value)} />
-        )}
+        {!bound && displays}
         <VisibilitySection condition={behaviors.visibility?.[node.id]} model={model} entity={entity} onSet={(value) => onSet("visibility", node.id, value)} />
         {node.role !== "input" && <GestureSection key={node.id} model={model} screen={screen} gestures={behaviors.gestures?.[node.id] ?? {}} row={Boolean(inTable || (parent && behaviors.lists?.[parent.id]))} onSet={(value) => onSet("gestures", node.id, value)} />}
         {block && !inner && editing && (
@@ -411,6 +432,23 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
   );
 }
 
+/** Screens to go to, by their name: « Vient de Horaires (2 éléments) ». */
+function Places({ label, places, counted, onOpen }: { label: string; places: Place[]; counted?: boolean; onOpen: (screen: string, node: string) => void }) {
+  if (!places.length) return null;
+  return (
+    <p className="text-[13px] leading-normal text-ink-muted">
+      {label}{" "}
+      {places.map((place, index) => (
+        <span key={place.screen}>
+          {index > 0 && ", "}
+          <button type="button" className="text-left font-medium text-accent hover:underline" onClick={() => onOpen(place.screen, place.node)}>{place.name}</button>
+          {counted && place.count > 1 && ` (${place.count} éléments)`}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** The figure a calculation replaces: « 36 » in « Total : 36 € ». */
 const numberIn = (text: string): string | undefined => text.match(/\d[\d\s]*(?:[.,]\d+)?/)?.[0].trim();
 
@@ -420,7 +458,7 @@ function guessPart(text: string): string {
   return words.length > 1 ? words[words.length - 1].replace(/[.,!?;:]+$/, "") : text;
 }
 
-function TextSection({ text, binding, entities, typed, model, screen, onSet }: { model: Model; screen: Screen; text: string; binding?: TextBinding; entities: Entity[]; typed: { name: string; label: string; screen: string }[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
+function TextSection({ text, kept, binding, entities, typed, model, screen, onSet, children }: { /** The variable shown, instead of the text of the mockup. */ kept?: string; children?: ReactNode; model: Model; screen: Screen; text: string; binding?: TextBinding; entities: Entity[]; typed: { name: string; label: string; screen: string }[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
   const names = useMemo(() => namesOf(model, screen), [model, screen]);
   const [working, setWorking] = useState(false);
   if (!names.subjects.length) return null;
@@ -441,7 +479,7 @@ function TextSection({ text, binding, entities, typed, model, screen, onSet }: {
           void onSet(type === "field" ? { entity: entityName, field } : { entity: entityName, field: field ?? null, aggregate: type });
         }}
       >
-        <option value="">Le texte de la maquette</option>
+        <option value="">{kept ?? "Le texte de la maquette"}</option>
         <option value="calcul">Un calcul…</option>
         {typed.length > 0 && (
           <optgroup label="Ce qui a été saisi dans le champ…">
@@ -482,6 +520,7 @@ function TextSection({ text, binding, entities, typed, model, screen, onSet }: {
         </Row>
       )}
       {binding?.entity === "saisie" && <p className="hint">La partie du texte remplacée par la saisie : « Marie » dans « Bonjour Marie ».</p>}
+      {children}
     </Section>
   );
 }

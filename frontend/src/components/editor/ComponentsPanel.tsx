@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, ClipboardCopy, Code2, Component, Library, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from "lucide-react";
+import { Check, ChevronRight, ClipboardCopy, Code2, Component, Library, Loader2, Palette, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import { compileFiles, compileSource } from "../../lib/reactFiles";
@@ -11,6 +11,7 @@ import { adaptVariant, sameProps } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { importMessage } from "../LibraryFiles";
+import { DesignSystemSheet } from "../LibrariesPage";
 import { useToast } from "../Toasts";
 import { AddMenu } from "../ui";
 import { LinkSheet, ReactComponentSheet, SourceEditor, propsOf, statusOf, type Start } from "./ReactSheets";
@@ -43,7 +44,7 @@ const TEXT_PROPERTIES = ["color", "fontSize", "fontWeight", "opacity"];
 
 type Styles = Record<string, Record<string, string>>;
 
-type Choice = { type: "figma"; key: string } | { type: "react"; id: string } | { type: "write"; path: string | null; start?: Start };
+type Choice = { type: "figma"; key: string } | { type: "react"; id: string } | { type: "write"; path: string | null; start?: Start } | { type: "system" };
 type Side = "look" | "react";
 
 /**
@@ -258,6 +259,12 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
             )}
           </section>
         )}
+        <div className="border-t border-line px-2 py-2">
+          <button type="button" className={`${row(current?.type === "system")} text-sm font-medium ${current?.type === "system" ? "text-accent-ink" : "text-ink"}`} aria-current={current?.type === "system" ? "true" : undefined} onClick={() => pick({ type: "system" })}>
+            <Palette className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />
+            Design system
+          </button>
+        </div>
       </nav>
 
       {item && shownSide === "look" ? (
@@ -273,7 +280,12 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
             </header>
           )}
           <div className="mx-auto flex max-w-[960px] flex-col gap-5 p-4 sm:p-6">
-            {current?.type === "write" ? (
+            {current?.type === "system" ? (
+              <DesignSystemSheet onChanged={() => void run(async () => {
+                setView(await api.components(projectId));
+                await refreshReact(await api.react(projectId));
+              })} />
+            ) : current?.type === "write" ? (
               <SourceEditor key={current.path ?? current.start?.path ?? "nouveau"} projectId={projectId} path={current.path} start={current.start} known={react.files.map((file) => file.path)} bundle={bundle} font={model.theme.font} busy={busy} llmReady={llmReady} onSettings={onSettings}
                 onSave={async (path, source, link) => {
                   const { start } = current;
@@ -316,7 +328,7 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
                 <Component className="h-6 w-6 text-ink-subtle" aria-hidden />
                 <h2 className="text-lg font-bold text-ink">Pas encore de composant</h2>
                 <p className="max-w-[620px] text-sm leading-normal text-ink-muted">
-                  Ceux de vos maquettes et de votre bibliothèque Figma apparaissent ici. Avec « Ajouter », importez aussi vos composants React, ou écrivez-en un : vous pourrez les poser sur un écran libre, et les relier à vos composants Figma.
+                  Ceux de vos maquettes et de votre bibliothèque Figma apparaissent ici. Avec « Ajouter », importez aussi vos composants React, ou écrivez-en un : vous pourrez les poser sur vos écrans, et les relier à vos composants Figma.
                 </p>
                 <p className="hint max-w-[620px]">Le code React tourne dans un cadre isolé, sans accès au réseau ni à vos autres données.</p>
               </div>

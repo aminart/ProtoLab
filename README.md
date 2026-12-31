@@ -12,9 +12,9 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 ## Se repérer
 
-Une seule barre, en haut. À gauche, le nom du projet ouvre le menu de l’app : tous les projets, design system, paramètres, mode sombre. Au centre, **Prototype** et **Tests**. À droite, Annuler, Rétablir, **Essayer** (le prototype en plein écran, à partir de l’écran ouvert) et le menu **…** : composants, fichiers importés, profils de test, réglages du prototype, automatismes, interactions de l’écran, comparaison à la maquette, colonnes, exports en HTML ou en projet React.
+Une seule barre, en haut. À gauche, le nom du projet ouvre le menu de l’app : tous les projets, paramètres, mode sombre (et le design system, depuis la liste des projets). Au centre, **Prototype** et **Tests**. À droite, Annuler, Rétablir, **Essayer** (le prototype en plein écran, à partir de l’écran ouvert) et le menu **…** : composants et design system, fichiers importés, profils de test, réglages du prototype, automatismes, interactions de l’écran, comparaison à la maquette, colonnes, exports en HTML ou en projet React.
 
-L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le plan ; le chiffre orange dit combien de points sont à corriger avant un test. Les composants s’ouvrent depuis l’élément choisi (« Modifier partout où il est utilisé »), depuis « Gérer les composants » ou depuis le menu **…**. « ← Écrans » ramène à l’écran. Un projet venu du plugin Figma a, à la place des composants, **Données et saisie** (menu **…**).
+L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le plan ; le chiffre orange dit combien de points sont à corriger avant un test. Les composants s’ouvrent depuis l’élément choisi (« Modifier partout où il est utilisé »), depuis « Gérer les composants » ou depuis le menu **…**. « ← Écrans » ramène à l’écran. Un projet venu du plugin Figma a aussi **Données et saisie** (menu **…**).
 
 - **Automatismes** : ce que ProtoLab fait seul (champs, listes, recherche, fiche, panier, liens d’après le plan…) est expliqué et se désactive, à trois endroits. Dans le panneau de droite, « Automatique » donne une case et une raison par réaction de l’élément choisi. Dans le menu **…**, « Automatismes » donne une case par famille pour tout le prototype ; le nombre déplie les éléments concernés. Dans Essayer, « Pourquoi ? » explique ce qui vient de réagir. Désactivé, l’élément redevient comme dessiné dans Figma, dans les tests et les exports aussi. Le choix reste après un réimport et s’annule. Ce qui dépend d’une liste désactivée s’arrête avec elle.
 - **Liens d’après le plan** : les boutons sans lien Figma sont reliés seuls. Un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la fenêtre ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
@@ -140,7 +140,7 @@ Un nouvel import Mapline ajoute les nouvelles cartes sans déranger les maquette
 
 Sans bibliothèque importée, un composant n’a qu’une variante : on règle alors l’apparence de ses états.
 
-**Régler un composant d’avance** : les composants des bibliothèques importées (Design system, dans le menu du projet, ou bibliothèque du projet) qui ne sont encore dans aucun écran sont listés sous « Pas encore utilisés ». On peut les régler tout de suite, même dans un projet sans maquette. Dès qu’un écran importé contient une instance de ce composant, il est reconnu par sa clé Figma et ses réglages s’appliquent, sans rien refaire.
+**Régler un composant d’avance** : les composants des bibliothèques importées (design system, dans la même vue, ou bibliothèque du projet) qui ne sont encore dans aucun écran sont listés sous « Pas encore utilisés ». On peut les régler tout de suite, même dans un projet sans maquette. Dès qu’un écran importé contient une instance de ce composant, il est reconnu par sa clé Figma et ses réglages s’appliquent, sans rien refaire.
 
 Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (pour ses variantes), importez-la, puis placez-le dans un écran Figma et réimportez cet écran.
 
@@ -310,6 +310,7 @@ Un projet alimenté par le plugin Figma (son export « JSON de l’API Figma »)
 - **D’une visite à l’autre** : le prototype garde ses données sur l’appareil, jusqu’à « Réinitialiser » ; pas dans un test utilisateur, où chaque participant part de zéro. Modifier la maquette ou ses données le fait repartir du début.
 - **Listes riches** : des éléments qui diffèrent aussi par une photo, une icône, une couleur ou une variante (badge « Validé » vert, « En attente » orange) restent fidèles : chaque donnée montre ceux de l’élément de la maquette qui lui ressemble le plus.
 - **Glisser et carrousels** : l’interaction « glisser » de Figma est un vrai geste (swipe) ; une rangée qui défile horizontalement s’aimante, et se glisse aussi à la souris.
+- **Ce qu’un clic retient** : un créneau qui range « 09:00 » dans une variable Figma le montre dans le panneau de droite (« Ce choix retient »), où chaque valeur se change, avec les écrans qui l’affichent. Le texte qui l’affiche dit d’où il vient. Changer le texte du créneau change aussi ce qu’il retient, et choisir un autre écran « Au clic » garde les valeurs retenues. Un nouvel import garde ces changements. Les valeurs oui / non et les calculs restent à régler dans Figma.
 - **Variables et conditions Figma** : « définir la variable », « si / sinon », changement de mode (clair / sombre) ; textes, visibilité et couleurs liés à des variables. Le plugin envoie les variables utilisées.
 - **Glisser-déposer dans les listes** : réordonner les éléments d’une liste, ou déplacer une carte d’une colonne à l’autre (kanban). À la souris comme au doigt (appui long, puis glisser ; un balayage rapide fait toujours défiler). Actif d’office quand l’élément a une poignée (calque « drag », « grip »…) ou quand plusieurs colonnes ont les mêmes cartes ; sinon, une case dans Propriétés › Liste.
 - **Vrais contrôles** : liste déroulante (ses choix se règlent dans Propriétés, ou viennent d’une colonne de données du même nom), curseur, zone « Joindre un fichier » qui ouvre le sélecteur et affiche le nom du fichier, œil pour afficher le mot de passe (celui de la maquette, ou ajouté s’il n’y en a pas).
@@ -387,7 +388,7 @@ Un seul champ d’import, autant de fichiers qu’il faut (un par un, en .zip ou
 
 Les alias (`"{color.brand.primary}"`) sont résolus d’un fichier à l’autre, et de la bibliothèque projet vers le design system global ; ceux qui ne mènent à aucun token sont signalés. Un fichier réimporté sous le même nom remplace l’ancien ; un composant ou un token présent dans plusieurs fichiers vient du plus récent.
 
-Le **design system global** s’importe une fois (onglet « Design system ») et sert à tous les projets ; chaque projet ajoute sa bibliothèque. Les composants sont retrouvés par leur clé Figma ; les tokens donnent les couleurs des écrans sans maquette et des messages d’erreur.
+Le **design system global** s’importe une fois (menu **…** › Composants et design system, ou « Design system » depuis la liste des projets) et sert à tous les projets ; chaque projet ajoute sa bibliothèque. Les composants sont retrouvés par leur clé Figma ; les tokens donnent les couleurs des écrans sans maquette et des messages d’erreur.
 
 ## Installation et lancement
 

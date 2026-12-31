@@ -368,6 +368,16 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
       toast("error", (error as Error).message);
     }
   };
+  const keep = async (node: string, variable: string, value: string) => {
+    if (!screenId) return;
+    try {
+      await blocks.flush();
+      await api.changeKept(projectId, screenId, node, variable, value);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+    await reload();
+  };
   const setEditable = async (node: string, on: boolean) => {
     if (!screenId) return;
     try {
@@ -892,6 +902,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
             onRemove={discard}
             onResetLayout={resetLayout}
             onVariable={createVariable}
+            onKept={keep}
+            onOpen={openElement}
             onComponent={(key) => {
               setComponent(key);
               setView("components");

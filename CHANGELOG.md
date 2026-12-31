@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 
 ## [Non publié]
 
+### Ajouté
+- **« Ce choix retient »** : un élément qui range des valeurs dans des variables Figma (le jour, l’heure) les montre dans le panneau de droite, où elles se changent, avec les écrans qui les affichent.
+- **« Affiche »** : un texte qui montre une valeur retenue dit de quel écran elle vient, et y mène.
+- **« Composants et design system »** est dans le menu « … » de tous les projets, y compris ceux venus du plugin Figma. Le design system s’y ouvre aussi, avec ce à quoi il sert ; dans un projet, il quitte le menu du nom.
+
+### Corrigé
+- Choisir un autre écran « Au clic » n’arrête plus la mise à jour des valeurs retenues (la date ne suivait plus). De même pour un bouton qui vérifie un formulaire.
+- Changer le texte d’un élément (« 09:00 ») change aussi ce qu’il retient.
+- Un texte qui affiche une variable Figma ne propose plus une saisie sans effet.
+
 ## [0.8.0] — 2026-12-30
 
 ### Ajouté

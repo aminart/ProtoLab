@@ -3,7 +3,8 @@ its siblings, hidden, or duplicated. Saved per screen:
 
     project["layout"][screen_id] = {"order": {parent_id: [child ids]}, "hidden": [node ids], "copies": {node_id: n},
                                     "added": [block, …], "texts": {node_id: text}}   (free_screens.py)
-                                    "editable": {node_id: bool}}   (editable.py)
+                                    "editable": {node_id: bool},   (editable.py)
+                                    "kept": {node_id: {variable: value}}}   (kept_values.py)
 
 Applied to the screen's tree when the model is built; listed as differences with Figma.
 """
@@ -147,6 +148,9 @@ def differences(root: dict[str, Any] | None, layout: dict[str, Any] | None) -> l
     for node_id, on in (layout.get("editable") or {}).items():
         if node_id in names:
             lines.append(f"« {labels.get(node_id) or names[node_id]} » {'devient un champ' if on else 'n’est plus un champ'}")
+    for node_id, values in (layout.get("kept") or {}).items():
+        if node_id.split("~c")[0] in names:
+            lines.append(f"« {names[node_id.split('~c')[0]]} » retient : {', '.join(str(value) for value in values.values())}")
     for block in layout.get("added") or []:
         lines.append(f"« {names.get(block['id'], 'Bloc')} » ajouté")
     return lines

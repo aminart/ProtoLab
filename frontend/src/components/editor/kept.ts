@@ -1,0 +1,71 @@
+/** Ce qu'un clic retient pour les écrans suivants (une variable Figma), et les textes qui le montrent. */
+import { rewrite, viewOf } from "../../player/tables";
+import type { FigmaAction, Model, PNode, Screen } from "../../player/types";
+import { walk } from "./describe";
+
+export interface KeptValue { variable: string; label: string; value: string }
+/** A screen with the elements concerned: the first one is shown when it is opened. */
+export interface Place { screen: string; name: string; node: string; count: number }
+
+/** « visite/date-debut » → « Date debut ». */
+export function variableLabel(model: Model, id: string): string {
+  const name = (model.figma_variables?.[id]?.name ?? "").split("/").pop()!.replace(/[-_]+/g, " ").trim();
+  return name ? name[0].toUpperCase() + name.slice(1) : "Valeur";
+}
+
+const initial = (model: Model, id: string): unknown => {
+  const variable = model.figma_variables?.[id];
+  const mode = variable && model.figma_collections?.[variable.collection]?.default;
+  return variable && (mode && mode in variable.values ? variable.values[mode] : Object.values(variable.values)[0]);
+};
+
+/** The variables a layer changes, in each interaction. « Se connecter », which puts everything back as at the start, keeps nothing. */
+function sets(model: Model, node: PNode, clicks: boolean, deep: boolean): FigmaAction[] {
+  return (node.reactions ?? []).filter((reaction) => !clicks || reaction.trigger === "click").flatMap((reaction) => {
+    const read = (actions: FigmaAction[]): FigmaAction[] => actions.flatMap((action) =>
+      action.kind === "setvar" && action.variable ? [action] : deep && action.kind === "if" ? (action.blocks ?? []).flatMap((block) => read(block.actions)) : []);
+    const found = read(reaction.actions);
+    const restarts = found.length >= 4 && found.every((action) => action.value && "lit" in action.value && action.value.lit === initial(model, action.variable!));
+    return restarts ? [] : found;
+  });
+}
+
+/** What a click on this element keeps: texts and numbers, not what opens or closes something. */
+export function keptBy(model: Model, screen: Screen, node: PNode): KeptValue[] {
+  // In a row whose data were changed, what is kept follows the data.
+  const row = Object.values(screen.behaviors.tables ?? {}).flatMap((table) => {
+    const drawn = table.rows.find((item) => item.record && holds(screen, item.node, node.id));
+    const record = drawn && (model.seed[table.entity] ?? []).find((item) => item.id === drawn.record);
+    return record ? [viewOf(table, record, model.entities.find((item) => item.name === table.entity), undefined)] : [];
+  }).find(Boolean);
+  const kept = new Map<string, KeptValue>();
+  for (const { variable, value } of sets(model, node, true, false)) {
+    if (!value || !("lit" in value) || (typeof value.lit !== "string" && typeof value.lit !== "number")) continue;
+    kept.set(variable!, { variable: variable!, label: variableLabel(model, variable!), value: typeof value.lit === "string" ? rewrite(value.lit, row?.changes ?? []) : String(value.lit).replace(".", ",") });
+  }
+  return [...kept.values()];
+}
+
+function holds(screen: Screen, around: string, id: string): boolean {
+  let found = false;
+  walk(screen.root, (node) => {
+    if (node.id === around) walk(node, (inner) => { found ||= inner.id === id; });
+  });
+  return found;
+}
+
+function places(model: Model, wanted: (node: PNode, screen: Screen) => boolean): Place[] {
+  return model.screens.flatMap((screen) => {
+    const nodes: string[] = [];
+    walk(screen.root, (node) => { if (wanted(node, screen)) nodes.push(node.id); });
+    return nodes.length ? [{ screen: screen.id, name: screen.name, node: nodes[0], count: nodes.length }] : [];
+  });
+}
+
+/** Where these values are written. */
+export const shownIn = (model: Model, variables: string[]): Place[] =>
+  places(model, (node, screen) => Boolean(node.vars?.text && variables.includes(node.vars.text) && !screen.behaviors.bindings?.[node.id]));
+
+/** The elements that give this value. */
+export const setBy = (model: Model, variable: string): Place[] =>
+  places(model, (node) => sets(model, node, false, true).some((action) => action.variable === variable));
