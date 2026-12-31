@@ -24,7 +24,8 @@ from app_info import APP_NAME, VERSION
 from app_paths import react_template
 from components import component_key, norm
 from figma_reader import iter_nodes
-from react_components import CODE, PREFIX
+from react_components import CODE
+from react_imports import EXTENSIONS, resolve
 
 LIMITS = [
     "les animations entre écrans et entre variantes",
@@ -47,7 +48,6 @@ RESERVED = {"break", "case", "catch", "class", "const", "continue", "debugger", 
 # Names the code of a screen already uses.
 TAKEN = {"App", "Prototype", "Checkmark", "React", "Object", "Array", "String", "Number", "Date", "Math", "JSON", "Promise", "Error", "Map", "Set", "Boolean", "Symbol", "Fragment", "Function"}
 MAX_STATES = 6
-EXTENSIONS = ("", ".tsx", ".ts", ".jsx", ".js", ".mjs", "/index.tsx", "/index.ts", "/index.jsx", "/index.js")
 
 
 # --- Writing safely ------------------------------------------------------------------------------------
@@ -902,23 +902,6 @@ class Project:
         return f"import {name} from {path};" if export == "default" else f"import {{ {export}{'' if export == name else f' as {name}'} }} from {path};"
 
 
-def _resolve(source: str, wanted: str, files: dict[str, Any]) -> str | None:
-    """The file an import leads to, as in frontend/src/player/ReactFrame.tsx."""
-    def known(path: str) -> str | None:
-        return next((path + extension for extension in EXTENSIONS if path + extension in files), None)
-
-    # The design system and the project have their own files: an alias leads to those of the same place.
-    root = PREFIX if source.startswith(PREFIX) else ""
-    files = {path: item for path, item in files.items() if path.startswith(PREFIX) == bool(root)}
-    if wanted.startswith("."):
-        return known(posixpath.normpath(posixpath.join(posixpath.dirname(source), wanted)))
-    alias = re.match(r"^(?:@|~|src)/(.+)$", wanted)
-    if not alias:
-        return None
-    tail = alias.group(1)
-    return known(root + tail) or known(f"{root}src/{tail}") or next((path for path in sorted(files, key=len) if any(path.endswith(f"/{tail}{extension}") for extension in EXTENSIONS)), None)
-
-
 IMPORT = re.compile(r"""(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])([^"'\n]+)\2""")
 
 
@@ -931,9 +914,10 @@ def _component_files(sources: dict[str, dict[str, str]]) -> tuple[dict[str, str]
         def rewrite(match: re.Match[str]) -> str:
             nonlocal missing
             before, quote, wanted = match.groups()
-            target = _resolve(path, wanted, sources)
+            target = resolve(path, wanted, sources)
             if target:
-                if wanted.startswith("."):
+                straight = posixpath.normpath(posixpath.join(posixpath.dirname(path), wanted))
+                if wanted.startswith(".") and target in {straight + extension for extension in EXTENSIONS}:
                     return match.group(0)
                 there = posixpath.relpath(re.sub(r"\.(tsx|jsx|ts|js)$", "", target), posixpath.dirname(path) or ".")
             elif re.search(r"\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif)$", wanted, re.I):

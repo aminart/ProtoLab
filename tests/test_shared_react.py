@@ -103,4 +103,4 @@ def test_refused_or_unknown(client):
     assert _import(client, [{"source": "", "code": ""}]).status_code == 422
     assert client.request("DELETE", "/api/libraries/react/files", params={"path": "x.tsx"}).status_code == 404
     _import(client)
-    assert client.request("DELETE", "/api/libraries/react/files").json() == {"files": [], "components": []}
+    assert client.request("DELETE", "/api/libraries/react/files").json() == {"files": [], "components": [], "missing": []}

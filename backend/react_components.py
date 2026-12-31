@@ -308,8 +308,8 @@ def add_files(saved: dict[str, Any] | None, stored: dict[str, dict[str, str]], f
         path, source, code = item.get("path"), item.get("source"), item.get("code")
         if not isinstance(path, str) or not isinstance(source, str) or not isinstance(code, str) or len(path) > 300 or not SAFE_PATH.match(path):
             raise ReactError(f"Fichier refusé : {str(path)[:80]}")
-        if not path.lower().endswith((*CODE, ".css")):
-            raise ReactError(f"« {path} » : seuls les fichiers .tsx, .jsx, .ts, .js et .css sont repris.")
+        if not path.lower().endswith((*CODE, ".css", ".json")):
+            raise ReactError(f"« {path} » : seuls les fichiers .tsx, .jsx, .ts, .js, .css et .json sont repris.")
         if max(len(source), len(code)) > MAX_FILE:
             raise ReactError(f"« {path} » est trop lourd (3 Mo au plus).")
         stored[path] = {"source": source, "code": code, "at": at}

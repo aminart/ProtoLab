@@ -53,9 +53,9 @@ export function LibraryFiles({ library, onRemove, onRemoveAll }: { library: Libr
 }
 
 /** Message après un import : fichiers ajoutés, et ceux qui n'ont pas été reconnus. */
-export function importMessage(count: number, errors: ImportError[] | undefined): { tone: "success" | "info"; text: string } {
+export function importMessage(count: number, errors: ImportError[] | undefined, origin?: "Figma"): { tone: "success" | "info"; text: string } {
   const skipped = errors ?? [];
-  const imported = `${plural(count, "fichier importé", "fichiers importés")}.`;
+  const imported = `${plural(count, `fichier ${origin ? `${origin} ` : ""}importé`, `fichiers ${origin ? `${origin} ` : ""}importés`)}.`;
   if (!skipped.length) return { tone: "success", text: imported };
   return {
     tone: "info",

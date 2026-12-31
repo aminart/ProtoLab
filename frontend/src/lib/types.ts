@@ -680,10 +680,18 @@ export interface FigmaComponent {
   suggestion: ReactLink | null;
 }
 
+/** What React files ask for and was not imported. */
+export interface MissingImport {
+  name: string;
+  kind: "file" | "style" | "image" | "package";
+  from: string[];
+}
+
 /** The React components of the design system. */
 export interface SharedReact {
   files: { path: string; size: number; at: string }[];
   components: { id: string; name: string; file: string }[];
+  missing: MissingImport[];
 }
 
 export interface ReactView {
@@ -692,5 +700,7 @@ export interface ReactView {
   links: Record<string, ReactLink>;
   /** Those of `links` that hold in every project. */
   common_links: string[];
+  /** Of the files of this project. */
+  missing: MissingImport[];
   figma: FigmaComponent[];
 }

@@ -9,6 +9,7 @@ import domCode from "../../node_modules/react-dom/umd/react-dom.production.min.j
 import roboto400 from "@fontsource/roboto/files/roboto-latin-400-normal.woff2?inline";
 import roboto500 from "@fontsource/roboto/files/roboto-latin-500-normal.woff2?inline";
 import roboto700 from "@fontsource/roboto/files/roboto-latin-700-normal.woff2?inline";
+import { resolveImport, samePlace } from "./imports";
 import { pressEnd, pressStart } from "./press";
 import type { ReactBundle } from "./types";
 
@@ -26,38 +27,11 @@ export interface FrameClick {
 
 /** Room around the component for its shadow and its focus ring. */
 const PAD = 4;
-const EXTENSIONS = ["", ".tsx", ".ts", ".jsx", ".js", ".mjs", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"];
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
 
 /** Placed in a <script>: nothing in the code can end the tag. */
 const inScript = (code: string): string => code.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 const inStyle = (code: string): string => code.replace(/<\/(style)/gi, "<\\/$1");
-
-/** Where the files of the design system sit among those of a project (backend/react_components.py). */
-export const SHARED = "@design-system/";
-const samePlace = (one: string, other: string) => one.startsWith(SHARED) === other.startsWith(SHARED);
-
-/** The file an import leads to, among the imported ones: relative, or an alias (« @/ui/button »).
- * The design system and the project have their own files: neither leads to those of the other. */
-export function resolveImport(from: string, wanted: string, all: Record<string, unknown>): string | null {
-  const root = from.startsWith(SHARED) ? SHARED : "";
-  const files = Object.fromEntries(Object.entries(all).filter(([path]) => samePlace(path, from)));
-  const known = (path: string) => EXTENSIONS.map((extension) => path + extension).find((candidate) => candidate in files) ?? null;
-  if (wanted.startsWith(".")) {
-    const parts = from.split("/").slice(0, -1);
-    for (const part of wanted.split("/")) {
-      if (part === "..") parts.pop();
-      else if (part !== "." && part) parts.push(part);
-    }
-    return known(parts.join("/"));
-  }
-  const alias = /^(?:@|~|src)\/(.+)$/.exec(wanted)?.[1];
-  if (!alias) return null;
-  const direct = known(root + alias) ?? known(`${root}src/${alias}`);
-  if (direct) return direct;
-  const paths = Object.keys(files).sort((a, b) => a.length - b.length);
-  return paths.find((path) => EXTENSIONS.some((extension) => path.endsWith(`/${alias}${extension}`))) ?? null;
-}
 
 /** The code run in the frame. No dependency on the page: it only talks by messages. */
 const RUNTIME = `

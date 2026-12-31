@@ -20,6 +20,7 @@ import shared_react
 from api_common import assembly_of, open_project, save_screens
 from figma_reader import iter_nodes
 from prototype_builder import Assembly, build_model
+from react_imports import missing
 from library_reader import merged_components, theme_from
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -253,7 +254,7 @@ def _react_view(project: dict[str, Any]) -> dict[str, Any]:
     figma = react.figma_components([root for frame, root in result.roots.items()], component_ops.catalog(model, project.get("components"), library))
     known = shared_react.everything(project)
     # A link left aside by this project (« keep the Figma layers ») is what to propose again.
-    return {**known["saved"], "links": known["links"], "common_links": [key for key in known["common"] if key not in known["mine"]],
+    return {**known["saved"], "links": known["links"], "missing": missing(known["stored"], False), "common_links": [key for key in known["common"] if key not in known["mine"]],
             "figma": [{**item, "suggestion": known["common"].get(item["key"]) or react.suggest(item, known["saved"]["components"])} for item in figma]}
 
 

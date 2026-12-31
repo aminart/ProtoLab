@@ -14,6 +14,7 @@ from typing import Any
 import project_store as store
 import react_components as react
 from react_components import PREFIX
+from react_imports import missing
 
 
 def is_shared(path: str) -> bool:
@@ -27,9 +28,11 @@ def load() -> dict[str, Any]:
 
 def summary(shared: dict[str, Any] | None = None) -> dict[str, Any]:
     """For the page of the design system: the paths as the user knows them."""
-    known = (shared or load())["react"]
+    shared = shared or load()
+    known = shared["react"]
     return {"files": [{**item, "path": item["path"].removeprefix(PREFIX)} for item in known["files"]],
-            "components": [{"id": item["id"], "name": item["name"], "file": item["file"].removeprefix(PREFIX)} for item in known["components"]]}
+            "components": [{"id": item["id"], "name": item["name"], "file": item["file"].removeprefix(PREFIX)} for item in known["components"]],
+            "missing": missing(shared["stored"], True)}
 
 
 def add(files: list[dict[str, Any]]) -> dict[str, Any]:

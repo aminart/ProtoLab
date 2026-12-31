@@ -100,3 +100,12 @@ def import_export(client, payload: Any) -> str:
     response = client.post(f"/api/projects/{pid}/figma", files=files)
     assert response.status_code == 200, response.text
     return pid
+
+
+@pytest.fixture(autouse=True)
+def no_shared_react():
+    """The React components of the design system outlive a project: each test starts without any."""
+    yield
+    import project_store
+
+    project_store._shared_react_file().unlink(missing_ok=True)

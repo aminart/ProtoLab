@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useToast } from "./Toasts";
 import { FolderOpen, Loader2, Plus, Upload } from "lucide-react";
 
 export function PageHead({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -75,10 +76,12 @@ export function FileDrop({ accept, multiple, folder, label, onFiles, busy, compa
 }) {
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  const toast = useToast();
   const [over, setOver] = useState(false);
   const deliver = (files: File[]) => {
     const kept = acceptedFiles(files, accept);
     if (kept.length) onFiles(multiple ? kept : kept.slice(0, 1));
+    else if (files.length) toast("error", `Rien à importer ici : aucun fichier ${accept.split(",").filter((item) => item.startsWith(".")).join(", ")}.`);
   };
 
   useEffect(() => {

@@ -9,6 +9,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **« Affiche »** : un texte qui montre une valeur retenue dit de quel écran elle vient, et y mène.
 - **« Composants et design system »** est dans le menu « … » de tous les projets, y compris ceux venus du plugin Figma. Le design system s’y ouvre aussi, avec ce à quoi il sert ; dans un projet, il quitte le menu du nom.
 - **Composants React dans le design system** : importés une fois, ils sont proposés dans tous les projets, à poser sur un écran ou à relier. Le lien avec un composant Figma vaut aussi dans tous les projets ; chacun peut garder ses calques Figma.
+- **Design system en plusieurs fichiers** : une seule zone reçoit tout à la fois (React, bibliothèque Figma, couleurs, dossier entier) et range chaque fichier. Les fichiers React encore manquants sont listés ; ajoutés plus tard, même un par un et sans leur dossier, ils sont retrouvés. Les données `.json` lues par un composant sont reprises, et un fichier remplacé est annoncé.
 
 ### Corrigé
 - Choisir un autre écran « Au clic » n’arrête plus la mise à jour des valeurs retenues (la date ne suivait plus). De même pour un bouton qui vérifie un formulaire.

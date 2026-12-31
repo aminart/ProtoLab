@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { api } from "../lib/api";
-import { importedReact, readyFiles } from "../lib/reactFiles";
+import { api, fileLabel } from "../lib/api";
+import { CODE, importedReact, readyFiles, replacedFiles } from "../lib/reactFiles";
 import { plural } from "../lib/files";
 import type { GlobalLibrary, SharedReact } from "../lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useToast } from "./Toasts";
 import { importMessage, LibraryFiles } from "./LibraryFiles";
+import { MissingImports } from "./MissingImports";
 import { FileDrop, PageHead } from "./ui";
+
+const ACCEPT = ".tsx,.jsx,.ts,.js,.mjs,.css,.json,.zip";
+const isReact = (file: File) => CODE.test(file.name) || /\.css$/i.test(file.name);
+/** Beside the components in a folder, but not of the design system. */
+const isSetting = (file: File) => /(^|\/)(node_modules|\.[^/]+)\/|(^|\/)(package(-lock)?|tsconfig[^/]*|\.[^/]*)\.json$/i.test(fileLabel(file));
 
 /** What the design system does, said the same way wherever it is opened. */
 const PURPOSE = "Commun à tous vos projets. Ses composants se posent sur vos écrans ; ses couleurs et sa police habillent les blocs que vous ajoutez et les messages d’erreur. Vos maquettes gardent leur dessin.";
@@ -37,23 +43,55 @@ export function DesignSystemSheet({ onChanged }: { onChanged: () => void }) {
 function DesignSystem({ onChanged }: { onChanged?: () => void }) {
   const toast = useToast();
   const [library, setLibrary] = useState<GlobalLibrary | null | undefined>(undefined);
+  const [shared, setShared] = useState<SharedReact | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
-    api.globalLibrary().then(setLibrary).catch((error: Error) => toast("error", error.message));
+    Promise.all([api.globalLibrary().then(setLibrary), api.sharedReact().then(setShared)]).catch((error: Error) => toast("error", error.message));
   }, [toast]);
 
-  const upload = async (files: File[]) => {
+  /** Everything in one go: each file goes where it belongs, beside those already there. */
+  const upload = async (chosen: File[]) => {
     setBusy(true);
+    const withCode = chosen.some(isReact);
+    const said: string[] = [];
+    const failed: string[] = [];
     try {
-      const result = await api.uploadGlobalLibrary(files);
-      setLibrary(result.library);
+      const forReact = withCode || (shared?.missing ?? []).some((item) => chosen.some((file) => item.name.endsWith(`/${file.name}`)));
+      let readByReact: string[] = [];
+      if (forReact) {
+        try {
+          const { files, unread } = await readyFiles(chosen, shared?.missing);
+          const loaded = await api.addSharedReact(files);
+          const paths = files.map((file) => file.path);
+          readByReact = paths;
+          setShared(loaded);
+          said.push(importedReact(files.length, loaded.components.filter((component) => paths.includes(component.file)).length), replacedFiles(shared?.files.map((file) => file.path) ?? [], paths));
+          if (unread) failed.push(unread);
+        } catch (error) {
+          failed.push((error as Error).message);
+        }
+      }
+      const forFigma = chosen.filter((file) => /\.(json|zip)$/i.test(file.name) && !(withCode && isSetting(file)));
+      // The data a component reads can also be a file of colours: taken when it is, not a mistake when it is not.
+      const read = forFigma.filter((file) => readByReact.includes(fileLabel(file)));
+      const coloured = await Promise.all(read.map(async (file) => /"(\$?value|valuesByMode)"/.test(await file.text())));
+      const both = read.filter((_, index) => coloured[index]);
+      for (const files of [forFigma.filter((file) => !read.includes(file)), both]) {
+        if (!files.length) continue;
+        try {
+          const result = await api.uploadGlobalLibrary(files);
+          const names = result.library.files.map((file) => file.name);
+          setLibrary(result.library);
+          said.push(importMessage(result.imported, files === both ? [] : result.import_errors, "Figma").text, replacedFiles(library?.files.map((file) => file.name) ?? [], files.map(fileLabel).filter((name) => names.includes(name))));
+        } catch (error) {
+          if (files !== both) failed.push((error as Error).message);
+        }
+      }
+      const text = [...said, ...failed].filter(Boolean).join(" ");
+      toast(failed.length ? "error" : "success", text || "Rien à importer dans ces fichiers.");
       onChanged?.();
-      const message = importMessage(result.imported, result.import_errors);
-      toast(message.tone, message.text);
-    } catch (error) {
-      toast("error", (error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -66,11 +104,19 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
   return (
     <>
       <section className="card flex flex-col gap-4 p-6">
+        <FileDrop accept={ACCEPT} multiple folder label="Déposez plusieurs fichiers à la fois, ou un dossier" busy={busy} onFiles={(files) => void upload(files)} />
+        <ul className="flex max-w-[680px] flex-col gap-1 text-sm leading-normal text-ink-muted">
+          <li><b className="font-medium text-ink">Composants React</b> : .tsx, .jsx, .ts, .js, .css. Ajoutez aussi les fichiers qu’ils utilisent.</li>
+          <li><b className="font-medium text-ink">Figma</b> : la bibliothèque du plugin (Options › Bibliothèque), les couleurs et les polices (.json, .zip).</li>
+        </ul>
+        <p className="hint">Vous pouvez en ajouter plus tard : les fichiers déjà importés restent. Un fichier du même nom est remplacé.</p>
+      </section>
+
+      {shared && shared.files.length > 0 && <ReactFiles shared={shared} onShared={(next) => { setShared(next); onChanged?.(); }} />}
+
+      {library && library.files.length > 0 && (
+      <section className="card flex flex-col gap-4 p-6">
         <h2 className="text-[17px] font-bold text-ink">Figma</h2>
-        <p className="max-w-[680px] text-sm leading-normal text-ink-muted">
-          Déposez la bibliothèque Figma exportée par le plugin (Options › Bibliothèque), ou les fichiers de couleurs et de polices de votre équipe (tokens, variables Figma). Un fichier du même nom remplace l’ancien.
-        </p>
-        {library && library.files.length > 0 && (
           <LibraryFiles
             library={library}
             onRemove={async (fileId) => {
@@ -83,11 +129,8 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
             }}
             onRemoveAll={() => setConfirm(true)}
           />
-        )}
-        <FileDrop accept=".json,.zip,application/json,application/zip" multiple folder label="Déposez les fichiers du design system (.json, .zip ou dossier)" busy={busy} onFiles={upload} />
       </section>
-
-      <ReactFiles onChanged={onChanged} />
+      )}
 
       {colors.length > 0 && (
         <section className="card flex flex-col gap-4 p-6">
@@ -153,50 +196,32 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
 }
 
 /** The React components of the design system: imported once, there in every project. */
-function ReactFiles({ onChanged }: { onChanged?: () => void }) {
+function ReactFiles({ shared, onShared }: { shared: SharedReact; onShared: (next: SharedReact) => void }) {
   const toast = useToast();
-  const [shared, setShared] = useState<SharedReact | null>(null);
   const [busy, setBusy] = useState(false);
   /** What is about to be removed: a file, or all of them. */
   const [removing, setRemoving] = useState<{ path?: string } | null>(null);
 
-  useEffect(() => {
-    api.sharedReact().then(setShared).catch((error: Error) => toast("error", error.message));
-  }, [toast]);
-
   const run = async (task: () => Promise<SharedReact>) => {
     setBusy(true);
     try {
-      setShared(await task());
-      onChanged?.();
+      onShared(await task());
     } catch (error) {
       toast("error", (error as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const upload = (chosen: File[]) => run(async () => {
-    const { files, unread } = await readyFiles(chosen);
-    const loaded = await api.addSharedReact(files);
-    const paths = new Set(files.map((file) => file.path));
-    if (unread) toast("error", unread);
-    else toast("success", importedReact(files.length, loaded.components.filter((component) => paths.has(component.file)).length));
-    return loaded;
-  });
-
   return (
     <section className="card flex flex-col gap-4 p-6" aria-labelledby="design-system-react">
       <h2 id="design-system-react" className="text-[17px] font-bold text-ink">React</h2>
-      <p className="max-w-[680px] text-sm leading-normal text-ink-muted">
-        Importez vos composants une fois : ils sont proposés dans tous vos projets, à poser sur un écran ou à relier à un composant Figma. Un fichier du même nom remplace l’ancien.
-      </p>
-      {shared && shared.components.length > 0 && (
+      {shared.components.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {shared.components.map((component) => <span key={component.id} className="chip" title={component.file}>{component.name}</span>)}
         </div>
       )}
-      {shared && shared.files.length > 0 && !shared.components.length && <p className="hint">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
-      {shared && shared.files.length > 0 && (
+      {!shared.components.length && <p className="hint">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
+      <MissingImports items={shared.missing} />
         <details className="text-[13px] text-ink-muted">
           <summary className="cursor-pointer">{plural(shared.files.length, "fichier", "fichiers")}</summary>
           <ul className="mt-2 flex flex-col divide-y divide-line rounded-[10px] border border-line bg-surface-2">
@@ -211,8 +236,6 @@ function ReactFiles({ onChanged }: { onChanged?: () => void }) {
           </ul>
           <button type="button" className="mt-2 text-xs font-medium text-danger-text hover:underline" disabled={busy} onClick={() => setRemoving({})}>Tout retirer</button>
         </details>
-      )}
-      <FileDrop accept=".tsx,.jsx,.ts,.js,.mjs,.css" multiple folder label="Déposez vos composants React (.tsx, .jsx, .ts, .js, .css ou dossier)" busy={busy} onFiles={(files) => void upload(files)} />
       <ConfirmDialog
         open={removing !== null}
         title={removing?.path ? `Retirer « ${removing.path} » ?` : "Retirer tous les composants React ?"}

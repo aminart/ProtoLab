@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Check, ChevronRight, ClipboardCopy, Code2, Component, Library, Loader2, Palette, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
-import { compileSource, importedReact, readyFiles } from "../../lib/reactFiles";
+import { compileSource, importedReact, readyFiles, replacedFiles } from "../../lib/reactFiles";
 import type { ComponentChange, ComponentItem, ComponentStateRow, ComponentsView, ReactView } from "../../lib/types";
 import { Player, ScaledFrame } from "../../player/Player";
 import { applyLook, type ComponentSetting } from "../../player/components";
@@ -11,6 +11,7 @@ import { adaptVariant, sameProps } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { importMessage } from "../LibraryFiles";
+import { MissingImports } from "../MissingImports";
 import { DesignSystemSheet } from "../LibrariesPage";
 import { useToast } from "../Toasts";
 import { AddMenu } from "../ui";
@@ -104,10 +105,11 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
   });
 
   const importReact = (files: File[]) => changeReact(async () => {
-    const { files: compiled, unread } = await readyFiles(files);
+    const { files: compiled, unread } = await readyFiles(files, react?.missing);
+    const replaced = replacedFiles(react?.files.map((file) => file.path) ?? [], compiled.map((file) => file.path));
     const loaded = await api.addReactFiles(projectId, compiled);
     if (unread) toast("error", unread);
-    else void onRemoved(importedReact(compiled.length, loaded.components.filter((entry) => !entry.shared).length));
+    else void onRemoved(`${importedReact(compiled.length, loaded.components.filter((entry) => !entry.shared).length)} ${replaced}`.trim());
     return loaded;
   });
   const importLibrary = (files: File[]) => run(async () => {
@@ -191,7 +193,7 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-base font-bold text-ink">Composants</h1>
             <AddMenu busy={busy} groups={[[
-              { label: "Composants React", hint: "Pour ce projet (.tsx, .jsx, .ts, .js, .css)", icon: <Code2 className="h-4 w-4" />, files: { accept: ".tsx,.jsx,.ts,.js,.mjs,.css", multiple: true, folder: true, onFiles: (files) => void importReact(files) } },
+              { label: "Composants React", hint: "Pour ce projet : plusieurs fichiers, ou un dossier", icon: <Code2 className="h-4 w-4" />, files: { accept: ".tsx,.jsx,.ts,.js,.mjs,.css,.json", multiple: true, folder: true, onFiles: (files) => void importReact(files) } },
               { label: "Écrire un composant React", hint: "En le décrivant, ou en code", icon: <Pencil className="h-4 w-4" />, onPick: () => pick({ type: "write", path: null }) },
             ], [
               { label: "Bibliothèque Figma", hint: "Ses variantes et ses états (.json, .zip)", icon: <Library className="h-4 w-4" />, files: { accept: ".json,.zip,application/json,application/zip", multiple: true, folder: true, onFiles: (files) => void importLibrary(files) } },
@@ -241,6 +243,7 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
               })}
             </ul>
             {react.files.length > 0 && !react.components.some((entry) => !entry.shared) && <p className="hint px-2">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
+            <div className="px-2"><MissingImports items={react.missing} /></div>
             {react.files.length > 0 && (
               <details className="px-2 pt-1 text-xs text-ink-subtle">
                 <summary className="cursor-pointer">{plural(react.files.length, "fichier", "fichiers")}</summary>

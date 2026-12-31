@@ -1,6 +1,7 @@
 /** Lecture et compilation, dans le navigateur, des fichiers de composants React choisis par l'utilisateur. */
 import { fileLabel } from "./api";
 import { plural } from "./files";
+import type { MissingImport } from "./types";
 
 export interface CompiledFile {
   path: string;
@@ -13,12 +14,13 @@ export interface CompileResult {
   errors: { file: string; message: string }[];
 }
 
-const CODE = /\.(tsx|jsx|ts|js|mjs)$/i;
+export const CODE = /\.(tsx|jsx|ts|js|mjs)$/i;
 const SKIPPED = /(^|\/)(node_modules|dist|\.[^/]+)\/|\.d\.ts$|\.(test|spec|stories)\.[a-z]+$|(^|\/)[^/]*\.config\.[a-z]+$/i;
 
 /** One file: TypeScript and JSX to plain JavaScript (CommonJS), a style sheet as it is. */
 export async function compile(path: string, source: string): Promise<CompiledFile> {
   if (/\.css$/i.test(path)) return { path, source, code: source };
+  if (/\.json$/i.test(path)) return { path, source, code: `module.exports = ${JSON.stringify(JSON.parse(source))};` };
   const { transform } = await import("sucrase");
   const typed = /\.tsx?$/i.test(path);
   const { code } = transform(source, {
@@ -32,9 +34,12 @@ export async function compile(path: string, source: string): Promise<CompiledFil
 const readable = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/^Error transforming [^:]+: /, "").replace(/\((\d+):(\d+)\)$/, "(ligne $1, colonne $2)");
 
 /** The files of a folder or of a selection; tests, settings and node_modules are left out. */
-export async function compileFiles(chosen: File[]): Promise<CompileResult> {
-  const kept = chosen.map((file) => ({ file, path: fileLabel(file).replace(/\\/g, "/").replace(/^\.?\/+/, "") }))
-    .filter(({ path }) => !SKIPPED.test(path) && (CODE.test(path) || /\.css$/i.test(path)));
+export async function compileFiles(chosen: File[], missing: MissingImport[] = []): Promise<CompileResult> {
+  const all = chosen.map((file) => ({ file, path: fileLabel(file).replace(/\\/g, "/").replace(/^\.?\/+/, "") })).filter(({ path }) => !SKIPPED.test(path));
+  // A .json only counts when a component reads it: a folder also holds package.json and the like.
+  const read = [...missing.map((item) => item.name), ...(await Promise.all(all.filter(({ path }) => CODE.test(path)).map(({ file }) => file.text())))
+    .flatMap((source) => [...source.matchAll(/["']([^"'\n]+\.json)["']/g)].map((match) => match[1]))].map((name) => name.split("/").pop());
+  const kept = all.filter(({ file, path }) => CODE.test(path) || /\.css$/i.test(path) || (/\.json$/i.test(path) && read.includes(file.name)));
   const result: CompileResult = { files: [], errors: [] };
   if (!kept.length) throw new Error("Aucun composant trouvé : choisissez des fichiers .tsx, .jsx, .ts, .js ou .css.");
   for (const { file, path } of kept) {
@@ -48,13 +53,19 @@ export async function compileFiles(chosen: File[]): Promise<CompileResult> {
 }
 
 /** What an import gives to save, and what to say of the files that could not be read. Throws when none can. */
-export async function readyFiles(chosen: File[]): Promise<{ files: CompiledFile[]; unread: string }> {
-  const { files, errors } = await compileFiles(chosen);
+export async function readyFiles(chosen: File[], missing: MissingImport[] = []): Promise<{ files: CompiledFile[]; unread: string }> {
+  const { files, errors } = await compileFiles(chosen, missing);
   if (!files.length) throw new Error(`Aucun fichier importé. ${errors.map((item) => `${item.file} : ${item.message}`).join(" ; ")}`);
   return { files, unread: errors.length ? `${plural(errors.length, "fichier non lu", "fichiers non lus")} : ${errors.slice(0, 3).map((item) => `${item.file} (${item.message})`).join(" ; ")}` : "" };
 }
 
-export const importedReact = (files: number, components: number) => `${plural(files, "fichier importé", "fichiers importés")}, ${plural(components, "composant trouvé", "composants trouvés")}.`;
+/** `known`: the names already there; the user hears which files the import took the place of. */
+export const replacedFiles = (known: string[], added: string[]): string => {
+  const twice = added.filter((path) => known.includes(path));
+  return twice.length ? `${plural(twice.length, "ancien fichier remplacé", "anciens fichiers remplacés")} (${twice.slice(0, 3).join(", ")}${twice.length > 3 ? "…" : ""}).` : "";
+};
+
+export const importedReact = (files: number, components: number) => `${plural(files, "fichier React importé", "fichiers React importés")}, ${plural(components, "composant trouvé", "composants trouvés")}.`;
 
 export async function compileSource(path: string, source: string): Promise<CompiledFile> {
   try {

@@ -1,0 +1,17 @@
+[
+  {"why": "relative", "files": ["ui/Card.tsx", "ui/theme.ts"], "from": "ui/Card.tsx", "wanted": "./theme", "to": "ui/theme.ts"},
+  {"why": "index of a folder", "files": ["Card.tsx", "Button/index.tsx"], "from": "Card.tsx", "wanted": "./Button", "to": "Button/index.tsx"},
+  {"why": "chosen one by one: no folders left", "files": ["Card.tsx", "colors.ts"], "from": "Card.tsx", "wanted": "../../tokens/colors", "to": "colors.ts"},
+  {"why": "two folders added one after the other", "files": ["ui/Card.tsx", "tokens/colors.ts"], "from": "ui/Card.tsx", "wanted": "../../tokens/colors", "to": "tokens/colors.ts"},
+  {"why": "a file alone, then its folder", "files": ["Card.tsx", "lib/tokens/colors.ts"], "from": "Card.tsx", "wanted": "./tokens/colors", "to": "lib/tokens/colors.ts"},
+  {"why": "in the design system", "files": ["@design-system/ui/Card.tsx", "@design-system/colors.ts", "colors.ts"], "from": "@design-system/ui/Card.tsx", "wanted": "../../tokens/colors", "to": "@design-system/colors.ts"},
+  {"why": "never the other place", "files": ["@design-system/Card.tsx", "colors.ts"], "from": "@design-system/Card.tsx", "wanted": "./colors", "to": null},
+  {"why": "never itself", "files": ["Card.tsx"], "from": "Card.tsx", "wanted": "../base/Card", "to": null},
+  {"why": "two files could do: no guess", "files": ["Card.tsx", "a/colors.ts", "b/colors.ts"], "from": "Card.tsx", "wanted": "./colors", "to": null},
+  {"why": "same name in unrelated folders: no guess", "files": ["ui/Card.tsx", "old/styles.css"], "from": "ui/Card.tsx", "wanted": "./styles.css", "to": null},
+  {"why": "alias", "files": ["src/ui/Card.tsx", "src/lib/cn.ts"], "from": "src/ui/Card.tsx", "wanted": "@/lib/cn", "to": "src/lib/cn.ts"},
+  {"why": "alias, deeper", "files": ["app/ui/Card.tsx", "app/lib/cn.ts"], "from": "app/ui/Card.tsx", "wanted": "@/lib/cn", "to": "app/lib/cn.ts"},
+  {"why": "alias, chosen one by one", "files": ["Card.tsx", "cn.ts"], "from": "Card.tsx", "wanted": "@/lib/cn", "to": "cn.ts"},
+  {"why": "data", "files": ["Card.tsx", "tokens.json"], "from": "Card.tsx", "wanted": "./tokens.json", "to": "tokens.json"},
+  {"why": "package", "files": ["Card.tsx", "dayjs.ts"], "from": "Card.tsx", "wanted": "dayjs", "to": null}
+]
