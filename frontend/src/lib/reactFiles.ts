@@ -1,5 +1,6 @@
 /** Lecture et compilation, dans le navigateur, des fichiers de composants React choisis par l'utilisateur. */
 import { fileLabel } from "./api";
+import { plural } from "./files";
 
 export interface CompiledFile {
   path: string;
@@ -45,6 +46,15 @@ export async function compileFiles(chosen: File[]): Promise<CompileResult> {
   }
   return result;
 }
+
+/** What an import gives to save, and what to say of the files that could not be read. Throws when none can. */
+export async function readyFiles(chosen: File[]): Promise<{ files: CompiledFile[]; unread: string }> {
+  const { files, errors } = await compileFiles(chosen);
+  if (!files.length) throw new Error(`Aucun fichier importé. ${errors.map((item) => `${item.file} : ${item.message}`).join(" ; ")}`);
+  return { files, unread: errors.length ? `${plural(errors.length, "fichier non lu", "fichiers non lus")} : ${errors.slice(0, 3).map((item) => `${item.file} (${item.message})`).join(" ; ")}` : "" };
+}
+
+export const importedReact = (files: number, components: number) => `${plural(files, "fichier importé", "fichiers importés")}, ${plural(components, "composant trouvé", "composants trouvés")}.`;
 
 export async function compileSource(path: string, source: string): Promise<CompiledFile> {
   try {

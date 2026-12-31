@@ -85,6 +85,8 @@ Ce qui est ajouté ou changé dans un écran Figma reste après un réimport : u
 
 ## Composants React
 
+**Une fois pour tous les projets** : dans **Design system**, partie **React**, déposez vos fichiers. Leurs composants apparaissent dans la liste **Composants** et parmi les blocs de chaque projet, avec la mention « Design system ». Relier l’un d’eux à un composant Figma vaut dans tous les projets où ce composant Figma est utilisé ; « Garder les calques Figma dans ce projet » fait exception. Leur code et leur style restent séparés de ceux du projet, même si des fichiers portent le même nom. Les modifier ou les retirer touche tous les projets et ne passe pas par « Annuler » ; les versions figées gardent leur code. Pour un composant propre à un seul projet, suivez ce qui suit.
+
 Dans **Composants**, « Ajouter » importe vos fichiers (`.tsx`, `.jsx`, `.ts`, `.js`, `.css`, ou un dossier) ou ouvre l’éditeur pour écrire un composant. Les propriétés sont lues dans les types du code ; on peut en ajouter à la main.
 
 Avec un modèle IA, décrivez ce que le composant doit faire (« un curseur qui recalcule la mensualité »), ou ce qu’il faut changer dans un composant existant (**Modifier**). ProtoLab refuse un code sans composant exporté, qui utilise un paquet absent, qui renomme le composant ou qui ne change rien, et le redemande une fois. L’aperçu se manipule ; « Revenir au code d’avant » reprend la version précédente tant que l’éditeur est ouvert. « Enregistrer » remplace l’ancien code, sans annulation possible. Le code du composant, et des fichiers qu’il importe, est envoyé au modèle configuré.

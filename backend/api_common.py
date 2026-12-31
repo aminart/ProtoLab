@@ -13,6 +13,7 @@ from fastapi import HTTPException, UploadFile
 
 import project_store as store
 import screen_homes
+import shared_react
 from ai_activity import Stopped
 from openai_client import get_missing_settings, is_custom_configured, ModelAnswerError, vision_enabled
 from prototype_builder import assemble, Assembly
@@ -73,7 +74,7 @@ def assembly_of(project: dict[str, Any], global_library: dict[str, Any] | None =
     """The screens of a project, from all its sources. The library shared by all is read when not given."""
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     return assemble(project, context, store.read_specs(project), store.read_figma_files(project), global_library or store.load_global_library(),
-                    store.read_mapline(project), store.read_react(project))
+                    store.read_mapline(project), shared_react.everything(project))
 
 
 def save_screens(project: dict[str, Any]) -> None:

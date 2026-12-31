@@ -651,6 +651,8 @@ export interface ReactComponentInfo {
   export: string;
   props: ReactProp[];
   extra?: ReactProp[];
+  /** From the design system: there in every project. */
+  shared?: boolean;
 }
 
 export interface FreeScreensView {
@@ -678,9 +680,17 @@ export interface FigmaComponent {
   suggestion: ReactLink | null;
 }
 
+/** The React components of the design system. */
+export interface SharedReact {
+  files: { path: string; size: number; at: string }[];
+  components: { id: string; name: string; file: string }[];
+}
+
 export interface ReactView {
   files: { path: string; size: number; at: string }[];
   components: ReactComponentInfo[];
   links: Record<string, ReactLink>;
+  /** Those of `links` that hold in every project. */
+  common_links: string[];
   figma: FigmaComponent[];
 }

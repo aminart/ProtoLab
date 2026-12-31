@@ -7,9 +7,12 @@ import zipfile
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from pydantic import BaseModel
 
 import project_store as store
+import react_components as react
 import removals
+import shared_react
 from api_common import open_project, read_upload_bytes, zip_entries
 from library_reader import add_files, library_summary, LibraryError, merged_components, merged_tokens, read_library, remove_file
 from overview import overview
@@ -116,3 +119,32 @@ def delete_global_library_file(file_id: str) -> dict[str, Any] | None:
 @router.delete("/api/libraries/global")
 def delete_global_library() -> None:
     store.save_global_library(None)
+
+
+# --- React components of the design system ---------------------------------------------------------
+
+
+@router.get("/api/libraries/react")
+def shared_components() -> dict[str, Any]:
+    return shared_react.summary()
+
+
+class SharedFiles(BaseModel):
+    # Compiled in the browser, as for a project (compose_api.ReactFiles).
+    files: list[dict[str, Any]]
+
+
+@router.post("/api/libraries/react/files")
+def add_shared_components(payload: SharedFiles) -> dict[str, Any]:
+    try:
+        return shared_react.summary(shared_react.add(payload.files))
+    except react.ReactError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/api/libraries/react/files")
+def delete_shared_component(path: str | None = None) -> dict[str, Any]:
+    """One file, or all of them without a path."""
+    if not shared_react.remove(path):
+        raise HTTPException(status_code=404, detail="Fichier introuvable.")
+    return shared_react.summary()

@@ -429,6 +429,22 @@ def load_global_library() -> dict[str, Any] | None:
         return None
 
 
+def _shared_react_file() -> Path:
+    return config_dir() / "libraries" / "react.json"
+
+
+def load_shared_react() -> dict[str, Any] | None:
+    """The React components of the design system (see shared_react.py)."""
+    try:
+        return read_json(_shared_react_file())
+    except (OSError, ValueError):
+        return None
+
+
+def save_shared_react(shared: dict[str, Any]) -> None:
+    write_json(_shared_react_file(), shared)
+
+
 def save_global_library(library: dict[str, Any] | None) -> None:
     if library is None:
         _global_library_file().unlink(missing_ok=True)

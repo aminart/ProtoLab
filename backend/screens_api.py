@@ -12,6 +12,7 @@ import project_store as store
 import react_writer
 import screen_match
 import screen_writer
+import shared_react
 import tree as tree_ops
 from ai_enrichment import KINDS
 from api_common import assembly_of, capture, model_error, open_project, require_llm, save_screens
@@ -138,7 +139,7 @@ def write_react_component(project_id: str, payload: ReactWish) -> dict[str, Any]
     require_llm()
     theme = theme_from([project.get("library"), store.load_global_library()])
     try:
-        return react_writer.write(payload.text.strip(), payload.path, payload.source, payload.error, theme, store.read_react(project))
+        return react_writer.write(payload.text.strip(), payload.path, payload.source, payload.error, theme, shared_react.neighbours(project, payload.path))
     except Exception as exc:  # noqa: BLE001 - said to the user, whatever the service answered
         raise model_error(exc) from exc
 

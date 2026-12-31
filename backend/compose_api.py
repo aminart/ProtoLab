@@ -16,6 +16,7 @@ import kept_values
 import project_store as store
 import react_components as react
 import removals
+import shared_react
 from api_common import assembly_of, open_project, save_screens
 from figma_reader import iter_nodes
 from prototype_builder import Assembly, build_model
@@ -41,7 +42,7 @@ def list_screens(project_id: str) -> dict[str, Any]:
 
 
 def react_palette(project: dict[str, Any]) -> list[dict[str, Any]]:
-    return [{**item, "props": react.all_props(item)} for item in (project.get("react") or {}).get("components") or []]
+    return [{**item, "props": react.all_props(item)} for item in shared_react.everything(project)["saved"]["components"]]
 
 
 def palette_of(project: dict[str, Any], global_library: dict[str, Any] | None, result: Assembly) -> list[dict[str, Any]]:
@@ -250,9 +251,10 @@ def _react_view(project: dict[str, Any]) -> dict[str, Any]:
     model = build_model(project, result, global_library)
     library = component_ops.library_sets(merged_components(project.get("library")) + merged_components(global_library))
     figma = react.figma_components([root for frame, root in result.roots.items()], component_ops.catalog(model, project.get("components"), library))
-    saved = project.get("react") or {"files": [], "components": []}
-    return {**saved, "links": project.get("react_links") or {},
-            "figma": [{**item, "suggestion": react.suggest(item, saved["components"])} for item in figma]}
+    known = shared_react.everything(project)
+    # A link left aside by this project (« keep the Figma layers ») is what to propose again.
+    return {**known["saved"], "links": known["links"], "common_links": [key for key in known["common"] if key not in known["mine"]],
+            "figma": [{**item, "suggestion": known["common"].get(item["key"]) or react.suggest(item, known["saved"]["components"])} for item in figma]}
 
 
 @router.get("/react")
@@ -270,7 +272,13 @@ def add_react_files(project_id: str, payload: ReactFiles) -> dict[str, Any]:
     project = open_project(project_id)
     stored = store.read_react(project)
     before = dict(stored)
+    shared = [item for item in payload.files if shared_react.is_shared(str(item.get("path") or ""))]
+    if shared and len(shared) < len(payload.files):
+        raise HTTPException(status_code=422, detail=f"Le dossier « {react.PREFIX} » est réservé au design system : renommez-le avant l’import.")
     try:
+        if shared:
+            shared_react.add(shared)
+            return _react_view(project)
         project["react"] = react.add_files(project.get("react"), stored, payload.files, store.now())
     except react.ReactError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -309,14 +317,14 @@ def read_react_draft(project_id: str, payload: ReactDraft) -> dict[str, Any]:
     """The components of a file being written, for its preview. Nothing is saved."""
     if len(payload.source) > react.MAX_FILE:
         raise HTTPException(status_code=422, detail="Ce fichier est trop lourd (3 Mo au plus).")
-    stored = store.read_react(open_project(project_id))
+    stored = shared_react.neighbours(open_project(project_id), payload.path)
     others = [item["source"] for path, item in stored.items() if path != payload.path and path.lower().endswith(react.CODE)]
     return {"components": react.read_file(payload.path, payload.source, others)}
 
 
 @router.get("/react/source")
 def react_source(project_id: str, path: str) -> dict[str, str]:
-    stored = store.read_react(open_project(project_id))
+    stored = shared_react.neighbours(open_project(project_id), path)
     if path not in stored:
         raise HTTPException(status_code=404, detail="Fichier introuvable.")
     return {"path": path, "source": stored[path]["source"]}
@@ -325,8 +333,8 @@ def react_source(project_id: str, path: str) -> dict[str, str]:
 @router.get("/react/bundle")
 def react_bundle(project_id: str) -> dict[str, Any]:
     """Every component, for the previews (the player only gets those the prototype uses)."""
-    project = open_project(project_id)
-    return react.player_bundle(project.get("react") or {}, store.read_react(project), project.get("react_links") or {})
+    known = shared_react.everything(open_project(project_id))
+    return react.player_bundle(known["saved"], known["stored"], known["links"])
 
 
 @router.delete("/react/files")
@@ -346,7 +354,9 @@ class ExtraProps(BaseModel):
 @router.put("/react/components/{component_id}/props")
 def set_extra_props(project_id: str, component_id: str, payload: ExtraProps) -> dict[str, Any]:
     project = open_project(project_id)
-    component = next((item for item in (project.get("react") or {}).get("components") or [] if item["id"] == component_id), None)
+    shared = shared_react.load()
+    common = next((item for item in shared["react"]["components"] if item["id"] == component_id), None)
+    component = common or next((item for item in (project.get("react") or {}).get("components") or [] if item["id"] == component_id), None)
     if component is None:
         raise HTTPException(status_code=404, detail="Composant introuvable.")
     try:
@@ -355,7 +365,10 @@ def set_extra_props(project_id: str, component_id: str, payload: ExtraProps) -> 
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     known = {prop["name"] for prop in component["props"]}
     component["extra"] = [prop for prop in extra if prop["name"] not in known]
-    store.save_project(project)
+    if common:
+        store.save_shared_react(shared)
+    else:
+        store.save_project(project)
     return _react_view(project)
 
 
@@ -366,22 +379,33 @@ class LinkPayload(BaseModel):
 
 @router.put("/react/links/{key}")
 def set_link(project_id: str, key: str, payload: LinkPayload) -> dict[str, Any]:
-    """Links a component of Figma to a React one (component null: keep the Figma layers)."""
+    """Links a component of Figma to a React one (component null: keep the Figma layers). A link to a
+    component of the design system holds in every project."""
     project = open_project(project_id)
     if len(key) > 200:
         raise HTTPException(status_code=422, detail="Composant Figma inconnu.")
+    components = shared_react.everything(project)["saved"]["components"]
     try:
-        link = react.clean_link(payload.model_dump(), (project.get("react") or {}).get("components") or [])
+        link = react.clean_link(payload.model_dump(), components)
     except react.ReactError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    project.setdefault("react_links", {})[key] = link
-    store.save_project(project)
+    if any(item.get("shared") and item["id"] == link["component"] for item in components):
+        shared_react.set_link(key, link)
+        if (project.get("react_links") or {}).pop(key, None) is not None:
+            store.save_project(project)
+    else:
+        project.setdefault("react_links", {})[key] = link
+        store.save_project(project)
     return _react_view(project)
 
 
 @router.delete("/react/links/{key}")
 def delete_link(project_id: str, key: str) -> dict[str, Any]:
+    """Takes away the link in force: that of the project, else the one all projects share."""
     project = open_project(project_id)
-    if (project.get("react_links") or {}).pop(key, None) is not None:
+    known = shared_react.everything(project)
+    if key in known["common"] and key not in known["mine"]:
+        shared_react.set_link(key, None)
+    elif (project.get("react_links") or {}).pop(key, None) is not None:
         store.save_project(project)
     return _react_view(project)

@@ -15,6 +15,7 @@ import project_store as store
 import recreated
 import reimport_choice
 import removals
+import shared_react
 import tree as tree_ops
 from api_common import assembly_of, open_project, read_upload, read_upload_bytes, save_screens, zip_entries
 from media_api import embedded_images
@@ -108,7 +109,7 @@ def preview_figma(project_id: str, files: list[UploadFile] = File(...)) -> dict[
     global_library = store.load_global_library()
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
     before_result = assembly_of(project)
-    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project), store.read_react(project))
+    after_result = assemble(project, context, store.read_specs(project), after, global_library, store.read_mapline(project), shared_react.everything(project))
     diff = compare(project, before_result, after_result, build_model(project, before_result, global_library), build_model(project, after_result, global_library),
                    reimport_choice.current_frames(current), reimport_choice.current_frames(after), set(same.values()))
     if project.get("tree"):

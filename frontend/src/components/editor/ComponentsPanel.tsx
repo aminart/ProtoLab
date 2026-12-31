@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Check, ChevronRight, ClipboardCopy, Code2, Component, Library, Loader2, Palette, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
-import { compileFiles, compileSource } from "../../lib/reactFiles";
+import { compileSource, importedReact, readyFiles } from "../../lib/reactFiles";
 import type { ComponentChange, ComponentItem, ComponentStateRow, ComponentsView, ReactView } from "../../lib/types";
 import { Player, ScaledFrame } from "../../player/Player";
 import { applyLook, type ComponentSetting } from "../../player/components";
@@ -104,11 +104,10 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
   });
 
   const importReact = (files: File[]) => changeReact(async () => {
-    const { files: compiled, errors } = await compileFiles(files);
-    if (!compiled.length) throw new Error(`Aucun fichier importé. ${errors.map((item) => `${item.file} : ${item.message}`).join(" ; ")}`);
+    const { files: compiled, unread } = await readyFiles(files);
     const loaded = await api.addReactFiles(projectId, compiled);
-    if (errors.length) toast("error", `${plural(errors.length, "fichier non lu", "fichiers non lus")} : ${errors.slice(0, 3).map((item) => `${item.file} (${item.message})`).join(" ; ")}`);
-    else void onRemoved(`${plural(compiled.length, "fichier importé", "fichiers importés")}, ${plural(loaded.components.length, "composant trouvé", "composants trouvés")}.`);
+    if (unread) toast("error", unread);
+    else void onRemoved(importedReact(compiled.length, loaded.components.filter((entry) => !entry.shared).length));
     return loaded;
   });
   const importLibrary = (files: File[]) => run(async () => {
@@ -192,7 +191,7 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-base font-bold text-ink">Composants</h1>
             <AddMenu busy={busy} groups={[[
-              { label: "Composants React", hint: ".tsx, .jsx, .ts, .js, .css", icon: <Code2 className="h-4 w-4" />, files: { accept: ".tsx,.jsx,.ts,.js,.mjs,.css", multiple: true, folder: true, onFiles: (files) => void importReact(files) } },
+              { label: "Composants React", hint: "Pour ce projet (.tsx, .jsx, .ts, .js, .css)", icon: <Code2 className="h-4 w-4" />, files: { accept: ".tsx,.jsx,.ts,.js,.mjs,.css", multiple: true, folder: true, onFiles: (files) => void importReact(files) } },
               { label: "Écrire un composant React", hint: "En le décrivant, ou en code", icon: <Pencil className="h-4 w-4" />, onPick: () => pick({ type: "write", path: null }) },
             ], [
               { label: "Bibliothèque Figma", hint: "Ses variantes et ses états (.json, .zip)", icon: <Library className="h-4 w-4" />, files: { accept: ".json,.zip,application/json,application/zip", multiple: true, folder: true, onFiles: (files) => void importLibrary(files) } },
@@ -234,14 +233,14 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
                     <button type="button" className={row(on)} aria-current={on ? "true" : undefined} onClick={() => pick({ type: "react", id: entry.id })}>
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-sm font-medium ${on ? "text-accent-ink" : "text-ink"}`} title={entry.file}>{entry.name}</span>
-                        <span className="block truncate text-[12px] text-ink-muted">{plural(propsOf(entry).length, "propriété", "propriétés")}</span>
+                        <span className="block truncate text-[12px] text-ink-muted">{entry.shared ? "Design system · " : ""}{plural(propsOf(entry).length, "propriété", "propriétés")}</span>
                       </span>
                     </button>
                   </li>
                 );
               })}
             </ul>
-            {!react.components.length && <p className="hint px-2">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
+            {react.files.length > 0 && !react.components.some((entry) => !entry.shared) && <p className="hint px-2">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
             {react.files.length > 0 && (
               <details className="px-2 pt-1 text-xs text-ink-subtle">
                 <summary className="cursor-pointer">{plural(react.files.length, "fichier", "fichiers")}</summary>
@@ -298,7 +297,8 @@ export function ComponentsPanel({ projectId, model, back, initial, llmReady, onS
                   if (made) pick(link && start ? { type: "figma", key: start.key } : { type: "react", id: made.id });
                   const message = made ? `« ${made.name} » enregistré.` : "Fichier enregistré.";
                   // Linked, it is two changes: « Annuler » beside the message would only take back the link.
-                  if (loaded && link && start) toast("success", message);
+                  // Nor does it reach the design system, which is not in the history of the project.
+                  if (loaded && ((link && start) || made?.shared)) toast("success", message);
                   else if (loaded) void onRemoved(message);
                 }} />
             ) : figma && bundle ? (

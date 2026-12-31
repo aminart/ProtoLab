@@ -19,6 +19,8 @@ from typing import Any
 from components import WORDS, component_key, norm
 from figma_reader import iter_nodes
 
+# Where the files of the design system sit among those of a project (see shared_react.py).
+PREFIX = "@design-system/"
 MAX_FILES = 400
 MAX_FILE = 3 * 1024 * 1024
 MAX_TOTAL = 12 * 1024 * 1024
@@ -443,7 +445,7 @@ def clean_link(raw: dict[str, Any], components: list[dict[str, Any]]) -> dict[st
         return {"component": None, "props": {}}
     component = next((item for item in components if item["id"] == raw["component"]), None)
     if component is None:
-        raise ReactError("Ce composant React n’est plus dans le projet.")
+        raise ReactError("Ce composant React n’est plus dans le projet ni dans le design system.")
     known = {prop["name"] for prop in all_props(component)}
     props: dict[str, dict[str, Any]] = {}
     for name, rule in (raw.get("props") or {}).items():
@@ -472,18 +474,17 @@ def apply(screens: list[dict[str, Any]], saved: dict[str, Any] | None, stored: d
     """Marks the layers drawn by a React component; returns what the player needs, None when nothing uses any."""
     known = {item["id"] for item in (saved or {}).get("components") or []}
     active = {key: link for key, link in (links or {}).items() if link.get("component") in known}
-    used = False
+    used: set[str] = set()
 
     def visit(node: dict[str, Any]) -> None:
-        nonlocal used
         if node.get("react"):
-            used = True
+            used.add(node["react"].get("component"))
             return
         key = component_key(node)
         if key in active:
             # Its Figma layers stay: they give the texts, and what is shown if the component fails.
             node["react"] = {"component": active[key]["component"], "link": key}
-            used = True
+            used.add(active[key]["component"])
             return
         for child in node.get("children") or []:
             visit(child)
@@ -492,4 +493,12 @@ def apply(screens: list[dict[str, Any]], saved: dict[str, Any] | None, stored: d
         for root in (screen.get("root"), (screen.get("alt") or {}).get("root")):
             if root:
                 visit(root)
-    return player_bundle(saved or {}, stored, active) if used else None
+    if not used:
+        return None
+    if not any(item.get("shared") and item["id"] in used for item in (saved or {}).get("components") or []):
+        # A prototype without any component of the design system does not carry it.
+        saved = {**(saved or {}), "components": [item for item in (saved or {}).get("components") or [] if not item.get("shared")]}
+        stored = {path: item for path, item in stored.items() if not path.startswith(PREFIX)}
+        own = {item["id"] for item in saved["components"]}
+        active = {key: link for key, link in active.items() if link["component"] in own}
+    return player_bundle(saved or {}, stored, active)

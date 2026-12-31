@@ -112,15 +112,16 @@ class Assembly:
     # "mermaid" (context document) or None.
     source: str | None = None
     # The React components of the project (react.json), for the layers they draw.
-    react_files: dict[str, dict[str, str]] = field(default_factory=dict)
+    # The React components at hand (shared_react.everything): "saved", "stored", "links".
+    react: dict[str, Any] = field(default_factory=dict)
     # Modals and messages of the sitemap that no frame of the mockup matches.
     missing_extras: list[dict[str, Any]] = field(default_factory=list)
 
 
 def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str],
              figma_files: list[tuple[dict[str, Any], Any]], global_library: dict[str, Any] | None,
-             mapline: dict[str, Any] | None = None, react_files: dict[str, dict[str, str]] | None = None) -> Assembly:
-    result = Assembly(react_files=react_files or {})
+             mapline: dict[str, Any] | None = None, react: dict[str, Any] | None = None) -> Assembly:
+    result = Assembly(react=react or {"saved": project.get("react"), "stored": {}, "links": project.get("react_links")})
     overrides = (project.get("overrides") or {}).get("screens") or {}
 
     # Structure: the Mapline sitemap when there is one, else the Mermaid flow of the context document.
@@ -175,11 +176,11 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     if project.get("free_screens"):
         libraries = [project.get("library"), global_library]
         theme, sources = theme_from(libraries), free_screens.sources(libraries, dict(result.roots))
-        react = {item["id"]: item["name"] for item in (project.get("react") or {}).get("components") or []}
+        react_names = {item["id"]: item["name"] for item in (result.react.get("saved") or {}).get("components") or []}
         for screen in project["free_screens"]:
             frame_id = free_screens.frame_id(screen["id"])
             result.frames[frame_id] = {"id": frame_id, "name": screen["name"], "width": screen["width"], "height": screen["height"], "file": None, "free": screen["id"]}
-            result.roots[frame_id] = free_screens.build(screen, theme, sources, react)
+            result.roots[frame_id] = free_screens.build(screen, theme, sources, react_names)
 
     # The tree, when the user built one, is the structure: its cards say which mockup is which screen.
     tree_data = project.get("tree") or {}
@@ -311,9 +312,9 @@ def _complete_mockups(project: dict[str, Any], result: Assembly, global_library:
         return
     libraries = [project.get("library"), global_library]
     theme, sources = theme_from(libraries), free_screens.sources(libraries, dict(result.roots))
-    react = {item["id"]: item["name"] for item in (project.get("react") or {}).get("components") or []}
+    react_names = {item["id"]: item["name"] for item in (result.react.get("saved") or {}).get("components") or []}
     for screen_id, frame_id in frames.items():
-        result.roots[frame_id] = free_screens.complete(result.roots[frame_id], changed[screen_id], theme, sources, react)
+        result.roots[frame_id] = free_screens.complete(result.roots[frame_id], changed[screen_id], theme, sources, react_names)
 
 
 def _chosen_mapline(project: dict[str, Any], mapline: dict[str, Any] | None) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
@@ -617,7 +618,7 @@ def build_model(project: dict[str, Any], result: Assembly, global_library: dict[
             "groups": [{"container": group["container"], "template": group["template"], "texts": [text["id"] for text in group["texts"]]}
                        for group in repeat_groups(resolved) if not _is_control_row(resolved, group)],
         }
-    react = react_components.apply(model["screens"], project.get("react"), result.react_files, project.get("react_links"))
+    react = react_components.apply(model["screens"], result.react.get("saved"), result.react.get("stored") or {}, result.react.get("links"))
     if react:
         model["react"] = react
     model["font_families"] = fonts.families([model["screens"], model["variants"]])

@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { TEMPLATE, compileSource } from "../../lib/reactFiles";
 import type { FigmaComponent, ReactComponentInfo, ReactLink, ReactProp, ReactView } from "../../lib/types";
 import { Player, ScaledFrame } from "../../player/Player";
-import ReactFrame, { type PropValue } from "../../player/ReactFrame";
+import ReactFrame, { SHARED, type PropValue } from "../../player/ReactFrame";
 import type { Model, PropRule, ReactBundle } from "../../player/types";
 import { layerIndex, norm } from "../../player/variants";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -115,7 +115,7 @@ export function SourceEditor({ projectId, path, start, known, bundle, font, busy
 
   return (
     <>
-      <h2 className="text-lg font-bold text-ink">{path ? path : start ? `« ${start.figma} » en React` : "Écrire un composant"}</h2>
+      <h2 className="text-lg font-bold text-ink">{path ? path.replace(SHARED, "") : start ? `« ${start.figma} » en React` : "Écrire un composant"}</h2>
       {start && start.notes.length > 0 && <p className="rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text">À savoir : {start.notes.join(" ; ")}.</p>}
       {code && (
         <section className="card flex flex-col gap-3 p-5">
@@ -175,6 +175,7 @@ export function SourceEditor({ projectId, path, start, known, bundle, font, busy
             setSource(area.value);
           }} />
         <p className="hint">Les propriétés sont lues dans les types du composant. React est disponible ; les autres paquets npm ne le sont pas.</p>
+        {file.startsWith(SHARED) && <p className="hint">Ce fichier est dans le design system : il changera dans tous vos projets.</p>}
         {taken && <p className="text-[13px] text-danger-text">Un fichier porte déjà ce nom.</p>}
         <div className="flex flex-wrap gap-2">
           <BusyButton busy={busy} disabled={busy || writing || source === null || !name.trim() || taken} onClick={() => void onSave(file, source ?? "", Boolean(start))}>
@@ -227,7 +228,7 @@ export function ReactComponentSheet({ component, bundle, model, busy, onSource, 
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-xl font-bold text-ink">{component.name}</h2>
-          <p className="hint truncate">{component.file}</p>
+          <p className="hint truncate">{component.shared ? "Design system, commun à tous vos projets · " : ""}{component.file.replace(SHARED, "")}</p>
         </div>
         <button type="button" className="btn-secondary btn-sm" onClick={onSource}><Code2 className="h-4 w-4" aria-hidden />Modifier</button>
       </div>
@@ -310,6 +311,7 @@ export function LinkSheet({ item, view, bundle, model, busy, onConvert, onLink, 
   const known = saved?.component && view.components.some((entry) => entry.id === saved.component) ? saved : null;
   const [draft, setDraft] = useState<ReactLink>(known ?? item.suggestion ?? { component: null, props: {} });
   const [confirm, setConfirm] = useState(false);
+  const common = view.common_links.includes(item.key);
   const component = view.components.find((entry) => entry.id === draft.component);
   const props = useMemo(() => resolved(draft.props, item), [draft, item]);
   const preview = useMemo(() => previewModel({ ...model, react: undefined }, { ...standalone(item.instance), react: undefined }, null, item.key), [model, item]);
@@ -347,7 +349,7 @@ export function LinkSheet({ item, view, bundle, model, busy, onConvert, onLink, 
               setDraft(id === known?.component && known ? known : id === item.suggestion?.component && item.suggestion ? item.suggestion : { component: id, props: {} });
             }}>
               <option value="">Aucun</option>
-              {view.components.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.id === item.suggestion?.component ? " (proposé)" : ""}</option>)}
+              {view.components.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.shared ? " · design system" : ""}{entry.id === item.suggestion?.component ? " (proposé)" : ""}</option>)}
             </select>
           </Row>
         )}
@@ -358,17 +360,18 @@ export function LinkSheet({ item, view, bundle, model, busy, onConvert, onLink, 
             {!propsOf(component).filter(settable).length && <p className="hint">Ce composant n’a pas de propriété réglable.</p>}
           </div>
         )}
+        {component?.shared && <p className="hint">« {component.name} » vient du design system : {known ? "ce lien vaut" : "le lien vaudra"} dans tous vos projets.</p>}
         <div className="flex flex-wrap gap-2 border-t border-line pt-4">
           <BusyButton busy={busy} disabled={busy || !component || !changed} onClick={() => onLink(draft)}>
             {known && !changed ? <Check className="h-4 w-4" aria-hidden /> : <Link2 className="h-4 w-4" aria-hidden />}
             {known ? (changed ? "Enregistrer la correspondance" : "Relié") : "Relier"}
           </BusyButton>
-          {!known && saved?.component !== null && <button type="button" className="btn-secondary" disabled={busy} onClick={() => onLink({ component: null, props: {} })}>Garder les calques Figma</button>}
+          {(!known || common) && saved?.component !== null && <button type="button" className="btn-secondary" disabled={busy} onClick={() => onLink({ component: null, props: {} })}>Garder les calques Figma{common ? " dans ce projet" : ""}</button>}
           {known && <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirm(true)}><Link2Off className="h-4 w-4" aria-hidden />Retirer le lien</button>}
         </div>
       </section>
       <ConfirmDialog open={confirm} title="Retirer le lien ?" confirmLabel="Retirer le lien" onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); onUnlink(); }}>
-        Les écrans montreront de nouveau les calques Figma de « {item.name} ». La correspondance des propriétés est perdue.
+        {common ? "Dans tous vos projets, les" : "Les"} écrans montreront de nouveau les calques Figma de « {item.name} ». La correspondance des propriétés est perdue.
       </ConfirmDialog>
     </>
   );

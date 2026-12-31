@@ -12,6 +12,7 @@ import automatic
 import export_react
 import fonts
 import project_store as store
+import shared_react
 from api_common import assembly_of, open_project, safe_filename
 from export_html import build_html, PlayerMissing
 from prototype_builder import build_model
@@ -141,7 +142,7 @@ def export_react_project(project_id: str) -> Response:
             names[ref] = name
     font_files = _font_files(project_id, model)
     model["fonts"] = [{**font, "file": path.name} for font, path in font_files]
-    files = export_react.build_files(model, project["name"], store.read_react(project), names)
+    files = export_react.build_files(model, project["name"], shared_react.everything(project)["stored"], names)
     folder = f"{safe_filename(project['name'], 'prototype')}-react"
     return Response(content=export_react.build_zip(files, images, folder, {path.name: path.read_bytes() for _, path in font_files}), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{folder}.zip"'})
 

@@ -2,7 +2,7 @@ import { AiStopped, followAi, type AiPlace } from "./aiCalls";
 import type { FileKind } from "./importFolder";
 import type { Model, ReactBundle } from "../player/types";
 import type {
-  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, ReviewComment, TestSession, TestsView, UserTest } from "./types";
+  AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, SharedReact, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, ReviewComment, TestSession, TestsView, UserTest } from "./types";
 
 const UNREACHABLE =
   "Le serveur ProtoLab ne répond pas : la fenêtre où il tourne (Terminal ou invite de commandes) a peut-être été fermée, ou il s’est arrêté sur une erreur. Relancez-le, puis rechargez la page.";
@@ -137,6 +137,10 @@ export const api = {
   globalLibrary: () => request<GlobalLibrary | null>("/api/libraries/global"),
   uploadGlobalLibrary: (files: File[]) => uploadMany<{ library: GlobalLibrary; imported: number; import_errors: ImportError[] }>("/api/libraries/global", files),
   deleteGlobalLibraryFile: (fileId: string) => request<GlobalLibrary | null>(`/api/libraries/global/files/${fileId}`, undefined, "DELETE"),
+  sharedReact: () => request<SharedReact>("/api/libraries/react"),
+  addSharedReact: (files: { path: string; source: string; code: string }[]) => request<SharedReact>("/api/libraries/react/files", { files }),
+  /** Without a path: all of them. */
+  deleteSharedReact: (path?: string) => request<SharedReact>(`/api/libraries/react/files${path === undefined ? "" : `?path=${encodeURIComponent(path)}`}`, undefined, "DELETE"),
   deleteGlobalLibrary: () => request<null>("/api/libraries/global", undefined, "DELETE"),
 
   freeScreens: (id: string) => request<FreeScreensView>(`${project(id)}/free-screens`),

@@ -24,7 +24,7 @@ from app_info import APP_NAME, VERSION
 from app_paths import react_template
 from components import component_key, norm
 from figma_reader import iter_nodes
-from react_components import CODE
+from react_components import CODE, PREFIX
 
 LIMITS = [
     "les animations entre écrans et entre variantes",
@@ -907,13 +907,16 @@ def _resolve(source: str, wanted: str, files: dict[str, Any]) -> str | None:
     def known(path: str) -> str | None:
         return next((path + extension for extension in EXTENSIONS if path + extension in files), None)
 
+    # The design system and the project have their own files: an alias leads to those of the same place.
+    root = PREFIX if source.startswith(PREFIX) else ""
+    files = {path: item for path, item in files.items() if path.startswith(PREFIX) == bool(root)}
     if wanted.startswith("."):
         return known(posixpath.normpath(posixpath.join(posixpath.dirname(source), wanted)))
     alias = re.match(r"^(?:@|~|src)/(.+)$", wanted)
     if not alias:
         return None
     tail = alias.group(1)
-    return known(tail) or known(f"src/{tail}") or next((path for path in sorted(files, key=len) if any(path.endswith(f"/{tail}{extension}") for extension in EXTENSIONS)), None)
+    return known(root + tail) or known(f"{root}src/{tail}") or next((path for path in sorted(files, key=len) if any(path.endswith(f"/{tail}{extension}") for extension in EXTENSIONS)), None)
 
 
 IMPORT = re.compile(r"""(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])([^"'\n]+)\2""")
@@ -963,7 +966,9 @@ def _overlay(settings: dict[str, Any]) -> dict[str, Any]:
 def build_files(model: dict[str, Any], name: str, react: dict[str, dict[str, str]], images: dict[str, str]) -> dict[str, str]:
     """`images`: file name in src/images of each image of the mockup."""
     template = react_template()
-    project = Project(model, react if model.get("react") else {}, images)
+    # The files of the prototype only: without the design system when it does not use it.
+    shipped = (model.get("react") or {}).get("files") or {}
+    project = Project(model, {path: item for path, item in react.items() if path in shipped}, images)
     files: dict[str, str] = {}
     for screen in model["screens"]:
         files |= ScreenWriter(project, screen, project.names[screen["id"]]).files()

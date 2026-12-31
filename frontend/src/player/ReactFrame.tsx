@@ -33,8 +33,15 @@ const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-i
 const inScript = (code: string): string => code.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 const inStyle = (code: string): string => code.replace(/<\/(style)/gi, "<\\/$1");
 
-/** The file an import leads to, among the imported ones: relative, or an alias (« @/ui/button »). */
-export function resolveImport(from: string, wanted: string, files: Record<string, unknown>): string | null {
+/** Where the files of the design system sit among those of a project (backend/react_components.py). */
+export const SHARED = "@design-system/";
+const samePlace = (one: string, other: string) => one.startsWith(SHARED) === other.startsWith(SHARED);
+
+/** The file an import leads to, among the imported ones: relative, or an alias (« @/ui/button »).
+ * The design system and the project have their own files: neither leads to those of the other. */
+export function resolveImport(from: string, wanted: string, all: Record<string, unknown>): string | null {
+  const root = from.startsWith(SHARED) ? SHARED : "";
+  const files = Object.fromEntries(Object.entries(all).filter(([path]) => samePlace(path, from)));
   const known = (path: string) => EXTENSIONS.map((extension) => path + extension).find((candidate) => candidate in files) ?? null;
   if (wanted.startsWith(".")) {
     const parts = from.split("/").slice(0, -1);
@@ -46,7 +53,7 @@ export function resolveImport(from: string, wanted: string, files: Record<string
   }
   const alias = /^(?:@|~|src)\/(.+)$/.exec(wanted)?.[1];
   if (!alias) return null;
-  const direct = known(alias) ?? known(`src/${alias}`);
+  const direct = known(root + alias) ?? known(`${root}src/${alias}`);
   if (direct) return direct;
   const paths = Object.keys(files).sort((a, b) => a.length - b.length);
   return paths.find((path) => EXTENSIONS.some((extension) => path.endsWith(`/${alias}${extension}`))) ?? null;
@@ -183,9 +190,9 @@ export function frameDocument(bundle: ReactBundle, componentId: string, font: st
     Object.values(importsOf(path)).forEach(visit);
   };
   visit(component.file);
-  // A style sheet no file imports is a global one (tokens, reset): it applies to all.
+  // A style sheet no file imports is a global one (tokens, reset): it applies to all those of the same place.
   const imported = new Set(Object.keys(files).flatMap((path) => Object.values(importsOf(path))));
-  const sheets = Object.keys(files).filter((path) => /\.css$/i.test(path) && (needed.has(path) || !imported.has(path)));
+  const sheets = Object.keys(files).filter((path) => /\.css$/i.test(path) && samePlace(path, component.file) && (needed.has(path) || !imported.has(path)));
   const scripts = [...needed].filter((path) => !/\.css$/i.test(path));
   const used = Object.fromEntries(scripts.map((path) => [path, imports[path]]));
   const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");

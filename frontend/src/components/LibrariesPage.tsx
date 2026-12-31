@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import type { GlobalLibrary } from "../lib/types";
+import { importedReact, readyFiles } from "../lib/reactFiles";
+import { plural } from "../lib/files";
+import type { GlobalLibrary, SharedReact } from "../lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useToast } from "./Toasts";
 import { importMessage, LibraryFiles } from "./LibraryFiles";
@@ -57,12 +60,13 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
   };
 
   const colors = (library?.tokens_list ?? []).filter((token) => token.type === "color");
+  const figmaNames = [...new Set((library?.components_list ?? []).map((component) => component.name))];
   const others = (library?.tokens_list ?? []).filter((token) => token.type !== "color");
 
   return (
     <>
       <section className="card flex flex-col gap-4 p-6">
-        <h2 className="text-[17px] font-bold text-ink">Fichiers</h2>
+        <h2 className="text-[17px] font-bold text-ink">Figma</h2>
         <p className="max-w-[680px] text-sm leading-normal text-ink-muted">
           Déposez la bibliothèque Figma exportée par le plugin (Options › Bibliothèque), ou les fichiers de couleurs et de polices de votre équipe (tokens, variables Figma). Un fichier du même nom remplace l’ancien.
         </p>
@@ -82,6 +86,8 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
         )}
         <FileDrop accept=".json,.zip,application/json,application/zip" multiple folder label="Déposez les fichiers du design system (.json, .zip ou dossier)" busy={busy} onFiles={upload} />
       </section>
+
+      <ReactFiles onChanged={onChanged} />
 
       {colors.length > 0 && (
         <section className="card flex flex-col gap-4 p-6">
@@ -115,11 +121,11 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
         </section>
       )}
 
-      {library && library.components_list.length > 0 && (
+      {figmaNames.length > 0 && (
         <section className="card flex flex-col gap-3 p-6">
-          <h2 className="text-[17px] font-bold text-ink">Composants</h2>
+          <h2 className="text-[17px] font-bold text-ink">Composants Figma</h2>
           <div className="flex flex-wrap gap-2">
-            {[...new Set(library.components_list.map((component) => component.name))].map((name) => (
+            {figmaNames.map((name) => (
               <span key={name} className="chip">
                 {name}
               </span>
@@ -130,7 +136,7 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
 
       <ConfirmDialog
         open={confirm}
-        title="Retirer le design system ?"
+        title="Retirer les fichiers Figma ?"
         confirmLabel="Retirer"
         onCancel={() => setConfirm(false)}
         onConfirm={async () => {
@@ -143,5 +149,83 @@ function DesignSystem({ onChanged }: { onChanged?: () => void }) {
         <p>Les projets garderont leur bibliothèque ; leurs écrans générés reprendront les couleurs par défaut, sauf tokens dans la bibliothèque projet.</p>
       </ConfirmDialog>
     </>
+  );
+}
+
+/** The React components of the design system: imported once, there in every project. */
+function ReactFiles({ onChanged }: { onChanged?: () => void }) {
+  const toast = useToast();
+  const [shared, setShared] = useState<SharedReact | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** What is about to be removed: a file, or all of them. */
+  const [removing, setRemoving] = useState<{ path?: string } | null>(null);
+
+  useEffect(() => {
+    api.sharedReact().then(setShared).catch((error: Error) => toast("error", error.message));
+  }, [toast]);
+
+  const run = async (task: () => Promise<SharedReact>) => {
+    setBusy(true);
+    try {
+      setShared(await task());
+      onChanged?.();
+    } catch (error) {
+      toast("error", (error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = (chosen: File[]) => run(async () => {
+    const { files, unread } = await readyFiles(chosen);
+    const loaded = await api.addSharedReact(files);
+    const paths = new Set(files.map((file) => file.path));
+    if (unread) toast("error", unread);
+    else toast("success", importedReact(files.length, loaded.components.filter((component) => paths.has(component.file)).length));
+    return loaded;
+  });
+
+  return (
+    <section className="card flex flex-col gap-4 p-6" aria-labelledby="design-system-react">
+      <h2 id="design-system-react" className="text-[17px] font-bold text-ink">React</h2>
+      <p className="max-w-[680px] text-sm leading-normal text-ink-muted">
+        Importez vos composants une fois : ils sont proposés dans tous vos projets, à poser sur un écran ou à relier à un composant Figma. Un fichier du même nom remplace l’ancien.
+      </p>
+      {shared && shared.components.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {shared.components.map((component) => <span key={component.id} className="chip" title={component.file}>{component.name}</span>)}
+        </div>
+      )}
+      {shared && shared.files.length > 0 && !shared.components.length && <p className="hint">Aucun composant exporté dans ces fichiers : un composant s’écrit « export function Bouton(…) ».</p>}
+      {shared && shared.files.length > 0 && (
+        <details className="text-[13px] text-ink-muted">
+          <summary className="cursor-pointer">{plural(shared.files.length, "fichier", "fichiers")}</summary>
+          <ul className="mt-2 flex flex-col divide-y divide-line rounded-[10px] border border-line bg-surface-2">
+            {shared.files.map((file) => (
+              <li key={file.path} className="flex items-center gap-3 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate text-ink" title={file.path}>{file.path}</span>
+                <button type="button" className="nn-icon-btn h-7 w-7 shrink-0 hover:text-danger-text" aria-label={`Retirer ${file.path}`} title="Retirer" disabled={busy} onClick={() => setRemoving({ path: file.path })}>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="mt-2 text-xs font-medium text-danger-text hover:underline" disabled={busy} onClick={() => setRemoving({})}>Tout retirer</button>
+        </details>
+      )}
+      <FileDrop accept=".tsx,.jsx,.ts,.js,.mjs,.css" multiple folder label="Déposez vos composants React (.tsx, .jsx, .ts, .js, .css ou dossier)" busy={busy} onFiles={(files) => void upload(files)} />
+      <ConfirmDialog
+        open={removing !== null}
+        title={removing?.path ? `Retirer « ${removing.path} » ?` : "Retirer tous les composants React ?"}
+        confirmLabel="Retirer"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          const path = removing?.path;
+          setRemoving(null);
+          void run(() => api.deleteSharedReact(path));
+        }}
+      >
+        <p>Tous vos projets les perdent : les composants Figma reliés reprennent leurs calques. En réimportant les mêmes fichiers, tout revient.</p>
+      </ConfirmDialog>
+    </section>
   );
 }
