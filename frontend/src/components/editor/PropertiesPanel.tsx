@@ -8,7 +8,7 @@ import { AutomaticSection, automaticFor } from "./Automatic";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
-import { keptBy, setBy, shownIn, variableLabel, type Place } from "./kept";
+import { hiddenAtStart, keptBy, setBy, shownIn, variableLabel, type Place } from "./kept";
 import { QuickActions } from "./QuickActions";
 import { Rules, Sentence } from "./Rules";
 import { namesOf } from "../../player/rules";
@@ -187,6 +187,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
   let component: PNode | null = node;
   while (component && !component.component) component = findParent(screen.root, component.id);
   const kept = keptBy(model, screen, node);
+  const concealed = useMemo(() => hiddenAtStart(model, screen, node), [model, screen, node]);
   const shown = kept.length ? shownIn(model, kept.map((item) => item.variable)) : [];
   // A text that shows what a click kept: where it comes from is the first thing to know of it.
   const bound = node.type === "text" && model.figma_variables?.[node.vars?.text ?? ""] ? node.vars!.text! : null;
@@ -203,7 +204,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-ink-subtle">{block && !inner ? KIND_LABEL[block.kind] : nodeKind(node)}</p>
+          <p className="text-xs text-ink-subtle">{block && !inner ? KIND_LABEL[block.kind] : nodeKind(node, Boolean(action))}</p>
           <p className="truncate text-[15px] font-bold text-ink">{block && !inner && editing ? blockName(block, editing.view) : nodeLabel(node)}</p>
         </div>
         {!isRoot && !inner && (
@@ -215,6 +216,25 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
           </div>
         )}
       </div>
+
+      {concealed && (
+        <div className="rounded-lg bg-surface-2 p-3 text-[13px] leading-normal text-ink-muted">
+          <p className="font-semibold text-ink">Caché au départ dans Figma</p>
+          {concealed.by.length ? (
+            <p>
+              Apparaît après un clic sur{" "}
+              {concealed.by.slice(0, 3).map((item, index) => (
+                <span key={`${item.screen}:${item.node.id}`}>
+                  {index > 0 && " ou "}
+                  <button type="button" className="text-left font-medium text-accent hover:underline" onClick={() => onOpen(item.screen, item.node.id)}>« {nodeLabel(item.node)} »</button>
+                  {item.screen !== screen.id && ` (${item.name})`}
+                </span>
+              ))}
+              {concealed.by.length > 3 && "…"}
+            </p>
+          ) : <p>Aucun clic ne le fait apparaître : c’est la variable « {variableLabel(model, concealed.variable)} » de Figma qui le montre.</p>}
+        </div>
+      )}
 
       {parentGroup && !group && (
         <button type="button" className="btn-soft btn-sm self-start" onClick={() => parent && onSelect(parent)}>
@@ -289,6 +309,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
           Modifier partout où il est utilisé
         </button>
       )}
+      {!block && !component?.component && !node.react && <p className="text-[13px] leading-normal text-ink-subtle">Le style (couleurs, police, tailles) se change dans Figma.</p>}
     </div>
   );
 }

@@ -118,6 +118,43 @@ class Assembly:
     missing_extras: list[dict[str, Any]] = field(default_factory=list)
 
 
+@dataclass
+class ConvertedFile:
+    """One Figma export, read and converted. It depends on nothing but the file and the page chosen in it,
+    so assembly_cache keeps it from one change to the next."""
+
+    summary: dict[str, Any]
+    frames: dict[str, dict[str, Any]] = field(default_factory=dict)
+    roots: dict[str, dict[str, Any]] = field(default_factory=dict)
+    report: Report = field(default_factory=Report)
+    component_keys: set[str] = field(default_factory=set)
+
+
+def convert_file(meta: dict[str, Any], payload: Any) -> ConvertedFile:
+    read = ConvertedFile({"id": meta["id"], "name": meta.get("name", ""), "imported_at": meta.get("imported_at", ""),
+                          "pages": [], "page_id": None, "frames": [], "error": None})
+    summary = read.summary
+    try:
+        figma = load_figma(payload)
+        pages = list_pages(figma)
+        wanted = meta.get("page_id")
+        summary["page_id"] = wanted if any(page["id"] == wanted for page in pages) else default_page_id(pages)
+        summary["pages"] = [{"id": page["id"], "name": page["name"], "frames": len(page["frames"])} for page in pages]
+        page = next((page for page in pages if page["id"] == summary["page_id"]), None)
+        converter = Converter(figma, read.report)
+        for frame in (page or {}).get("_frames", []):
+            frame_id = str(frame.get("id"))
+            info = next(item for item in page["frames"] if item["id"] == frame_id)
+            read.frames.pop(frame_id, None)
+            read.frames[frame_id] = {**info, "file": meta["id"]}
+            read.roots[frame_id] = convert_screen(converter, frame)
+            summary["frames"].append(info["name"])
+        read.component_keys = {m.get("key") for m in figma.components.values() if m.get("key") and not m.get("remote")}
+    except FigmaError as exc:
+        summary["error"] = str(exc)
+    return read
+
+
 def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[str, str],
              figma_files: list[tuple[dict[str, Any], Any]], global_library: dict[str, Any] | None,
              mapline: dict[str, Any] | None = None, react: dict[str, Any] | None = None) -> Assembly:
@@ -149,28 +186,15 @@ def assemble(project: dict[str, Any], context_markdown: str | None, specs: dict[
     # Screens of the mockup: the frames of each Figma export (one screen, several, or a page).
     # A frame exported again in a later file replaces the earlier one.
     for meta, payload in figma_files:
-        summary: dict[str, Any] = {"id": meta["id"], "name": meta.get("name", ""), "imported_at": meta.get("imported_at", ""),
-                                   "pages": [], "page_id": None, "frames": [], "error": None}
-        try:
-            figma = load_figma(payload)
-            pages = list_pages(figma)
-            wanted = meta.get("page_id")
-            summary["page_id"] = wanted if any(page["id"] == wanted for page in pages) else default_page_id(pages)
-            summary["pages"] = [{"id": page["id"], "name": page["name"], "frames": len(page["frames"])} for page in pages]
-            page = next((page for page in pages if page["id"] == summary["page_id"]), None)
-            converter = Converter(figma, result.report)
-            for frame in (page or {}).get("_frames", []):
-                frame_id = str(frame.get("id"))
-                info = next(item for item in page["frames"] if item["id"] == frame_id)
-                result.frames.pop(frame_id, None)
-                result.frames[frame_id] = {**info, "file": meta["id"]}
-                result.roots[frame_id] = convert_screen(converter, frame)
-                summary["frames"].append(info["name"])
-            result.local_component_keys |= {m.get("key") for m in figma.components.values() if m.get("key") and not m.get("remote")}
-        except FigmaError as exc:
-            summary["error"] = str(exc)
-            result.figma_error = str(exc)
-        result.files.append(summary)
+        read = payload if isinstance(payload, ConvertedFile) else convert_file(meta, payload)
+        for frame_id, info in read.frames.items():
+            result.frames.pop(frame_id, None)
+            result.frames[frame_id] = info
+        result.roots.update(read.roots)
+        result.report.add(read.report)
+        result.local_component_keys |= read.component_keys
+        result.figma_error = read.summary["error"] or result.figma_error
+        result.files.append(read.summary)
 
     # Screens composed in ProtoLab: frames like the others.
     if project.get("free_screens"):

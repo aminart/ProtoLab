@@ -18,6 +18,12 @@ export function FigmaStart({ projectId = null, onImported }: { /** The empty pro
     folder.current?.setAttribute("webkitdirectory", "");
   }, []);
 
+  /** An invented shop, as the plugin exports it: to see what ProtoLab does before one has a mockup at hand. */
+  const example = async () => {
+    const { example: sample } = await import("../lib/example");
+    await take([new File([JSON.stringify(sample)], "Exemple boutique de plantes.json", { type: "application/json" })]);
+  };
+
   const take = async (given: File[]) => {
     if (!given.length || busy) return;
     setBusy(true);
@@ -59,7 +65,16 @@ export function FigmaStart({ projectId = null, onImported }: { /** The empty pro
         <button type="button" className="btn-primary" disabled={busy} onClick={() => folder.current?.click()}>Choisir le dossier</button>
         <button type="button" className="btn-ghost" disabled={busy} onClick={() => files.current?.click()}>Choisir des fichiers</button>
       </div>
-      <p className="max-w-[460px] text-[13px] leading-normal text-ink-muted">Il s’obtient dans Figma, avec le plugin Proto Export : sélectionnez vos écrans, puis « Exporter ».</p>
+      {!projectId && <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void example()}>Essayer avec un exemple</button>}
+      <details className="w-full max-w-[460px] text-[13px] leading-normal text-ink-muted">
+        <summary className="cursor-pointer font-medium text-accent hover:underline">Comment obtenir ce fichier ?</summary>
+        <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-left">
+          <li>Dans Figma, ouvrez votre maquette, puis le menu Plugins et cherchez « Proto Export ».</li>
+          <li>Sélectionnez vos écrans, ou rien pour prendre toute la page, puis cliquez « Exporter ».</li>
+          <li>Déposez ici le fichier téléchargé.</li>
+        </ol>
+        <p className="mt-2 text-left">Vous ne le trouvez pas ? <a className="font-medium text-accent hover:underline" href="https://github.com/aminart/protolab/tree/main/figma-plugin#install" target="_blank" rel="noreferrer">L’installer depuis son dossier</a>, avec l’application Figma de bureau.</p>
+      </details>
       <input ref={folder} type="file" multiple className="hidden" aria-label="Dossier de la maquette" onChange={pick} />
       <input ref={files} type="file" multiple accept={ACCEPT} className="hidden" aria-label="Fichiers de la maquette" onChange={pick} />
     </div>

@@ -139,13 +139,17 @@ function RecordsTable({ entity, records: saved, busy, onRename, onWrite }: { ent
 }
 
 /**
- * Mode direct : ce que ProtoLab a lu dans les calques Figma (champs, listes, données affichées) et le
+ * Ce que ProtoLab a lu dans les calques Figma (champs, listes, données affichées) et le
  * jeu de données du prototype, que l'on garde tel que dans la maquette, génère avec l'IA ou importe.
  */
-export function DataPanel({ project, model, llmReady, onChanged }: { project: ProjectOverview; model: Model; llmReady: boolean; onChanged: () => Promise<void> | void }) {
+export function DataPanel({ project, model, llmReady, focus = null, onChanged }: { project: ProjectOverview; model: Model; llmReady: boolean; /** The list to show first. */ focus?: string | null; onChanged: () => Promise<void> | void }) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [count, setCount] = useState(12);
+  const shown = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    shown.current?.scrollIntoView({ block: "center" });
+  }, []);
   const fromImport = new Set((project.analysis?.entities ?? []).map((item) => item.name));
 
   const run = async (key: string, task: () => Promise<unknown>, done?: string) => {
@@ -196,7 +200,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
             disabled={busy !== null}
             onChange={(event) => void run("direct", () => api.setDirect(project.id, event.target.checked))}
           />
-          Mode direct (champs et boutons lus dans Figma)
+          Lire les champs, les boutons et les listes dans Figma
         </label>
       </div>
 
@@ -232,7 +236,7 @@ export function DataPanel({ project, model, llmReady, onChanged }: { project: Pr
             const records: DataRecord[] = model.seed[entity.name] ?? [];
             const origin = fromImport.has(entity.name) ? "modifié, généré ou importé" : "valeurs de la maquette";
             return (
-              <div key={entity.name} className="flex flex-col gap-2">
+              <div key={entity.name} ref={entity.name === focus ? shown : undefined} className={`flex scroll-mt-4 flex-col gap-2 ${entity.name === focus ? "-m-2 rounded-lg p-2 ring-2 ring-accent" : ""}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Rename
                     value={entity.label}

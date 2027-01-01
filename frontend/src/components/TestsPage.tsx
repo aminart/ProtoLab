@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, downloadExport, downloadTest } from "../lib/api";
 import { plural } from "../lib/files";
-import type { ProjectOverview, SessionSummary, TestsView, UserTest, VersionInfo } from "../lib/types";
+import type { ProjectOverview, SessionSummary, Structure, TestsView, UserTest, VersionInfo } from "../lib/types";
 import { navigate, useRoute } from "../lib/route";
 import { usePersistentState } from "../lib/usePersistentState";
 import { ParticipantTest } from "../player/ParticipantTest";
@@ -10,6 +10,7 @@ import type { Model } from "../player/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Fold } from "./editor/Palette";
 import { VersionsPanel } from "./editor/SidePanels";
+import { ProfilesPanel } from "./editor/SourcesPanel";
 import { ResultsPanel } from "./tests/ResultsPanel";
 import { SessionPanel } from "./tests/SessionPanel";
 import { TaskCard, type TestChange } from "./tests/TaskCard";
@@ -25,6 +26,7 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
   const toast = useToast();
   const [project, setProject] = useState<ProjectOverview | null>(null);
   const [view, setView] = useState<TestsView | null>(null);
+  const [structure, setStructure] = useState<Structure | null>(null);
   const [storedTest, storeTest] = usePersistentState<string | null>(`test:${projectId}`, null);
   // Where one is comes from the address; the last test serves when it does not say.
   const route = useRoute();
@@ -45,8 +47,9 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
   const test = view?.tests.find((item) => item.id === testId) ?? view?.tests[0] ?? null;
 
   const load = useCallback(async () => {
-    const [overview, tests] = await Promise.all([api.project(projectId), api.tests(projectId)]);
+    const [overview, tests, screens] = await Promise.all([api.project(projectId), api.tests(projectId), api.structure(projectId)]);
     setProject(overview);
+    setStructure(screens);
     setView(tests);
   }, [projectId]);
   useEffect(() => {
@@ -201,7 +204,7 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
               )}
             </Menu>
           </div>
-          <TaskCard key={test.id} test={test} model={model} busy={busy} onSave={saveTest}
+          <TaskCard key={test.id} test={test} model={model} profiles={project.profiles} busy={busy} onSave={saveTest}
             onDownload={() => void run("download", async () => {
               const asked = await ready();
               if (!asked) return;
@@ -212,6 +215,11 @@ export function TestsPage({ projectId, onTest }: { projectId: string; onTest: (v
               const asked = await ready();
               if (asked) setPreview({ test: asked, model: await api.version(projectId, asked.version_id) });
             })}>
+            {structure && (
+              <Fold title={`Profils de test${project.profiles.length ? ` (${project.profiles.length})` : ""}`}>
+                <ProfilesPanel project={project} structure={structure} onChanged={load} onRemoved={(message) => toast("info", message)} />
+              </Fold>
+            )}
             <Fold title={`Versions gardées (${project.versions.length})`}>
               <VersionsPanel versions={project.versions} busy={busy}
                 onFreeze={(label) => run("freeze", async () => { const frozen = await freeze(label); toast("success", `« ${frozen.label} » gardée.`); })}

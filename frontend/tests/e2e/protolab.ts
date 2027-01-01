@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { expect, request, test as base, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import type { ParticipantTask } from "../../src/player/ParticipantTest";
 import type { Model } from "../../src/player/types";
-import { boutique } from "./boutique";
+import { example } from "../../src/lib/example";
 
 export interface Shop {
   id: string;
@@ -27,7 +27,7 @@ const json = async <T,>(answer: Promise<APIResponse>): Promise<T> => (await done
 export async function makeShop(api: APIRequestContext): Promise<Shop> {
   const { id } = await json<{ id: string }>(api.post("/api/projects", { data: { name: "Pépinière" } }));
   const root = `/api/projects/${id}`;
-  await done(api.post(`${root}/figma`, { multipart: { files: { name: "pepiniere.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(boutique)) } } }));
+  await done(api.post(`${root}/figma`, { multipart: { files: { name: "pepiniere.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(example)) } } }));
   await done(api.put(`${root}/settings`, { data: { loading_ms: 200 } }));
   const model = await json<Model>(api.get(`${root}/prototype`));
   const screens = Object.fromEntries(model.screens.map((screen) => [screen.name, screen.id]));

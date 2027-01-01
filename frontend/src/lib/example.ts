@@ -19,7 +19,7 @@ const frame = (id: string, name: string, box: Box, children: Layer[], extra = {}
 const to = (screen: string) => ({ interactions: [{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: screen, navigation: "NAVIGATE" }] }] });
 
 const button = (id: string, label: string, [x, y]: [number, number], extra = {}): Layer =>
-  frame(id, "Button", [x, y, 342, 48], [text(`${id}9`, "Label", label, [x + 16, y + 14, 310, 20], 15, { fills: WHITE })], { fills: GREEN, cornerRadius: 8, ...extra });
+  frame(id, "Button", [x, y, 342, 48], [text(`${id}9`, "Label", label, [x + 16, y + 14, 310, 20], 15, { fills: WHITE, style: { fontFamily: "Roboto", fontWeight: 500, fontSize: 15, textAlignHorizontal: "CENTER" } })], { fills: GREEN, cornerRadius: 8, ...extra });
 const field = (id: string, label: string, example: string, [x, y]: [number, number]): Layer =>
   frame(id, `Champ ${label}`, [x, y, 342, 72], [
     text(`${id}1`, "Libellé", label, [x, y, 342, 20], 14),
@@ -70,7 +70,7 @@ const SCREENS = [
   ]),
 ];
 
-export const boutique = {
+export const example = {
   format: "figma-rest-export", version: 1, name: "Pépinière", source: { fileKey: "pepiniere", fileName: "Pépinière" },
   nodes: Object.fromEntries(SCREENS.map((item) => [item.id, { document: item, components: {}, componentSets: {}, styles: {} }])),
 };

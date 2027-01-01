@@ -1,8 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, PanelLeftOpen, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, PanelLeftOpen, Plus, TriangleAlert, X } from "lucide-react";
 import { Player, ScaledFrame, inFormat, type PlayerHandle } from "../player/Player";
-import type { Device, Model, PNode } from "../player/types";
+import type { Action, Device, Model, PNode, Screen } from "../player/types";
 import { useLatest } from "../lib/aiCalls";
 import { api, downloadExport, downloadReact, downloadReview } from "../lib/api";
 import { plural } from "../lib/files";
@@ -11,7 +11,9 @@ import { ComparePanel, type CompareState } from "./editor/ComparePanel";
 import { FidelityPanel } from "./editor/FidelityPanel";
 import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOverview, ReviewComment, Structure } from "../lib/types";
 import { ChatDock } from "./editor/ChatDock";
-import { currentTarget, findNode, findParent, wiredTargets } from "./editor/describe";
+import { currentTarget, findNode, findParent, wiredTargets, withLink, withNode } from "./editor/describe";
+import { cutBy, type Cut } from "./editor/cut";
+import { LinkBanner } from "./editor/LinkBanner";
 import { ScreensPanel } from "./editor/ScreensPanel";
 import { LayoutChanges, PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
@@ -20,14 +22,15 @@ import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { TreePanel, type TreeTool } from "./editor/TreePanel";
 import { EditorActions } from "./editor/EditorActions";
-import { ScreenSettings } from "./editor/BlockSettings";
-import { copy, drop, find, move, childrenOf, patch, placeOf, put, type Spot } from "./editor/blocks";
+import { BlockLook, ScreenSettings } from "./editor/BlockSettings";
+import { KIND_LABEL, copy, drop, find, move, childrenOf, patch, placeOf, put, type Spot } from "./editor/blocks";
 import { CanvasLayer, labelOf, rootOf, type CanvasHandle } from "./editor/CanvasLayer";
 import { LinkTray } from "./editor/LinkTray";
 import { Fold, Palette } from "./editor/Palette";
 import { useBlocks } from "./editor/useBlocks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { LinkMap } from "./editor/LinkMap";
+import { BatchPanel, ReadinessPanel } from "./editor/ToolsPanels";
 import { FigmaStart } from "./FigmaStart";
 import { FirstScreen } from "./editor/NewFreeScreen";
 import { CommentsPanel } from "./editor/CommentsPanel";
@@ -108,13 +111,14 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   const [column, setColumn] = usePersistentState("screens-column", true);
   const [fullSize, setFullSize] = usePersistentState("preview-full", false);
   const [room, setRoom] = useState(0);
-  const tryRef = useRef(onTry);
-  tryRef.current = onTry;
-  // Mode direct: a project fed by the Figma plugin opens on its prototype, ready to test.
-  const openedDirect = useRef(false);
+  // After an import, the links to offer wait in a banner until one answers, also when the page is reopened.
+  const [offering, setOffering] = usePersistentState<boolean | null>(`link-offers:${projectId}`, null);
+  const [offers, setOffers] = useState<LinkIdea[] | null>(null);
   const [changes, setChanges] = useState<HistoryView>({ undo: [], redo: [] });
   // Bumped after « Annuler » : the views that keep their own copy reload it.
   const [revision, setRevision] = useState(0);
+  // The list to show first in the view of the data, when one comes from a text that follows it.
+  const [dataOf, setDataOf] = useState<string | null>(null);
   const [componentsTodo, setComponentsTodo] = useState(0);
   const [comments, setComments] = useState<ReviewComment[]>([]);
   useEffect(() => {
@@ -123,33 +127,56 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   // The map of the links, with those offered after an import; null: closed.
   const [ideas, setIdeas] = useState<LinkIdea[] | null>(null);
 
-  const reload = useCallback(async () => {
+  // Counts the changes: an answer that a newer change made out of date is not shown.
+  const turn = useRef(0);
+  const reload = useCallback(async (): Promise<Model | null> => {
+    const mine = ++turn.current;
     const [overview, loadedStructure, loadedModel] = await Promise.all([api.project(projectId), api.structure(projectId), api.prototype(projectId)]);
+    if (mine !== turn.current) return null;
     setProject(overview);
-    if (overview.direct && !openedDirect.current) {
-      openedDirect.current = true;
-      // The first time only: then the editor reopens where it was left.
-      const seen = `protolab:v1:direct-opened:${projectId}`;
-      try {
-        if (window.localStorage.getItem(seen) === null) {
-          window.localStorage.setItem(seen, "1");
-          show({ view: "screens" }, true);
-          // Links to offer or to draw first; else the prototype opens at once.
-          const { ideas: found } = await api.linkIdeas(projectId).catch(() => ({ ideas: [] }));
-          const drawn = loadedModel.screens.filter((item) => item.root);
-          if (found.length || (drawn.length > 1 && !drawn.some((item) => wiredTargets(item).size))) setIdeas(found);
-          else tryRef.current(null);
-        }
-      } catch {
-        // No storage (private window): open as usual.
-      }
-    }
     setStructure(loadedStructure);
     setModel(loadedModel);
     const current = place.current.screen;
     show({ screen: current && loadedModel.screens.some((s) => s.id === current) ? current : loadedModel.start ?? loadedModel.screens[0]?.id ?? null }, true);
     api.history(projectId).then(setChanges).catch(() => undefined);
+    return loadedModel;
   }, [projectId, show]);
+  const refresh = useCallback(async () => void (await reload()), [reload]);
+  /** Shows a change of the screen at once: the server then sends the screen as it made it. */
+  const foresee = (id: string, change: (screen: Screen) => Screen) => {
+    turn.current++;
+    setModel((now) => now && { ...now, screens: now.screens.map((item) => (item.id === id && item.root ? change(item) : item)) });
+  };
+  /** What was refused does not stay on the screen. */
+  const failed = (error: unknown) => {
+    toast("error", (error as Error).message);
+    void reload().catch(() => undefined);
+  };
+
+  const direct = Boolean(project?.direct);
+  useEffect(() => {
+    // The first time a project of Figma opens, then until one answers.
+    if (!direct || offering === false) return;
+    let gone = false;
+    api.linkIdeas(projectId).then(({ ideas: found }) => {
+      if (gone) return;
+      setOffers(found);
+      setOffering(true);
+    }).catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [projectId, direct, offering, setOffering]);
+  // Without a plan to build, one map is enough: the links, and what is left to fix before a test.
+  const oneMap = direct && structure !== null && !["tree", "mapline", "mermaid"].includes(structure.source ?? "");
+  useEffect(() => {
+    // An address kept from before: the plan is now the map.
+    if (oneMap && view === "tree") show({ view: "screens" }, true);
+  }, [oneMap, view, show]);
+  const settleOffers = useCallback(() => {
+    setOffers(null);
+    setOffering(false);
+  }, [setOffering]);
 
   useEffect(() => {
     if (view === "components") return;
@@ -185,6 +212,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     };
   }, [model, projectId, toast]);
 
+  // The banner stays: it comes back when the map is closed without an answer.
   const closeIdeas = useCallback(() => setIdeas(null), []);
   const openLinks = async () => {
     try {
@@ -230,7 +258,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   /** The element selected, as it is now on the screen. */
   const selection = useMemo(() => findNode(screen?.root, selected), [screen, selected]);
   const setSelection = useCallback((node: PNode | null) => setSelected(node?.id ?? null), []);
-  const blocks = useBlocks(projectId, model, screen, reload);
+  const blocks = useBlocks(projectId, model, screen, refresh);
   const names = useMemo(() => new Map((model?.screens ?? []).map((item) => [item.id, item.name])), [model]);
 
   // The preview and the address follow each other: a link followed while trying changes the address,
@@ -261,14 +289,32 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     show({ view: "screens", screen: id });
   };
 
+  const acceptOffers = async () => {
+    try {
+      const { linked } = await api.acceptLinkIdeas(projectId, (offers ?? []).map(({ screen: from, node, target }) => ({ screen: from, node, target })));
+      settleOffers();
+      await reload();
+      void removed(`${plural(linked, "lien ajouté", "liens ajoutés")}.`);
+    } catch (error) {
+      toast("error", (error as Error).message);
+    }
+  };
+
   const setBehavior = async (kind: string, key: string, value: Record<string, unknown> | null) => {
     if (!screenId) return;
     try {
+      if (kind === "actions") {
+        foresee(screenId, (item) => {
+          const { [key]: _last, ...actions } = item.behaviors.actions ?? {};
+          if (value) actions[key] = { target: null, entity: null, ...value } as Action;
+          return { ...item, behaviors: { ...item.behaviors, actions } };
+        });
+      }
       const entry = await api.setBehavior(projectId, screenId, kind, key, value);
       setHistory((items) => [...items, entry]);
       await reload();
     } catch (error) {
-      toast("error", (error as Error).message);
+      failed(error);
     }
   };
 
@@ -283,10 +329,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     }
   };
   /** Shows an element on its screen, once this one is there. */
-  const openElement = (target: string, nodeId: string) => {
+  const openElement = (target: string, nodeId?: string) => {
     setIdeas(null);
     pick(target);
-    window.setTimeout(() => setSelected(nodeId), 80);
+    if (nodeId) window.setTimeout(() => setSelected(nodeId), 80);
   };
 
   /** A number a rule changes (« total = quantité × prix »), created as it is written. */
@@ -319,13 +365,15 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
 
   const setLink = async (target: string | null) => {
     if (!screenId || !selection) return;
+    const node = selection.id;
     try {
+      if (model?.screens.some((item) => item.id === target) || target === "back") foresee(screenId, (item) => withLink(item, node, target));
       await blocks.flush();
-      const entry = await api.setLink(projectId, screenId, selection.id, target);
+      const entry = await api.setLink(projectId, screenId, node, target);
       setHistory((items) => [...items, entry]);
       await reload();
     } catch (error) {
-      toast("error", (error as Error).message);
+      failed(error);
     }
   };
 
@@ -352,20 +400,40 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     if (!screenId) return;
     try {
       await blocks.flush();
+      if (op === "hide" || op === "show") foresee(screenId, (item) => ({ ...item, root: withNode(item.root!, node, (layer) => ({ ...layer, layout_hidden: op === "hide" })) }));
       await api.changeLayout(projectId, screenId, node, op, after);
       await reload();
     } catch (error) {
-      toast("error", (error as Error).message);
+      failed(error);
     }
   };
+  /** A text written by hand no longer follows the data: said at once, with the way back and the way to change the data instead. */
+  const warnCut = (cut: Cut | null) => {
+    if (!cut) return;
+    void api.history(projectId).then(({ last }) => {
+      if (!last) return;
+      const back = () => stepHistory(true, last);
+      toast("info", cut.message, [
+        { label: "Annuler", run: () => void back() },
+        ...(cut.entity ? [{ label: "Modifier la donnée", run: () => void back().then(() => openData(cut.entity!)) }] : []),
+      ]);
+    }).catch(() => undefined);
+  };
+  const openData = (entity: string) => {
+    setDataOf(entity);
+    setView("data");
+  };
   const write = async (node: string, text: string) => {
-    if (!screenId) return;
+    if (!screenId || !model) return;
+    const before = model;
     try {
       await blocks.flush();
+      foresee(screenId, (item) => ({ ...item, root: withNode(item.root!, node, (layer) => (layer.type === "text" ? { ...layer, text, spans: undefined } : layer)) }));
       await api.changeText(projectId, screenId, node, text);
-      await reload();
+      const after = await reload();
+      if (after) warnCut(cutBy(before, after, screenId, node));
     } catch (error) {
-      toast("error", (error as Error).message);
+      failed(error);
     }
   };
   const keep = async (node: string, variable: string, value: string) => {
@@ -548,7 +616,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     try {
       await blocks.flush();
       await downloadReview(projectId);
-      toast("success", "Envoyez le fichier téléchargé. Les commentaires reçus s’ajoutent dans « … », Commentaires.");
+      toast("success", "Envoyez le fichier téléchargé. Les commentaires reçus s’ajoutent dans « Partager », Commentaires reçus.");
     } catch (error) {
       toast("error", (error as Error).message);
     } finally {
@@ -583,7 +651,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     return (
       <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-4 py-16 sm:px-7">
         <h1 className="text-[28px] font-bold text-ink">{project.name}</h1>
-        <FigmaStart projectId={projectId} onImported={reload} />
+        <FigmaStart projectId={projectId} onImported={refresh} />
         <h2 className="mt-2 text-[17px] font-bold text-ink">Ou partez d’un écran vide</h2>
         <FirstScreen projectId={projectId} onCreated={openFree} />
         <button type="button" className="self-start text-[13px] font-medium text-accent hover:underline" onClick={() => setView("components")}>Importer des composants</button>
@@ -591,7 +659,16 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     );
   }
 
-  const warnings = readiness(model, project.images?.missing_count ?? 0).filter((issue) => issue.level === "warning").length;
+  // Offered, and still there: one may have linked some of them by hand meanwhile.
+  const drawn = model.screens.filter((item) => item.root);
+  const waiting = offers?.filter((idea) => {
+    const from = drawn.find((item) => item.id === idea.screen);
+    const node = findNode(from?.root, idea.node);
+    return from && node && !currentTarget(from, node);
+  });
+  const unlinked = !waiting || offering === false ? null : waiting.length ? waiting.length : drawn.length > 1 && !drawn.some((item) => wiredTargets(item).size) ? 0 : null;
+  const issues = readiness(model, project.images?.missing_count ?? 0);
+  const warnings = issues.filter((issue) => issue.level === "warning").length;
   const fitting = room > 0 && shownWidth > room ? room / shownWidth : 1;
 
   const treeTodo = structure.source === "tree"
@@ -625,24 +702,36 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col lg:h-[calc(100vh-64px)]">
     {ideas && (
-      <LinkMap projectId={projectId} model={model} ideas={ideas} onClose={closeIdeas} onChanged={reload}
+      <LinkMap projectId={projectId} model={model} ideas={ideas} onClose={closeIdeas} onChanged={refresh}
         onAccepted={async () => {
-          setIdeas(null);
+          closeIdeas();
+          settleOffers();
           await reload();
           onTry(null);
-        }} />
+        }}
+        tools={oneMap && (
+          <>
+            {llmReady && <button type="button" aria-pressed={tool === "batch"} className={`btn-sm ${tool === "batch" ? "btn-soft" : "btn-ghost"}`} title="L’IA passe sur chaque écran" onClick={() => setTool(tool === "batch" ? null : "batch")}>Tout rendre interactif</button>}
+            <button type="button" aria-pressed={tool === "readiness"} className={`btn-sm ${tool === "readiness" ? "btn-soft" : "btn-ghost"}`} onClick={() => setTool(tool === "readiness" ? null : "readiness")}>
+              {warnings ? <TriangleAlert className="h-4 w-4 text-warning-text" aria-hidden /> : <Check className="h-4 w-4 text-success-text" aria-hidden />}
+              {warnings ? `À corriger (${warnings})` : "Prêt pour un test"}
+            </button>
+          </>
+        )}
+        panel={oneMap && tool === "readiness" ? <ReadinessPanel issues={issues} notes={[]} onOpen={openElement} onClose={() => setTool(null)} />
+          : oneMap && tool === "batch" ? <BatchPanel projectId={projectId} model={model} vision={vision} llmReady={llmReady} onDone={refresh} onOpen={(id) => openElement(id)} onClose={() => setTool(null)} /> : undefined} />
     )}
     {bar && createPortal(
       <EditorActions
         project={project}
         model={model}
-        structure={structure}
         history={changes}
         onUndo={() => void stepHistory(true)}
         onRedo={() => void stepHistory(false)}
         onTry={() => void blocks.flush().then(() => onTry(screenId))}
         onView={(next) => {
           setIdeas(null);
+          setDataOf(null);
           setComponent(null);
           setView(next);
         }}
@@ -653,7 +742,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         onCompare={view !== "fidelity" && model.screens.some((item) => item.root && !item.free) ? () => void blocks.flush().then(() => setView("fidelity")) : undefined}
         wide={!column}
         onWide={view === "screens" ? () => setColumn(!column) : undefined}
-        onChanged={reload}
+        onChanged={refresh}
         onRemoved={removed}
         onExport={(what) => void exportAs(what)}
         onShare={() => void share()}
@@ -661,7 +750,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         exporting={busy === "export:draft"}
         missingFonts={absent}
       />, bar)}
-    {view === "tree" ? (
+    {view === "tree" && !oneMap ? (
       <TreePanel
         key={`tree-${revision}`}
         projectId={projectId}
@@ -683,11 +772,11 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           }
         }}
         onRemoved={removed}
-        onChanged={reload}
+        onChanged={refresh}
       />
     ) : view === "components" ? (
       <Suspense fallback={<p className="p-6 text-sm text-ink-muted">Chargement…</p>}>
-        <ComponentsPanel key={`components-${revision}`} back={toScreens} initial={component} projectId={projectId} model={model} llmReady={llmReady} onSettings={onSettings} onChanged={reload} onRemoved={removed} />
+        <ComponentsPanel key={`components-${revision}`} back={toScreens} initial={component} projectId={projectId} model={model} llmReady={llmReady} onSettings={onSettings} onChanged={refresh} onRemoved={removed} />
       </Suspense>
     ) : view === "fidelity" ? (
       <FidelityPanel
@@ -719,7 +808,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[980px] px-4 pt-4 sm:px-7">{toScreens}</div>
-        <DataPanel key={`data-${revision}`} project={project} model={model} llmReady={llmReady} onChanged={reload} />
+        <DataPanel key={`data-${revision}`} focus={dataOf} project={project} model={model} llmReady={llmReady} onChanged={refresh} />
       </main>
     ) : (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -736,11 +825,16 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           current={screenId}
           todo={warnings || treeTodo}
           onPick={pick}
-          onTree={() => setView("tree")}
+          onTree={oneMap ? undefined : () => setView("tree")}
+          model={model}
           onLinks={() => void openLinks()}
-          onChanged={reload}
+          onChanged={refresh}
           onFree={openFree}
-          onAdded={() => void api.linkIdeas(projectId).then(({ ideas: found }) => found.length && setIdeas(found)).catch(() => undefined)}
+          onAdded={() => void api.linkIdeas(projectId).then(({ ideas: found }) => {
+            if (!found.length) return;
+            setOffers(found);
+            setOffering(true);
+          }).catch(() => undefined)}
           linkOver={linkOver}
           llmReady={llmReady}
         />
@@ -748,6 +842,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
 
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <h1 className="sr-only">{screen?.name ?? "Écran"}</h1>
+        {unlinked !== null && <LinkBanner count={unlinked} onSee={() => void openLinks()} onAccept={acceptOffers} onClose={settleOffers} />}
         {compare && screen?.reference && (
           <ComparePanel
             state={compare}
@@ -930,6 +1025,15 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
             )}
             <LayoutChanges screen={screen} onReset={resetLayout} />
           </Palette>
+        )}
+        {panel === "add" && aside === "add" && block && blocks.view && (
+          <section aria-label="Réglages du bloc ajouté" className="flex max-h-[50%] shrink-0 flex-col gap-3 overflow-y-auto border-t border-line p-4">
+            <div className="flex items-center gap-2">
+              <h2 className="min-w-0 flex-1 truncate text-[15px] font-bold text-ink">{KIND_LABEL[block.kind]}</h2>
+              <button type="button" className="min-h-[28px] text-[13px] font-medium text-accent hover:underline" onClick={() => setAside(null)}>Tous ses réglages</button>
+            </div>
+            <BlockLook block={block} view={blocks.view} onChange={(update, now) => blocks.set(patch(blocks.list, block.id, update), now ?? false)} />
+          </section>
         )}
         {panel === "interactions" && (
           <InteractionsPanel

@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import re
+from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -26,6 +27,7 @@ class DataError(ValueError):
     pass
 
 
+@lru_cache(maxsize=20000)
 def _number(text: str) -> float | int | None:
     cleaned = re.sub(r"[\s €$£%]", "", text).replace(",", ".")
     if not re.fullmatch(r"-?\d+(\.\d+)?", cleaned):

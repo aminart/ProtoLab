@@ -87,10 +87,10 @@ export function PrototypeSettings({ projectId, onChanged }: { projectId: string;
                 <select className="input-area h-8 min-h-0 w-auto py-0 text-[13px]" value={view.settings.loading_ms} onChange={(event) => void save({ loading_ms: Number(event.target.value) })}>
                   {[400, 800, 1200, 2000].map((ms) => <option key={ms} value={ms}>{(ms / 1000).toLocaleString("fr-FR")} s</option>)}
                 </select>
-                <span className="hint">3 s dans le scénario « Chargement lent »</span>
+                <span className="hint">3 s dans la situation « Chargement lent »</span>
               </label>
             )}
-            <p className="hint">Le bouton prend sa variante « Chargement » (vue Composants) s’il en a une. Dans le scénario « Service en panne », l’écran passe ensuite à son état « erreur ».</p>
+            <p className="hint">Le bouton prend sa variante « Chargement » (vue Composants) s’il en a une. Dans la situation « Service en panne », l’écran passe ensuite à son état « erreur ».</p>
           </section>
 
           <section className="flex flex-col gap-2 border-t border-line pt-3">

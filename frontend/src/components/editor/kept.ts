@@ -1,7 +1,7 @@
 /** Ce qu'un clic retient pour les écrans suivants (une variable Figma), et les textes qui le montrent. */
 import { rewrite, viewOf } from "../../player/tables";
 import type { FigmaAction, Model, PNode, Screen } from "../../player/types";
-import { walk } from "./describe";
+import { findNode, walk } from "./describe";
 
 export interface KeptValue { variable: string; label: string; value: string }
 /** A screen with the elements concerned: the first one is shown when it is opened. */
@@ -65,6 +65,24 @@ function places(model: Model, wanted: (node: PNode, screen: Screen) => boolean):
 /** Where these values are written. */
 export const shownIn = (model: Model, variables: string[]): Place[] =>
   places(model, (node, screen) => Boolean(node.vars?.text && variables.includes(node.vars.text) && !screen.behaviors.bindings?.[node.id]));
+
+/** What makes a layer appear that is hidden when the screen opens, by a variable of Figma (its own, or that of a layer around it). */
+export function hiddenAtStart(model: Model, screen: Screen, node: PNode): { variable: string; by: { screen: string; name: string; node: PNode }[] } | null {
+  let variable: string | null = null;
+  walk(screen.root, (around) => {
+    const own = around.vars?.visible;
+    if (!variable && own && initial(model, own) === false && findNode(around, node.id)) variable = own;
+  });
+  if (!variable) return null;
+  const by = model.screens.flatMap((place) => {
+    const found: { screen: string; name: string; node: PNode }[] = [];
+    walk(place.root, (item) => {
+      if (sets(model, item, false, true).some((action) => action.variable === variable && !(action.value && "lit" in action.value && action.value.lit === false))) found.push({ screen: place.id, name: place.name, node: item });
+    });
+    return found;
+  });
+  return { variable, by };
+}
 
 /** The elements that give this value. */
 export const setBy = (model: Model, variable: string): Place[] =>

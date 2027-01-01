@@ -32,10 +32,9 @@ test("ce qu’un clic retient se voit, se change et suit, même vers un autre é
   await shop.api.post(`/api/projects/${id}/figma`, { multipart: { files: { name: "visites.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(visits)) } } });
   const { screens } = await (await shop.api.get(`/api/projects/${id}/prototype`)).json() as { screens: { id: string; name: string }[] };
   const screen = (name: string) => screens.find((item) => item.name === name)!.id;
-  await page.addInitScript((key) => window.localStorage.setItem(key, "1"), `protolab:v1:direct-opened:${id}`);
   await page.goto(`/#/projet/${id}/prototype/ecrans/${screen("Horaires")}`);
 
-  await page.locator(".pl-root").getByText("09:00").click();
+  await page.getByRole("main").locator(".pl-root").getByText("09:00").click();
   await expect(panel(page).getByText("Ce choix retient")).toBeVisible();
   await expect(panel(page).getByLabel("Heure")).toHaveValue("09:00");
   await panel(page).getByLabel("Jour").fill("Mercredi");
@@ -67,12 +66,11 @@ test("ce qu’un clic retient se voit, se change et suit, même vers un autre é
 });
 
 test("les composants et le design system restent à portée dans un projet venu de Figma", async ({ page, shop }) => {
-  await page.addInitScript((key) => window.localStorage.setItem(key, "1"), `protolab:v1:direct-opened:${shop.id}`);
   await page.goto(`/#/projet/${shop.id}/prototype/ecrans/${shop.screens.Boutique}`);
   await page.getByRole("button", { name: "Autres actions" }).click();
   await expect(page.getByRole("button", { name: "Données et saisie" })).toBeVisible();
   await page.getByRole("button", { name: "Composants et design system" }).click();
-  await page.getByRole("button", { name: "Design system" }).click();
+  await page.getByRole("button", { name: "Design system", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Design system" })).toBeVisible();
   await expect(page.getByText("Vos maquettes gardent leur dessin.")).toBeVisible();
 });

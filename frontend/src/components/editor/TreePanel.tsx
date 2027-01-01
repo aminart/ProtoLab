@@ -662,7 +662,7 @@ function StateRow({ state, onDragStart, onDragEnd, onRename, onUnplace, onOpen }
           {state.name}
         </button>
       )}
-      {state.scenario && <span className="chip-accent chip px-1.5 text-[10px]" title={`Montré en test dans le scénario « ${SCENARIO_LABELS[state.scenario]} »`}>{SCENARIO_LABELS[state.scenario]}</span>}
+      {state.scenario && <span className="chip-accent chip px-1.5 text-[10px]" title={`Montré en test dans la situation « ${SCENARIO_LABELS[state.scenario]} »`}>{SCENARIO_LABELS[state.scenario]}</span>}
       <button type="button" className="nn-icon-btn h-6 w-6 opacity-60 group-hover:opacity-100" aria-label={`Renommer l’état ${state.name}`} onClick={() => setEditing(true)}>
         <span aria-hidden className="text-[11px]">Aa</span>
       </button>

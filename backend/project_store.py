@@ -235,10 +235,14 @@ def write_figma_file(project_id: str, file_id: str, payload: Any) -> None:
     write_json(project_dir(project_id) / "figma" / f"{file_id}.json", payload)
 
 
+def figma_path(project_id: str, file_id: str) -> Path:
+    return project_dir(project_id) / "figma" / f"{file_id}.json"
+
+
 def read_figma_files(project: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
     loaded = []
     for meta in figma_files(project):
-        path = project_dir(project["id"]) / "figma" / f"{meta['id']}.json"
+        path = figma_path(project["id"], meta["id"])
         if path.is_file():
             try:
                 loaded.append((meta, read_json(path)))

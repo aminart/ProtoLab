@@ -72,7 +72,7 @@ for (const [place, open] of PLACES) test.describe(`Le lecteur ${place}`, () => {
     await page.reload();
     await expect(shown(page).getByLabel("E-mail")).toHaveValue("lea@exemple.fr");
     await expect(shown(page).getByLabel("Mot de passe *")).toHaveValue("");
-    await page.getByRole("button", { name: "Session" }).click();
+    await page.getByRole("button", { name: "Options de l’essai" }).click();
     await page.getByRole("button", { name: "Panier", exact: true }).last().click();
     await expect(shown(page).getByText("Total : 8 €")).toBeVisible();
 
@@ -82,11 +82,11 @@ for (const [place, open] of PLACES) test.describe(`Le lecteur ${place}`, () => {
   });
 
   test("joue les scénarios « listes vides » et « service en panne »", async ({ page }) => {
-    await page.getByRole("button", { name: "Session" }).click();
-    await page.getByLabel("Scénario").selectOption("empty");
+    await page.getByRole("button", { name: "Options de l’essai" }).click();
+    await page.getByLabel("Situation").selectOption("empty");
     await signIn(page);
     await expect(shown(page).getByText("Aucun élément")).toBeVisible();
-    await page.getByLabel("Scénario").selectOption("error");
+    await page.getByLabel("Situation").selectOption("error");
     await expect(shown(page).getByText("Impossible de charger les données.")).toBeVisible();
   });
 
@@ -98,14 +98,14 @@ for (const [place, open] of PLACES) test.describe(`Le lecteur ${place}`, () => {
   });
 });
 
-test("à la première ouverture, le prototype se lance ; dans l’éditeur, un clic sélectionne au lieu d’activer", async ({ page, shop }) => {
-  // Its own project: only the first opening goes to the trial.
+test("un projet s’ouvre toujours dans l’éditeur, où un clic sélectionne au lieu d’activer", async ({ page, shop }) => {
+  // Its own project: opened for the first time.
   const { id, screens } = await makeShop(shop.api);
   await page.goto(`/#/projet/${id}/prototype/ecrans/${screens.Connexion}`);
-  await page.getByRole("button", { name: "Quitter" }).click();
-  const canvas = page.locator(".pl-edit").first();
+  const canvas = page.getByRole("main").locator(".pl-edit").first();
   const button = canvas.locator('[data-pl-id="1:5"]');
   await button.click();
   await expect(button).toHaveCSS("outline-style", "solid");
+  await expect(page.getByRole("button", { name: "Quitter" })).toHaveCount(0);
   await expect(canvas.getByText("Bienvenue à la pépinière")).toBeVisible();
 });

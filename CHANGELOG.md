@@ -5,13 +5,29 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 ## [Non publié]
 
 ### Ajouté
+- **« Essayer avec un exemple »** sur l’accueil ouvre une petite boutique prête à modifier. « Comment obtenir ce fichier ? » dit comment exporter sa maquette depuis Figma.
+- **Liens proposés dans un bandeau** : un projet s’ouvre toujours dans l’éditeur, sur un écran. Le bandeau « 12 liens proposés » permet de les voir ou de tous les accepter, et attend la réponse.
+- **Texte automatique modifié** : un message prévient que le texte ne suivra plus ses données, avec « Annuler » et « Modifier la donnée ».
+- **Bloc pâle expliqué** : « Caché au départ dans Figma », avec le clic qui le fait apparaître.
+- **« Partager »**, à côté d’« Essayer » : demander un avis, commentaires reçus, exports HTML et React.
+- **Miniature** devant chaque écran de la liste ; l’accès à la carte reste toujours visible en bas.
 - **« Ce choix retient »** : un élément qui range des valeurs dans des variables Figma (le jour, l’heure) les montre dans le panneau de droite, où elles se changent, avec les écrans qui les affichent.
 - **« Affiche »** : un texte qui montre une valeur retenue dit de quel écran elle vient, et y mène.
 - **« Composants et design system »** est dans le menu « … » de tous les projets, y compris ceux venus du plugin Figma. Le design system s’y ouvre aussi, avec ce à quoi il sert ; dans un projet, il quitte le menu du nom.
 - **Composants React dans le design system** : importés une fois, ils sont proposés dans tous les projets, à poser sur un écran ou à relier. Le lien avec un composant Figma vaut aussi dans tous les projets ; chacun peut garder ses calques Figma.
 - **Design system en plusieurs fichiers** : une seule zone reçoit tout à la fois (React, bibliothèque Figma, couleurs, dossier entier) et range chaque fichier. Les fichiers React encore manquants sont listés ; ajoutés plus tard, même un par un et sans leur dossier, ils sont retrouvés. Les données `.json` lues par un composant sont reprises, et un fichier remplacé est annoncé.
 
+### Modifié
+- **Changements immédiats** : un texte, un lien ou un élément masqué se voit tout de suite, et seuls les écrans changés sont rechargés.
+- **Relier les écrans** montre d’abord les seuls liens proposés ; « Tous les écrans » ajoute ceux qui existent. « Prêt pour un test » s’y trouve pour les projets venus de Figma, qui n’ont plus de « Plan des écrans » en double. Le plan reste pour les projets Mapline ou rangés en cartes.
+- **Bouton « + »** : deux choix, « Nouvel écran » et « Importer des fichiers ». Chaque fichier est reconnu, documents `.md` compris.
+- **Bloc ajouté** : ses réglages s’ouvrent sous la palette, qui reste là.
+- Un élément cliquable s’appelle « Bouton » ou « Carte cliquable » plutôt qu’« Élément », et le panneau rappelle que le style se change dans Figma.
+- Les **profils de test** se règlent dans l’onglet Tests, « Plus de réglages ».
+- **Vocabulaire** : « Situation » partout au lieu de « Scénario », « Options de l’essai » au lieu de « Session ». « Quitter » se voit mieux dans l’essai.
+
 ### Corrigé
+- « Prêt pour un test » ne compte plus une barre de menu comme un bouton sans effet quand ses entrées mènent quelque part.
 - Choisir un autre écran « Au clic » n’arrête plus la mise à jour des valeurs retenues (la date ne suivait plus). De même pour un bouton qui vérifie un formulaire.
 - Changer le texte d’un élément (« 09:00 ») change aussi ce qu’il retient.
 - Un texte qui affiche une variable Figma ne propose plus une saisie sans effet.

@@ -44,9 +44,6 @@ test.afterAll(async () => {
 const ask = async (page: Page) => {
   const field = page.getByLabel("Demander une modification à l’IA");
   await page.goto(`/#/projet/${shop.id}/prototype/ecrans/${shop.screens.Boutique}`);
-  // A project just imported opens in the player the first time.
-  await page.getByRole("button", { name: "Quitter" }).or(field).first().waitFor();
-  if (await page.getByRole("button", { name: "Quitter" }).isVisible()) await page.getByRole("button", { name: "Quitter" }).click();
   await field.fill("Rends cet écran interactif");
   await page.getByRole("button", { name: "Envoyer" }).click();
   await expect(page.getByText(/gemma4:26b réfléchit · \d+ caractères/)).toBeVisible();

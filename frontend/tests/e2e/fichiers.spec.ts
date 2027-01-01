@@ -6,8 +6,8 @@ test("le fichier exporté s’ouvre hors connexion, avec ses réglages dans l’
   await page.goto(`${shop.files.prototype}?scenario=empty`);
   await expect(page).toHaveTitle(/Pépinière/);
   await expect(shown(page).getByText("Bienvenue à la pépinière")).toBeVisible();
-  await page.getByRole("button", { name: "Session" }).click();
-  await expect(page.getByLabel("Scénario")).toHaveValue("empty");
+  await page.getByRole("button", { name: "Options de l’essai" }).click();
+  await expect(page.getByLabel("Situation")).toHaveValue("empty");
 });
 
 test("le participant passe son test, et ses résultats reviennent dans ProtoLab", async ({ page, shop }) => {

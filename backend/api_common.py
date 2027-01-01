@@ -11,6 +11,7 @@ import httpx
 import openai
 from fastapi import HTTPException, UploadFile
 
+import assembly_cache
 import project_store as store
 import screen_homes
 import shared_react
@@ -73,8 +74,9 @@ def read_json_upload(file: UploadFile) -> Any:
 def assembly_of(project: dict[str, Any], global_library: dict[str, Any] | None = None) -> Assembly:
     """The screens of a project, from all its sources. The library shared by all is read when not given."""
     context = store.read_text(project["id"], "context.md") if project.get("context") else None
-    return assemble(project, context, store.read_specs(project), store.read_figma_files(project), global_library or store.load_global_library(),
-                    store.read_mapline(project), shared_react.everything(project))
+    inputs = (context, store.read_specs(project), global_library or store.load_global_library(), store.read_mapline(project), shared_react.everything(project))
+    context, specs, library, mapline, react = inputs
+    return assembly_cache.assembled(project, inputs, lambda files: assemble(project, context, specs, files, library, mapline, react))
 
 
 def save_screens(project: dict[str, Any]) -> None:

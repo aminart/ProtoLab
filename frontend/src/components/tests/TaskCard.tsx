@@ -12,10 +12,12 @@ export type TestChange = Partial<UserTest> | ((test: UserTest) => Partial<UserTe
 const newId = () => `t${Math.random().toString(36).slice(2, 12)}`;
 
 /** Ce que doit faire le participant, et le fichier à lui envoyer ; le reste est replié. */
-export function TaskCard({ test, model, busy, onSave, onDownload, onPreview, children }: {
+export function TaskCard({ test, model, profiles, busy, onSave, onDownload, onPreview, children }: {
   test: UserTest;
   /** The frozen version of the test; null when it was deleted. */
   model: Model | null;
+  /** Those of the prototype as it is now: a test is brought up to date when it is sent. */
+  profiles: { id: string; name: string }[];
   busy: string | null;
   onSave: (change: TestChange) => Promise<void>;
   onDownload: () => void;
@@ -59,11 +61,11 @@ export function TaskCard({ test, model, busy, onSave, onDownload, onPreview, chi
           </div>
         ))}
         <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
-          {(model?.profiles?.length ?? 0) > 0 && (
+          {profiles.length > 0 && (
             <Field label="Profil">
               <select className="input-area" value={test.profile ?? ""} onChange={(event) => void onSave({ profile: event.target.value || null })}>
                 <option value="">Aucun</option>
-                {model!.profiles!.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
               </select>
             </Field>
           )}

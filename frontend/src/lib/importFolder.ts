@@ -3,17 +3,17 @@ import type { ImportError, ProjectOverview } from "./types";
 import { api, fileLabel } from "./api";
 import { plural } from "./files";
 
-export type FileKind = "library" | "figma" | "images" | "mapline" | "data" | "fonts";
+export type FileKind = "library" | "figma" | "images" | "mapline" | "data" | "fonts" | "documents";
 export interface Sorted {
   files: Record<FileKind, File[]>;
   ignored: ImportError[];
 }
 
-const BY_NAME: [RegExp, FileKind][] = [[/\.(png|jpe?g|webp|gif|svg)$/i, "images"], [/\.mapline$/i, "mapline"], [/\.csv$/i, "data"], [/\.(woff2?|ttf|otf)$/i, "fonts"]];
+const BY_NAME: [RegExp, FileKind][] = [[/\.(png|jpe?g|webp|gif|svg)$/i, "images"], [/\.mapline$/i, "mapline"], [/\.csv$/i, "data"], [/\.(woff2?|ttf|otf)$/i, "fonts"], [/\.(md|markdown)$/i, "documents"]];
 
 /** What each file is: its name says it for an image or a table, the server reads the others. */
 export async function sortFiles(given: File[]): Promise<Sorted> {
-  const sorted: Sorted = { files: { library: [], figma: [], images: [], mapline: [], data: [], fonts: [] }, ignored: [] };
+  const sorted: Sorted = { files: { library: [], figma: [], images: [], mapline: [], data: [], fonts: [], documents: [] }, ignored: [] };
   const toRead: File[] = [];
   for (const file of given) {
     if (file.name.startsWith(".")) continue;
@@ -32,6 +32,10 @@ export async function sortFiles(given: File[]): Promise<Sorted> {
   return sorted;
 }
 
+/** A document on the whole app (its structure, its context), or the spec of one screen. */
+export const isContext = (name: string, text: string): boolean =>
+  /context|cadrage|brief/i.test(name) || /^(`{3,}|~{3,})\s*mermaid/m.test(text);
+
 /** Everything but the screens, which can ask what to take from a new export. */
 export async function importRest(projectId: string, { files, ignored }: Sorted): Promise<void> {
   const attempt = async (list: File[], task: () => Promise<{ import_errors?: ImportError[] } | unknown>) => {
@@ -46,6 +50,10 @@ export async function importRest(projectId: string, { files, ignored }: Sorted):
   if (files.mapline.length) await attempt(files.mapline, () => api.uploadMapline(projectId, files.mapline[0]));
   await attempt(files.fonts, () => api.uploadFonts(projectId, files.fonts));
   await attempt(files.data, () => api.uploadData(projectId, files.data));
+  for (const file of files.documents) {
+    const about = isContext(file.name, await file.text());
+    await attempt([file], () => (about ? api.uploadContext(projectId, file) : api.uploadSpec(projectId, file)));
+  }
 }
 
 export async function importLibraries(projectId: string, { files, ignored }: Sorted): Promise<void> {
@@ -73,7 +81,7 @@ export async function importFirst(projectId: string | null, given: File[]): Prom
   if (!sorted.files.figma.length) {
     const { images, library } = sorted.files;
     const why = images.length ? "seulement des images" : library.length ? "seulement une bibliothèque de composants" : ignoredMessage(sorted.ignored) ?? "aucun fichier reconnu";
-    throw new Error(`Aucun écran Figma trouvé (${why}). Exportez vos écrans avec le plugin Proto Export, format « JSON de l’API Figma ».`);
+    throw new Error(`Aucun écran Figma trouvé (${why}). Exportez vos écrans avec le plugin Proto Export.`);
   }
   const created = projectId ? null : await api.createProject(nameOf(given));
   const id = projectId ?? created!.id;

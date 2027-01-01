@@ -235,7 +235,6 @@ export function ProfilesPanel({ project, structure, onChanged, onRemoved }: Prop
   };
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm font-bold text-ink">Profils de test</p>
           {project.profiles.map((profile, index) => (
             <div key={profile.id} className="flex flex-col gap-1 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-[13px]">
               <div className="flex items-center gap-2">

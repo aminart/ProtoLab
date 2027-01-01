@@ -31,7 +31,7 @@ export function CommentsPanel({ model, comments, back, busy, onFiles, onShare, o
         <div className="flex">{back}</div>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="flex-1 text-lg font-bold text-ink">Commentaires</h1>
-          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={onShare}>Partager pour avis</button>
+          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={onShare}>Demander un avis</button>
         </div>
         {drop}
         {screens.map((id) => {

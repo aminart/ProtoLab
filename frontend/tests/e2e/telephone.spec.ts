@@ -2,7 +2,7 @@ import { PLACES, card, expect, shown, signIn, test } from "./protolab";
 
 for (const [place, open] of PLACES) test(`sur un téléphone, ${place}, la maquette remplit l’écran et son menu reste en bas`, async ({ page, shop }) => {
   await open(page, shop);
-  await expect(page.getByRole("button", { name: "Session", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Options de l’essai", exact: true })).toBeVisible();
   await signIn(page);
   const { width, height } = page.viewportSize()!;
   const screen = (await page.locator(".pl-root").boundingBox())!;

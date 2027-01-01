@@ -1,6 +1,9 @@
 """Routes of the prototype itself: as it is now, its frozen versions, its exports."""
 from __future__ import annotations
 
+import hashlib
+import json
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +22,31 @@ from prototype_builder import build_model
 
 router = APIRouter(prefix="/api/projects/{project_id}")
 
+# What the editor was last sent: for each copy, a mark of each screen. The oldest are forgotten.
+_sent: OrderedDict[str, dict[str, str]] = OrderedDict()
+SENT_KEPT = 40
+
+
 @router.get("/prototype")
-def prototype(project_id: str) -> dict[str, Any]:
+def prototype(project_id: str, since: str | None = None) -> Response:
+    """The prototype. With `since` (empty the first time), the answer carries a `copy`: given back at the
+    next request, the screens that did not change are only named (`same`), not sent again."""
     project = open_project(project_id)
-    return build_model(project, assembly_of(project), store.load_global_library())
+    model = build_model(project, assembly_of(project), store.load_global_library())
+    if since is None:
+        return Response(json.dumps(model, ensure_ascii=False), media_type="application/json")
+    known = _sent.get(since) or {}
+    marks, screens = {}, []
+    for screen in model["screens"]:
+        text = json.dumps(screen, ensure_ascii=False)
+        mark = marks[screen["id"]] = hashlib.sha256(text.encode()).hexdigest()
+        screens.append(json.dumps({"id": screen["id"], "same": True}) if known.get(screen["id"]) == mark else text)
+    copy = store.new_id()
+    _sent[copy] = marks
+    while len(_sent) > SENT_KEPT:
+        _sent.popitem(last=False)
+    head = json.dumps({**{key: value for key, value in model.items() if key != "screens"}, "copy": copy}, ensure_ascii=False)
+    return Response(f'{head[:-1]}, "screens": [{", ".join(screens)}]}}', media_type="application/json")
 
 
 class VersionPayload(BaseModel):

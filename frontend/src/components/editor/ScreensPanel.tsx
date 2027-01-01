@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { NewFreeScreen } from "./NewFreeScreen";
 import { ReimportDialog } from "./ReimportDialog";
 import type { Refusals, ReimportDiff } from "../../lib/types";
-import { Cable, Component, Database, EyeOff, FileText, Image, LayoutGrid, ListTree, Network, Search, SquarePlus } from "lucide-react";
+import { Cable, EyeOff, FileUp, Network, Search, SquarePlus } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
 import type { ProjectOverview, Structure } from "../../lib/types";
@@ -10,12 +10,11 @@ import { importMessage } from "../LibraryFiles";
 import { useToast } from "../Toasts";
 import { ignoredMessage, importLibraries, importRest, sortFiles } from "../../lib/importFolder";
 import { AddMenu, droppedFiles, type AddEntry } from "../ui";
+import { sameDrawing } from "../../lib/prototype";
+import type { Model, Screen } from "../../player/types";
+import { Thumbnail } from "./ScreenBoard";
 
-const FIGMA = ".json,.zip,.png,.jpg,.jpeg,.webp,.gif,.svg,.woff2,.woff,.ttf,.otf,application/json";
-const IMAGES = ".png,.jpg,.jpeg,.webp,.gif,.svg,.zip,image/*,application/zip";
-const MAPLINE = ".mapline,.json,application/json";
-const DATA = ".csv,.json,text/csv,application/json";
-const MARKDOWN = ".md,.markdown,text/markdown";
+const FILES = ".json,.zip,.mapline,.csv,.md,.markdown,.png,.jpg,.jpeg,.webp,.gif,.svg,.woff2,.woff,.ttf,.otf";
 
 /** From how many screens the list can be searched. */
 const SEARCH_FROM = 10;
@@ -23,14 +22,17 @@ const SEARCH_FROM = 10;
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Colonne de gauche : les écrans, un bouton « + » pour en créer ou en importer, et l'arbre. */
-export function ScreensPanel({ project, structure, current, todo, onPick, onTree, onLinks, onChanged, linkOver, llmReady, onFree, onAdded }: {
+export function ScreensPanel({ project, structure, current, todo, model, onPick, onTree, onLinks, onChanged, linkOver, llmReady, onFree, onAdded }: {
   project: ProjectOverview;
   structure: Structure;
+  /** To draw the miniatures. */
+  model: Model;
   current: string | null;
   onPick: (screenId: string) => void;
-  /** What is left to fix before a test, shown in the tree. */
+  /** What is left to fix before a test, shown in the map or the plan. */
   todo: number;
-  onTree: () => void;
+  /** The plan of the screens; absent when the map is enough. */
+  onTree?: () => void;
   /** All the screens side by side, with the arrows between them. */
   onLinks: () => void;
   onChanged: () => Promise<void>;
@@ -115,35 +117,18 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
   };
 
   const screens = structure.screens.filter((screen) => !screen.excluded);
+  const drawings = useMemo(() => new Map(model.screens.map((screen) => [screen.id, screen])), [model]);
   const [query, setQuery] = useState("");
   const searchable = screens.length >= SEARCH_FROM;
   const words = searchable ? plain(query).split(/\s+/).filter(Boolean) : [];
   const found = words.length ? screens.filter((screen) => words.every((word) => plain(screen.name).includes(word))) : screens;
   const hidden = structure.screens.filter((screen) => screen.excluded);
-  const mapline = project.mapline;
 
-  const importImages = (files: File[]) => run("images", () => api.uploadImages(project.id, files), files.length);
-  const importMapline = ([file]: File[]) => run("mapline", () => api.uploadMapline(project.id, file));
-  const importData = (files: File[]) => run("data", () => api.uploadData(project.id, files), files.length);
-  const importSpecs = async (files: File[]) => {
-    for (const file of files) await run("specs", () => api.uploadSpec(project.id, file));
-  };
-  const adding: AddEntry[][] = [
-    [
-      { label: "Nouvel écran", hint: "Vide, à la taille voulue", icon: <SquarePlus className="h-4 w-4" />, onPick: () => setCreating(true) },
-      { label: "Maquettes Figma", hint: "Dossier ou fichiers ; un réimport se choisit", icon: <LayoutGrid className="h-4 w-4" />, files: { accept: FIGMA, multiple: true, folder: true, onFiles: (files) => void dropFiles(files) } },
-    ],
-    [
-      { label: mapline ? "Remplacer le projet Mapline" : "Projet Mapline", hint: "Les écrans prévus et leurs liens", icon: <ListTree className="h-4 w-4" />, files: { accept: MAPLINE, onFiles: (files) => void importMapline(files) } },
-      { label: "Données fictives", hint: "Tableau .csv ou .json", icon: <Database className="h-4 w-4" />, files: { accept: DATA, multiple: true, onFiles: (files) => void importData(files) } },
-      { label: "Images et rendus Figma", hint: ".png, .jpg, .svg, .zip", icon: <Image className="h-4 w-4" />, files: { accept: IMAGES, multiple: true, folder: true, onFiles: (files) => void importImages(files) } },
-      { label: "Bibliothèque de composants", hint: "Leurs variantes et états (.json, .zip)", icon: <Component className="h-4 w-4" />, files: { accept: ".json,.zip,application/json,application/zip", multiple: true, folder: true, onFiles: (files) => void run("library", () => api.uploadLibrary(project.id, files), files.length) } },
-    ],
-    [
-      { label: project.context ? "Remplacer le document de contexte" : "Document de contexte", hint: ".md, pour aider le chat", icon: <FileText className="h-4 w-4" />, files: { accept: MARKDOWN, onFiles: ([file]) => void run("context", () => api.uploadContext(project.id, file)) } },
-      { label: "Specs", hint: ".md, rattachées aux écrans par leur titre", icon: <FileText className="h-4 w-4" />, files: { accept: MARKDOWN, multiple: true, onFiles: (files) => void importSpecs(files) } },
-    ],
-  ];
+  // Two ways to add a screen or what it needs: the files are sorted by what they hold.
+  const adding: AddEntry[][] = [[
+    { label: "Nouvel écran", hint: "Vide, à la taille voulue", icon: <SquarePlus className="h-4 w-4" />, onPick: () => setCreating(true) },
+    { label: "Importer des fichiers", hint: "Maquettes, images, données, polices, composants, Mapline, documents", icon: <FileUp className="h-4 w-4" />, files: { accept: FILES, multiple: true, folder: true, onFiles: (files) => void dropFiles(files) } },
+  ]];
   /** A folder or files, dropped or chosen: sorted by what they are. The screens come last, as they can ask what to take. */
   const dropFiles = async (files: File[]) => {
     setBusy("folder");
@@ -156,7 +141,7 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
       const { figma, ...others } = sorted.files;
       if (Object.values(others).some((list) => list.length)) await onChanged();
       if (figma.length) await importFigma(figma);
-      else if (!left) toast("success", "Dossier importé.");
+      else if (!left) toast("success", "Fichiers importés.");
     } catch (error) {
       toast("error", (error as Error).message);
     } finally {
@@ -164,10 +149,11 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
     }
   };
 
+  const left = todo > 0 && <span className="chip chip-warning px-2 py-0" title={plural(todo, "point à corriger", "points à corriger")}>{todo}<span className="sr-only"> à corriger</span></span>;
   return (
     <nav
       aria-label="Écrans"
-      className={`flex min-h-full flex-col gap-4 p-3 ${fileOver ? "bg-accent-soft ring-2 ring-inset ring-accent" : ""}`}
+      className={`flex min-h-full flex-col gap-4 px-3 pt-3 ${fileOver ? "bg-accent-soft ring-2 ring-inset ring-accent" : ""}`}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -196,7 +182,7 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
       <section className="flex flex-col gap-1">
         <div className="flex items-center gap-1 pb-1 pl-2">
           <h2 className="flex-1 text-[15px] font-bold text-ink">Écrans</h2>
-          <AddMenu compact groups={adding} busy={busy !== null && busy !== "hide"} note="Vous pouvez aussi déposer vos fichiers sur cette colonne." />
+          <AddMenu compact groups={adding} busy={busy !== null && busy !== "hide"} note="Vous pouvez aussi les déposer sur cette colonne." />
         </div>
         {creating && <NewFreeScreen projectId={project.id} llmReady={llmReady} onCreated={onFree} onClose={() => setCreating(false)} />}
         {searchable && (
@@ -225,9 +211,10 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
                 type="button"
                 aria-current={active ? "true" : undefined}
                 onClick={() => onPick(screen.id)}
-                className={`flex min-h-[40px] w-full items-center gap-2 px-2.5 py-2 text-left text-sm ${active ? "font-medium text-accent-ink" : "text-ink-body"}`}
+                className={`flex min-h-[40px] w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-sm ${active ? "font-medium text-accent-ink" : "text-ink-body"}`}
                 style={depth ? { paddingLeft: 10 + depth * 12 } : undefined}
               >
+                <Miniature model={model} screen={drawings.get(screen.id)} />
                 <span className={`line-clamp-2 min-w-0 flex-1 break-words ${planned && !active ? "text-ink-subtle" : ""}`} title={planned ? `${screen.name} : pas encore de maquette` : screen.name}>
                   {screen.name}
                   {planned && <span className="sr-only">, sans maquette</span>}
@@ -262,15 +249,31 @@ export function ScreensPanel({ project, structure, current, todo, onPick, onTree
         )}
       </section>
 
-      <button type="button" className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onLinks}>
-        <Cable className="h-4 w-4" aria-hidden />
-        Relier les écrans
-      </button>
-      <button type="button" className="-mt-2 flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onTree}>
-        <Network className="h-4 w-4" aria-hidden />
-        Plan des écrans
-        {todo > 0 && <span className="chip chip-warning px-2 py-0" title={plural(todo, "point à corriger", "points à corriger")}>{todo}<span className="sr-only"> à corriger</span></span>}
-      </button>
+      {/* Always in view, however long the list is. */}
+      <div className="sticky bottom-0 z-10 -mx-3 mt-auto flex flex-col border-t border-line bg-surface px-3 py-2">
+        <button type="button" className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onLinks}>
+          <Cable className="h-4 w-4" aria-hidden />
+          Relier les écrans
+          {!onTree && left}
+        </button>
+        {onTree && (
+          <button type="button" className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-accent hover:bg-surface-3" onClick={onTree}>
+            <Network className="h-4 w-4" aria-hidden />
+            Plan des écrans
+            {left}
+          </button>
+        )}
+      </div>
     </nav>
   );
 }
+
+/** Ce à quoi ressemble l'écran, en petit ; un cadre vide tant qu'il n'a pas de maquette. */
+const Miniature = memo(function Miniature({ model, screen }: { model: Model; screen: Screen | undefined }) {
+  const wide = (screen?.width ?? 0) > 600;
+  return (
+    <span className={`flex shrink-0 items-start justify-center overflow-hidden rounded border border-line bg-surface-2 ${wide ? "h-[40px] w-[56px]" : "h-[52px] w-[36px]"}`} aria-hidden>
+      {screen?.root && <Thumbnail model={model} screen={screen} width={wide ? 54 : 34} maxHeight={50} />}
+    </span>
+  );
+}, (one, other) => one.screen === other.screen && sameDrawing(one.model, other.model));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowLeft, Minus, Plus, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { plural } from "../../lib/files";
@@ -61,6 +61,25 @@ function arrange(model: Model, ideas: LinkIdea[]): { columns: string[][]; apart:
   return { columns, apart: screens.map((screen) => screen.id).filter((id) => !seen.has(id)) };
 }
 
+/** Only the screens the links offered are about, in the order of those links. */
+function arrangeOffers(model: Model, ideas: LinkIdea[]): { columns: string[][]; apart: string[] } {
+  const order = new Map(model.screens.map((screen, index) => [screen.id, index]));
+  const links = ideas.filter((idea) => order.has(idea.screen) && order.has(idea.target));
+  const concerned = [...new Set(ideas.flatMap((idea) => [idea.screen, idea.target]))].filter((id) => order.has(id)).sort((one, other) => order.get(one)! - order.get(other)!);
+  const reached = new Set(links.map((idea) => idea.target));
+  const columns: string[][] = [];
+  const seen = new Set<string>();
+  let step = concerned.filter((id) => !reached.has(id));
+  // Screens that only lead to each other: the first one begins.
+  while (seen.size < concerned.length) {
+    if (!step.length) step = [concerned.find((id) => !seen.has(id))!];
+    step.forEach((id) => seen.add(id));
+    columns.push(step);
+    step = [...new Set(links.filter((idea) => step.includes(idea.screen)).map((idea) => idea.target))].filter((id) => !seen.has(id));
+  }
+  return { columns, apart: [] };
+}
+
 function curve([x1, y1]: Point, [x2, y2]: Point, out: 1 | -1, into: 1 | -1): string {
   const bend = Math.max(36, Math.min(160, Math.abs(x2 - x1) / 2));
   return `M${x1} ${y1} C${x1 + out * bend} ${y1} ${x2 + into * bend} ${y2} ${x2} ${y2}`;
@@ -68,12 +87,17 @@ function curve([x1, y1]: Point, [x2, y2]: Point, out: 1 | -1, into: 1 | -1): str
 
 /**
  * Tous les écrans côte à côte et leurs liens, en flèches. On tire une flèche d'un élément jusqu'à un
- * écran, ou on clique l'un puis l'autre. Les liens proposés après un import sont en pointillé.
+ * écran, ou on clique l'un puis l'autre. Les liens proposés après un import sont en pointillé, et seuls
+ * au départ : ceux qui marchent déjà s'ajoutent à la demande.
  */
-export function LinkMap({ projectId, model, ideas, onChanged, onAccepted, onClose }: {
+export function LinkMap({ projectId, model, ideas, tools, panel, onChanged, onAccepted, onClose }: {
   projectId: string;
   model: Model;
   ideas: LinkIdea[];
+  /** More buttons in the bar: what is left to fix before a test. */
+  tools?: ReactNode;
+  /** What one of them opened, above the screens. */
+  panel?: ReactNode;
   /** A link was added or removed. */
   onChanged: () => Promise<void> | void;
   /** The links offered were added. */
@@ -93,24 +117,33 @@ export function LinkMap({ projectId, model, ideas, onChanged, onAccepted, onClos
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [, redraw] = useState(0);
+  // The links offered alone, until one asks for the others.
+  const [alone, setAlone] = useState(ideas.length > 0);
   // Placed once: the screens do not move while one links them.
-  const placed = useRef(arrange(model, ideas)).current;
+  const atStart = useRef({ model, ideas }).current;
+  const placed = useMemo(() => (alone ? arrangeOffers : arrange)(atStart.model, atStart.ideas), [alone, atStart]);
+  const before = useMemo(() => new Set(atStart.model.screens.filter((screen) => screen.root).flatMap(linksOf).map((link) => link.key)), [atStart]);
+  // Drawn at once, while it is saved.
+  const [underway, setUnderway] = useState<MapLink | null>(null);
 
   const screens = useMemo(() => new Map(model.screens.map((screen) => [screen.id, screen])), [model]);
   const made = useMemo(() => model.screens.filter((screen) => screen.root).flatMap(linksOf), [model]);
+  const existing = made.filter((link) => before.has(link.key)).length;
   const links = useMemo(() => {
     const taken = new Set(made.map((link) => link.key));
     const offered = ideas.map((idea): MapLink => ({ key: `${idea.screen}/${idea.node}`, screen: idea.screen, node: idea.node, label: idea.label, target: idea.target, offered: true, removable: true }));
-    return [...made, ...offered.filter((link) => !taken.has(link.key) && !dropped.has(link.key) && findNode(screens.get(link.screen)?.root, link.node))];
-  }, [made, ideas, dropped, screens]);
+    if (underway) taken.add(underway.key);
+    return [...made.filter((link) => link.key !== underway?.key && (!alone || !before.has(link.key))), ...(underway ? [underway] : []), ...offered.filter((link) => !taken.has(link.key) && !dropped.has(link.key) && findNode(screens.get(link.screen)?.root, link.node))];
+  }, [made, ideas, dropped, screens, underway, alone, before]);
   const offers = links.filter((link) => link.offered);
   // The entries of a menu lead to the same screens from everywhere: their arrows would cover the
   // others, so they show on the screen under the pointer only.
   const repeated = useMemo(() => {
+    if (alone) return new Set<string>();
     const times = new Map<string, number>();
     for (const item of links) times.set(`${item.label}>${item.target}`, (times.get(`${item.label}>${item.target}`) ?? 0) + 1);
     return new Set(links.filter((item) => times.get(`${item.label}>${item.target}`)! > 2).map((item) => item.key));
-  }, [links]);
+  }, [links, alone]);
   const name = (id: string) => (id === "back" ? "Écran précédent" : screens.get(id)?.name ?? id);
   const widest = Math.max(...model.screens.map((screen) => screen.width), 1);
   const scale = (widest > 800 ? 0.3 : 0.52) * zoom;
@@ -134,7 +167,7 @@ export function LinkMap({ projectId, model, ideas, onChanged, onAccepted, onClos
       drawn.disconnect();
       sized.disconnect();
     };
-  }, [zoom, model]);
+  }, [zoom, model, alone]);
 
   const within = (rect: DOMRect): Box => {
     const origin = board.current!.getBoundingClientRect();
@@ -171,15 +204,18 @@ export function LinkMap({ projectId, model, ideas, onChanged, onAccepted, onClos
   const link = useCallback(async (start: { screen: string; node: string }, target: string) => {
     if (target === start.screen) return;
     setBusy(true);
+    const node = findNode(screens.get(start.screen)?.root, start.node);
+    setUnderway({ key: `${start.screen}/${start.node}`, ...start, label: node ? nodeLabel(node) : "", target, offered: false, removable: true });
     try {
       await api.acceptLinkIdeas(projectId, [{ ...start, target }]);
       await onChanged();
     } catch (error) {
       toast("error", (error as Error).message);
     } finally {
+      setUnderway(null);
       setBusy(false);
     }
-  }, [projectId, onChanged, toast]);
+  }, [projectId, onChanged, toast, screens]);
 
   const remove = async (item: MapLink) => {
     setPicked(null);
@@ -334,6 +370,12 @@ export function LinkMap({ projectId, model, ideas, onChanged, onAccepted, onClos
             {from && !pointer ? `Cliquez l’écran où mène « ${label} ».` : offers.length ? "Tirez une flèche d’un élément jusqu’à un écran. En pointillé : les liens proposés." : "Tirez une flèche d’un élément jusqu’à un écran."}
           </p>
         </div>
+        {tools}
+        {ideas.length > 0 && existing > 0 && (
+          <button type="button" className="btn-ghost btn-sm" aria-pressed={!alone} onClick={() => { setPicked(null); setFrom(null); setAlone(!alone); }}>
+            {alone ? `Tous les écrans (${plural(existing, "lien existant", "liens existants")})` : "Seulement les liens proposés"}
+          </button>
+        )}
         <button type="button" data-map-screen="back" disabled={!from} className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-dashed px-3 text-[13px] font-medium ${over === "back" ? "border-accent bg-accent-soft text-accent-ink" : "border-line-strong text-ink-body"} ${from ? "" : "invisible"}`}
           onClick={() => {
             if (!from) return;
@@ -351,6 +393,7 @@ export function LinkMap({ projectId, model, ideas, onChanged, onAccepted, onClos
         {offers.length > 0 && <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => void accept()}>{`Relier et essayer (${offers.length})`}</button>}
       </div>
 
+      {panel && <div className="max-h-[50%] shrink-0 overflow-auto border-b border-line px-5 py-3">{panel}</div>}
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         <div ref={board} className="relative flex w-max min-w-full flex-col gap-12 p-10">
           {/* Under the screens: an arrow that crosses one does not take the clicks of its elements. */}

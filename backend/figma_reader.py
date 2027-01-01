@@ -593,6 +593,19 @@ class Report:
     interactions: int = 0
     instances: dict[str, dict[str, Any]] = field(default_factory=dict)
 
+    def add(self, other: "Report") -> None:
+        """What another file of the same project adds."""
+        self.absolute_zones += other.absolute_zones
+        self.images += other.images
+        self.icons_without_geometry += other.icons_without_geometry
+        self.interactions += other.interactions
+        for key, found in other.instances.items():
+            known = self.instances.get(key)
+            if known is None:
+                self.instances[key] = dict(found)
+            else:
+                known["count"] += found["count"]
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "absolute_zones": self.absolute_zones,

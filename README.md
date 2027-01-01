@@ -12,9 +12,9 @@ ProtoLab fait partie de la suite lancée par Studio Dock (SpecGen, AuditErgo, Do
 
 ## Se repérer
 
-Une seule barre, en haut. À gauche, le nom du projet ouvre le menu de l’app : tous les projets, paramètres, mode sombre (et le design system, depuis la liste des projets). Au centre, **Prototype** et **Tests**. À droite, Annuler, Rétablir, **Essayer** (le prototype en plein écran, à partir de l’écran ouvert) et le menu **…** : composants et design system, fichiers importés, profils de test, réglages du prototype, automatismes, interactions de l’écran, comparaison à la maquette, colonnes, exports en HTML ou en projet React.
+Une seule barre, en haut. À gauche, le nom du projet ouvre le menu de l’app : tous les projets, paramètres, mode sombre (et le design system, depuis la liste des projets). Au centre, **Prototype** et **Tests**. À droite, Annuler, Rétablir, **Partager** (demander un avis, commentaires reçus, exports en HTML ou en projet React), **Essayer** (le prototype en plein écran, à partir de l’écran ouvert) et le menu **…** : données, composants et design system, fichiers importés, réglages du prototype, automatismes, interactions de l’écran, comparaison à la maquette, colonnes.
 
-L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le plan ; le chiffre orange dit combien de points sont à corriger avant un test. Les composants s’ouvrent depuis l’élément choisi (« Modifier partout où il est utilisé »), depuis « Gérer les composants » ou depuis le menu **…**. « ← Écrans » ramène à l’écran. Un projet venu du plugin Figma a aussi **Données et saisie** (menu **…**).
+L’éditeur montre les écrans. Sous leur liste, **Relier les écrans** ouvre la carte des liens, avec **Prêt pour un test** ; le chiffre orange dit combien de points sont à corriger avant un test. Un projet Mapline, ou rangé en cartes, a aussi **Plan des écrans**, où se trouvent alors ces points. Les composants s’ouvrent depuis l’élément choisi (« Modifier partout où il est utilisé »), depuis « Gérer les composants » ou depuis le menu **…**. « ← Écrans » ramène à l’écran. Un projet venu du plugin Figma a aussi **Données et saisie** (menu **…**).
 
 - **Automatismes** : ce que ProtoLab fait seul (champs, listes, recherche, fiche, panier, liens d’après le plan…) est expliqué et se désactive, à trois endroits. Dans le panneau de droite, « Automatique » donne une case et une raison par réaction de l’élément choisi. Dans le menu **…**, « Automatismes » donne une case par famille pour tout le prototype ; le nombre déplie les éléments concernés. Dans Essayer, « Pourquoi ? » explique ce qui vient de réagir. Désactivé, l’élément redevient comme dessiné dans Figma, dans les tests et les exports aussi. Le choix reste après un réimport et s’annule. Ce qui dépend d’une liste désactivée s’arrête avec elle.
 - **Liens d’après le plan** : les boutons sans lien Figma sont reliés seuls. Un bouton au nom d’une carte enfant y mène ; « Retour », « Annuler », « Fermer » reviennent à la carte parente ou ferment la fenêtre ; « Valider », « Envoyer », « Enregistrer » mènent à la première carte enfant, sinon à la carte suivante. Un lien Figma ou choisi à la main reste prioritaire.
@@ -26,10 +26,11 @@ L’éditeur montre les écrans. Sous leur liste, **Plan des écrans** ouvre le 
 ## De Figma au prototype
 
 1. Dans Figma, ouvrir le plugin Proto Export, sélectionner ses écrans (ou rien, pour toute la page) et cliquer **Exporter**.
-2. Sur l’accueil de ProtoLab, déposer le fichier ou le dossier. Chaque fichier est reconnu à son contenu : écrans, images, bibliothèque, projet Mapline, données. Un fichier `.fig` ou des images seules ne suffisent pas : il faut l’export des écrans.
-3. **Relier les écrans** montre tous les écrans côte à côte et leurs liens, en flèches. On tire une flèche d’un élément jusqu’à un écran, ou on clique l’un puis l’autre ; le rond au départ d’une flèche la retire. En pointillé, ProtoLab propose où mènent les éléments sans lien : même nom qu’un écran, nom proche (« Réserver » → « Réservation confirmée »), écran suivant dans Figma pour « Valider » ou « Se connecter », détail pour les cartes d’une liste, retour. Rien de proposé n’est relié avant « Relier et essayer ». La vue se rouvre depuis la colonne des écrans.
+2. Sur l’accueil de ProtoLab, déposer le fichier ou le dossier (ou **Essayer avec un exemple**, sans maquette). Chaque fichier est reconnu à son contenu : écrans, images, bibliothèque, projet Mapline, données. Un fichier `.fig` ou des images seules ne suffisent pas : il faut l’export des écrans.
+3. Le projet s’ouvre dans l’éditeur. Un bandeau annonce les liens proposés : « Voir » les montre seuls sur la carte, « Tout accepter » les fait d’un coup.
+4. **Relier les écrans** montre tous les écrans côte à côte et leurs liens, en flèches. On tire une flèche d’un élément jusqu’à un écran, ou on clique l’un puis l’autre ; le rond au départ d’une flèche la retire. En pointillé, ProtoLab propose où mènent les éléments sans lien : même nom qu’un écran, nom proche (« Réserver » → « Réservation confirmée »), écran suivant dans Figma pour « Valider » ou « Se connecter », détail pour les cartes d’une liste, retour. Rien de proposé n’est relié avant « Relier et essayer ». La vue se rouvre depuis la colonne des écrans.
 
-4. Dans le prototype, un écran de détail montre l’élément cliqué dans la liste. Seuls changent les textes et les photos présents à la fois dans la liste et dans le détail : une information dessinée seulement dans le détail reste la même pour tous.
+5. Dans le prototype, un écran de détail montre l’élément cliqué dans la liste. Seuls changent les textes et les photos présents à la fois dans la liste et dans le détail : une information dessinée seulement dans le détail reste la même pour tous.
 
 ## Sur un téléphone
 
@@ -40,7 +41,7 @@ L’export HTML ouvert sur un téléphone remplit l’écran quand la maquette e
 **Réglages du prototype** (menu **…**, en haut à droite de l’éditeur) règle le prototype entier :
 
 - **Transition entre écrans** : instantané, fondu, glissement (les deux écrans bougent ensemble, « Retour » repart vers la droite) ou intelligente. L’animation intelligente fait glisser et redimensionner les calques qui portent le même nom sur les deux écrans, et l’élément cliqué (une carte de la liste) devient celui de l’écran suivant. Les noms génériques (« Frame 12 », « Rectangle ») sont ignorés : nommez vos calques dans Figma. Une transition Figma, ou choisie sur un lien (Au clic › Animation), reste prioritaire.
-- **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans le scénario « Chargement lent »). S’il a une variante « Chargement » dans les composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans le plan.
+- **Chargement après un clic** : un bouton qui envoie un formulaire ou mène à un autre écran tourne un instant (0,4 à 2 s ; 3 s dans la situation « Chargement lent »). S’il a une variante « Chargement » dans les composants, elle s’affiche. Dans le scénario « Service en panne », l’écran passe après l’envoi à son état « erreur » s’il en a un dans le plan.
 - **Variables** : oui/non, choix parmi des valeurs, ou nombre, avec leur valeur de départ (connecté, rôle, panier). Au clic › « Changer une variable » les modifie au clic (basculer, choisir une valeur, ajouter ou retirer 1), Plus de réglages › Visible affiche un élément selon elles. Pendant le test, le bouton Session, en bas à droite, permet de les changer à la main.
 
 **Mobile et desktop** : sur une carte du plan, glissez la maquette de l’autre format dans « Autre format ». Les liens et comportements réglés sur l’écran valent pour les deux, d’après les noms de calques. En test, le format « Selon la fenêtre » choisit selon la fenêtre (desktop à partir de 768 px), ou on force mobile ou desktop.
@@ -58,7 +59,7 @@ L’export HTML ouvert sur un téléphone remplit l’écran quand la maquette e
 
 **Les gestes.** Sur un téléphone, tirer vers le bas actualise et balayer depuis le bord gauche revient en arrière (à désactiver dans « Automatismes »). Dans « Plus de réglages › Gestes », balayer un élément ou le garder appuyé peut supprimer sa ligne ou mener à un écran.
 
-**Partager pour avis.** Dans le menu **…**, « Partager pour avis » télécharge un fichier HTML à envoyer. La personne l’essaie sans ProtoLab, touche un endroit pour le commenter, puis renvoie un petit fichier. Déposé dans **…** › Commentaires, il montre chaque commentaire à sa place sur son écran. Rien ne passe par un serveur.
+**Partager pour avis.** Dans **Partager**, « Demander un avis » télécharge un fichier HTML à envoyer. La personne l’essaie sans ProtoLab, touche un endroit pour le commenter, puis renvoie un petit fichier. Déposé dans **Partager** › Commentaires reçus, il montre chaque commentaire à sa place sur son écran. Rien ne passe par un serveur.
 
 ## Réimporter depuis Figma
 
@@ -125,7 +126,7 @@ Dans le **plan des écrans** (« Plan des écrans », sous la liste des écrans)
 - **Ranger les maquettes** : glisser une maquette du tiroir de droite sur une carte. Sur une carte vide, elle devient l’écran ; sur une carte qui a déjà son écran, un **état** (liste vide, erreur, filtre ouvert…). On peut aussi cliquer la maquette puis « Déposer ici ». Les maquettes du même nom que la carte sont rangées d’office ; les autres sont proposées (« Ranger selon les suggestions »).
 - **Cartes** : renommer (clic sur le nom), ajouter une carte enfant, en faire un écran global (menu, compte…), une fenêtre ou un message, la déplacer en la glissant sur une autre carte, la supprimer (ses enfants remontent, ses maquettes retournent au tiroir).
 - **Liens** : chaque carte mène à ses enfants, et tous les écrans aux écrans globaux ; les parcours Mapline choisis s’ajoutent.
-- **États et scénarios** : un état nommé « vide », « erreur » ou « chargement » est montré en test dans le scénario correspondant, à la place de l’écran.
+- **États et situations** : un état nommé « vide », « erreur » ou « chargement » est montré en test dans la situation correspondante, à la place de l’écran.
 
 Un nouvel import Mapline ajoute les nouvelles cartes sans déranger les maquettes rangées ni les cartes créées à la main.
 
@@ -150,7 +151,7 @@ Pour ajouter un nouveau composant : exportez la bibliothèque qui le contient (p
 
 | Zone | Contenu |
 |---|---|
-| Gauche | Les écrans (en masquer un, et en chercher un à partir de 10 écrans) ; un écran gris n’a pas encore de maquette. **+** ajoute : un écran vide, maquettes Figma, projet Mapline, données, images, bibliothèque, document de contexte, specs. On peut aussi déposer les fichiers sur la colonne. En dessous, **Plan des écrans** |
+| Gauche | Les écrans (en masquer un, et en chercher un à partir de 10 écrans) ; un écran gris n’a pas encore de maquette. **+** ajoute un écran vide, ou importe des fichiers reconnus à leur contenu : maquettes Figma, projet Mapline, données, images, polices, bibliothèque, document de contexte, specs. On peut aussi les déposer sur la colonne. En bas, **Relier les écrans** et, s’il y en a un, **Plan des écrans** |
 | Centre | L’écran, fidèle à la maquette : un clic sélectionne l’élément, un clic à côté désélectionne (au clavier : flèches, Entrée, Échap). En dessous, la ligne **Demander une modification à l’IA** porte sur l’élément sélectionné, sinon sur l’écran entier ; chaque demande montre ce qu’elle a changé, avec « Annuler » |
 | Droite | Les blocs à ajouter ou, dès qu’un élément est sélectionné, ses réglages. **Interactions de l’écran** (menu **…**) y montre les liens prévus, reliés ou non, et tout ce que fait l’écran : un clic sélectionne l’élément, la croix le retire |
 
@@ -180,7 +181,7 @@ Chaque réglage est vérifié, s’inscrit dans l’historique des demandes et s
 
 ## Exporter un projet React
 
-Menu **… › Exporter le projet React** : un ZIP avec un projet Vite qui se lance seul (`npm install`, puis `npm run dev`, avec Node.js).
+**Partager › Exporter le projet React** : un ZIP avec un projet Vite qui se lance seul (`npm install`, puis `npm run dev`, avec Node.js).
 
 - `src/screens` : un fichier par écran, en JSX lisible, ses styles à côté ;
 - `src/components` : vos composants React, tels que vous les avez importés ;
@@ -238,8 +239,8 @@ Un texte de la variante nommé « Helper text », « Message », « Erreur »…
 - **listes** : « le champ Rechercher filtre la liste », « la puce En attente filtre les demandes en attente » (un clic active ou désactive le filtre), « trie par montant décroissant » ;
 - **compteurs et totaux** : « ce texte affiche le nombre de demandes validées », « le total des montants » ;
 - **affichage conditionnel** : « le badge Urgent n’apparaît que si la priorité est Haute », « ce bouton n’est visible que pour le manager ». En mode Éditer, un élément masqué reste visible en transparence ;
-- **profils de test** (en bas de la colonne de gauche) : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Essayer, dans le menu « Session » du plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
-- **scénarios** (mode Essayer, menu « Session », ou `?scenario=` dans l’adresse d’un export) :
+- **profils de test** (onglet Tests, « Plus de réglages ») : chaque profil peut commencer sur son propre écran ; on choisit le profil en mode Essayer, dans « Options de l’essai » en plein écran, ou dans l’adresse d’un export (`?profil=manager`) ;
+- **situations** (mode Essayer, « Options de l’essai », ou `?scenario=` dans l’adresse d’un export) :
   - « Comme prévu » ;
   - « Listes vides » (`empty`) ;
   - « Chargement lent » (`loading`) : chaque écran affiche d’abord un squelette ;
@@ -317,7 +318,7 @@ Un projet alimenté par le plugin Figma (son export « JSON de l’API Figma »)
 - **Glisser-déposer dans les listes** : réordonner les éléments d’une liste, ou déplacer une carte d’une colonne à l’autre (kanban). À la souris comme au doigt (appui long, puis glisser ; un balayage rapide fait toujours défiler). Actif d’office quand l’élément a une poignée (calque « drag », « grip »…) ou quand plusieurs colonnes ont les mêmes cartes ; sinon, une case dans Propriétés › Liste.
 - **Vrais contrôles** : liste déroulante (ses choix se règlent dans Propriétés, ou viennent d’une colonne de données du même nom), curseur, zone « Joindre un fichier » qui ouvre le sélecteur et affiche le nom du fichier, œil pour afficher le mot de passe (celui de la maquette, ou ajouté s’il n’y en a pas).
 
-Ce qui est réglé dans ProtoLab (Propriétés, chat) passe avant ce qui est lu dans Figma. Le mode direct se coupe dans « Données et saisie » : les projets importés autrement gardent le fonctionnement habituel (seuls les calques `{{…}}` y comptent).
+Ce qui est réglé dans ProtoLab (Propriétés, chat) passe avant ce qui est lu dans Figma. Le mode direct se coupe dans « Données et saisie », « Lire les champs, les boutons et les listes dans Figma » : les projets importés autrement gardent le fonctionnement habituel (seuls les calques `{{…}}` y comptent).
 
 ### Exporter depuis Figma avec le plugin (le plus simple)
 

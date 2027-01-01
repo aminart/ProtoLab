@@ -1,5 +1,6 @@
 import { AiStopped, followAi, type AiPlace } from "./aiCalls";
 import type { FileKind } from "./importFolder";
+import { mergePrototype, type SentPrototype } from "./prototype";
 import type { Model, ReactBundle } from "../player/types";
 import type {
   AnalysisSummary, ChatEntry, ConnectionSettings, ConnectionTest, GlobalLibrary, SharedReact, Health, ImportError, ProjectListItem, ProjectOverview, SettingsForm, Structure, VersionInfo, MatchResult, TreeView, TreeCardKind, ComponentsView, ComponentChange, HistoryView, LinkIdea, ReimportDiff, PrototypeSettingsView, FreeBlock, FreeScreen, FreeScreensView, LayoutOp, ReactComponentInfo, ReactLink, ReactProp, ReactView, Refusals, NoteKind, SessionSummary, Synthesis, ReviewComment, TestSession, TestsView, UserTest } from "./types";
@@ -70,6 +71,9 @@ export interface ScreenUpdate {
   excluded?: boolean;
   name?: string;
 }
+
+/** The last prototype received: the server then only sends the screens that changed. */
+let received: { id: string; copy: string; model: Model } | null = null;
 
 export const api = {
   health: () => request<Health>("/api/health"),
@@ -193,7 +197,14 @@ export const api = {
     request<{ screen: string; counts: Record<string, number>; dropped: string[] }>(`${project(id)}/screens/${encodeURIComponent(screenId)}/enrich`, {}),
   clearBehaviors: (id: string, screenId: string) => request<Structure>(`${project(id)}/screens/${encodeURIComponent(screenId)}/behaviors`, undefined, "DELETE"),
 
-  prototype: (id: string) => request<Model>(`${project(id)}/prototype`),
+  /** The prototype as it is now; the screens that did not change since the last time are the same objects. */
+  prototype: async (id: string): Promise<Model> => {
+    const from = received?.id === id ? received : null;
+    const { copy, ...sent } = await request<SentPrototype>(`${project(id)}/prototype?since=${from?.copy ?? ""}`);
+    const model = mergePrototype(sent, from?.model ?? null);
+    received = { id, copy, model };
+    return model;
+  },
   freeze: (id: string, label: string) => request<VersionInfo>(`${project(id)}/versions`, { label }),
   version: (id: string, versionId: string) => request<Model>(`${project(id)}/versions/${versionId}`),
   deleteVersion: (id: string, versionId: string) => request<VersionInfo[]>(`${project(id)}/versions/${versionId}`, undefined, "DELETE"),

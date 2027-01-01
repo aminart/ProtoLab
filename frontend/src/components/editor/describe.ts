@@ -41,12 +41,20 @@ export const layerLabel = (name: string, field = true): string => {
   return known === "label" && !field ? "Texte" : LAYERS[known] ?? name;
 };
 
-export function nodeKind(node: PNode): string {
+export function nodeKind(node: PNode, acts = false): string {
   if (node.role === "input") return "Champ";
   if (node.role === "button") return "Bouton";
   if (node.role === "checkbox") return "Case";
   if (node.type === "text") return "Texte";
   if (node.component) return node.component.set || node.component.name;
+  if (node.type === "svg") return "Icône";
+  // Drawn by hand, without a name that says it: what one clicks, with a word or two, is a button.
+  if (acts || node.nav || node.change?.click || node.reactions?.some((reaction) => reaction.trigger === "click")) {
+    let texts = 0;
+    walk(node, (child) => { if (child.type === "text" && child.text?.trim()) texts++; });
+    return texts <= 1 ? "Bouton" : "Carte cliquable";
+  }
+  if (node.image && !node.children?.length) return "Image";
   return "Élément";
 }
 
@@ -158,6 +166,25 @@ export function currentTarget(screen: Screen, node: PNode): string | null {
   if (action) return action.type === "back" ? "back" : action.target;
   if (node.nav?.kind === "back") return "back";
   return node.nav?.screen ?? null;
+}
+
+/** The tree with one layer changed; the other branches are the same objects. */
+export function withNode(root: PNode, id: string, change: (node: PNode) => PNode): PNode {
+  if (root.id === id) return change(root);
+  let changed = false;
+  const children = root.children?.map((child) => {
+    const next = withNode(child, id, change);
+    changed ||= next !== child;
+    return next;
+  });
+  return changed ? { ...root, children } : root;
+}
+
+/** The screen with this link, as it will be once saved. */
+export function withLink(screen: Screen, node: string, target: string | null): Screen {
+  const { [node]: last, ...actions } = screen.behaviors.actions ?? {};
+  if (target) actions[node] = { ...(last?.type === "submit" && target !== "back" ? last : { entity: null }), type: target === "back" ? "back" : last?.type === "submit" ? "submit" : "navigate", target: target === "back" ? null : target };
+  return { ...screen, behaviors: { ...screen.behaviors, actions } };
 }
 
 /** The parent of a layer, to reach the list a card belongs to. */

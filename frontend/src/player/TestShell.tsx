@@ -100,7 +100,7 @@ export function TestShell({ model, start = null, onExit, onAutomatic }: {
       </div>
 
       {phone && !open && (
-        <button type="button" aria-label="Session" onClick={() => { readVars(); setOpen(true); }}
+        <button type="button" aria-label="Options de l’essai" onClick={() => { readVars(); setOpen(true); }}
           style={{ position: "fixed", right: 0, top: "50%", zIndex: 10, width: 18, height: 64, marginTop: -32, padding: 0, border: 0, background: "transparent", display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
           <span style={{ width: 5, height: 44, marginRight: 2, borderRadius: 3, background: "rgba(102,112,133,.55)", boxShadow: "0 0 0 1px rgba(255,255,255,.5)" }} />
         </button>
@@ -124,7 +124,7 @@ export function TestShell({ model, start = null, onExit, onAutomatic }: {
               </label>
             )}
             <label style={{ display: "block", padding: "4px 8px 8px", font: `500 12px ${FONT}`, color: "#667085" }}>
-              Scénario
+              Situation
               <select style={select} value={session.scenario} onChange={(event) => setSession({ ...session, scenario: event.target.value as Scenario })}>
                 {SCENARIOS.map(([value, label]) => (
                   <option key={value} value={value}>
@@ -178,14 +178,16 @@ export function TestShell({ model, start = null, onExit, onAutomatic }: {
             ))}
           </div>
         )}
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "calc(100vw - 24px)", gap: 8, opacity: open || why || confirmReset ? 1 : 0.55 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "calc(100vw - 24px)", gap: 8 }}>
+          {/* The way out stays plain to see; the rest keeps out of the way of the prototype. */}
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, opacity: open || why || confirmReset ? 1 : 0.55 }}>
           {explains && (
             <button type="button" style={control} onClick={() => { setWhy(!why); if (!phone) setOpen(false); }} aria-expanded={why}>
               Pourquoi ?
             </button>
           )}
           <button type="button" style={control} onClick={() => { readVars(); setWhy(false); setOpen(!(open && (phone || !why))); }} aria-expanded={open && !why}>
-            {phone ? "Fermer" : "Session"}
+            {phone ? "Fermer" : "Options de l’essai"}
           </button>
           {phone && document.fullscreenEnabled && (
             <button type="button" style={control} onClick={() => {
@@ -198,8 +200,9 @@ export function TestShell({ model, start = null, onExit, onAutomatic }: {
           <button type="button" style={{ ...control, ...(confirmReset ? { background: "#B42318", color: "#FFFFFF", borderColor: "#B42318" } : {}) }} onClick={reset}>
             {confirmReset ? (phone ? "Confirmer" : "Confirmer la réinitialisation") : "Réinitialiser"}
           </button>
+          </div>
           {onExit && (
-            <button type="button" style={control} onClick={onExit}>
+            <button type="button" style={{ ...control, background: "#1D2939", borderColor: "#FFFFFF", color: "#FFFFFF", fontWeight: 600 }} onClick={onExit}>
               Quitter
             </button>
           )}

@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -16,6 +17,7 @@ FENCE = re.compile(r"^(`{3,}|~{3,})\s*([\w-]*)")
 STRUCTURE_HINTS = ("structure", "arborescence", "flow", "flux", "parcours", "navigation", "sitemap", "plan de l")
 
 
+@lru_cache(maxsize=20000)
 def normalize(text: str) -> str:
     """Lower case, no accents, single spaces: used to compare names."""
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")

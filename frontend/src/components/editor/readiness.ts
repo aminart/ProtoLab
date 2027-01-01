@@ -22,7 +22,10 @@ function idleButtons(screen: Screen): PNode[] {
   walk(screen.root, (node) => {
     if (node.role !== "button") return;
     if (node.nav || node.change?.click || screen.behaviors.actions?.[node.id] || listTargets.has(node.id) || filters.has(node.id)) return;
-    idle.push(node);
+    // A menu bar whose entries each lead somewhere.
+    let leads = false;
+    walk(node, (child) => { leads ||= Boolean(child.nav || screen.behaviors.actions?.[child.id]); });
+    if (!leads) idle.push(node);
   });
   return idle;
 }
