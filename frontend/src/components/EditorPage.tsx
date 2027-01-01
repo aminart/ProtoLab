@@ -13,6 +13,7 @@ import type { ChatEntry, FreeBlock, HistoryView, LayoutOp, LinkIdea, ProjectOver
 import { ChatDock } from "./editor/ChatDock";
 import { currentTarget, findNode, findParent, wiredTargets, withLink, withNode } from "./editor/describe";
 import { cutBy, type Cut } from "./editor/cut";
+import { brought, giversOf } from "./editor/kept";
 import { LinkBanner } from "./editor/LinkBanner";
 import { ScreensPanel } from "./editor/ScreensPanel";
 import { LayoutChanges, PropertiesPanel } from "./editor/PropertiesPanel";
@@ -257,6 +258,10 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   const shownWidth = screen ? inFormat(screen, device).width : 390;
   /** The element selected, as it is now on the screen. */
   const selection = useMemo(() => findNode(screen?.root, selected), [screen, selected]);
+  /** What a click passes from one screen to another, told on the element itself. */
+  const carried = useMemo(() => (model && screen && selection
+    ? { brings: brought(model, screen, selection, currentTarget(screen, selection)), givers: giversOf(model, screen, selection) }
+    : { brings: null, givers: [] }), [model, screen, selection]);
   const setSelection = useCallback((node: PNode | null) => setSelected(node?.id ?? null), []);
   const blocks = useBlocks(projectId, model, screen, refresh);
   const names = useMemo(() => new Map((model?.screens ?? []).map((item) => [item.id, item.name])), [model]);
@@ -929,6 +934,9 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
                 selected={selection?.id ?? null}
                 linking={linking}
                 leadsTo={selection ? leadsTo(currentTarget(screen, selection)) : null}
+                brings={carried.brings}
+                givers={carried.givers}
+                onOpen={openElement}
                 onSelect={(id) => {
                   setSelected(id);
                   setAside(null);

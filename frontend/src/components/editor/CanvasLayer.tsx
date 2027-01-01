@@ -1,10 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MoveRight } from "lucide-react";
+import { MoveLeft, MoveRight } from "lucide-react";
 import type { FreeBlock } from "../../lib/types";
 import type { PNode, Screen } from "../../player/types";
 import { find, type Spot } from "./blocks";
 import { findNode, findParent, nodeLabel, walk } from "./describe";
+import type { Place } from "./kept";
+import { labelSpot } from "./spot";
 
 export const rootOf = (nodeId: string): string => nodeId.split("~")[0];
 
@@ -74,6 +76,11 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   linking: boolean;
   /** Where the selected element leads: the name of the screen. */
   leadsTo: string | null;
+  /** What its click shows on that screen: « Jour et Heure ». */
+  brings: string | null;
+  /** The screens where the value it shows is chosen. */
+  givers: Place[];
+  onOpen: (screen: string, node: string) => void;
   onSelect: (id: string) => void;
   /** A new block, or a block that changes place. */
   onPut: (block: FreeBlock, spot: Spot, created: boolean) => void;
@@ -86,7 +93,7 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   onLinking: (open: boolean) => void;
   onOver: (target: string | null) => void;
   onLink: (target: string) => void;
-}>(function CanvasLayer({ preview, screen, blocks, free, selected, linking, leadsTo, onSelect, onPut, onShift, onReorder, onWrite, onLinking, onOver, onLink }, ref) {
+}>(function CanvasLayer({ preview, screen, blocks, free, selected, linking, leadsTo, brings, givers, onOpen, onSelect, onPut, onShift, onReorder, onWrite, onLinking, onOver, onLink }, ref) {
   const [line, setLine] = useState<Box | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
   const [arrow, setArrow] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
@@ -287,6 +294,29 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
     },
   }));
 
+  /** What the label must not hide: the other texts, buttons, fields and pictures. */
+  const others = useCallback((id: string): DOMRect[] => {
+    const rects: DOMRect[] = [];
+    const chosen = elementOf(id);
+    if (root) walk(root, (node) => {
+      const control = node.role === "button" || node.role === "input" || Boolean(node.nav || node.reactions?.length);
+      if (node.type !== "text" && !node.image && !control) return;
+      const element = elementOf(node.id);
+      if (!element || !chosen || element.contains(chosen) || (chosen.contains(element) && node.type !== "text")) return;
+      if (node.type !== "text") {
+        const rect = element.getBoundingClientRect();
+        // A large card that one can click may be covered in part: its texts count on their own.
+        if (rect.height <= 3 * HANDLE) rects.push(rect);
+        return;
+      }
+      // The letters, not the box, often wider.
+      const letters = document.createRange();
+      letters.selectNodeContents(element);
+      rects.push(letters.getBoundingClientRect());
+    });
+    return rects;
+  }, [root, elementOf]);
+
   // The arrow stays on the right edge of the selected element, whatever moves it.
   const placed = useRef<{ left: number; top: number } | null>(null);
   const place = useCallback(() => {
@@ -304,18 +334,17 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
       const within = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
       // Beside the screen, level with the element; without room, or with something in between, under it.
       const beside = screenBox.right + 10 + width <= origin.right && screenBox.right - box.right < 60;
-      const under = box.bottom + 6 + HANDLE <= screenBox.bottom ? box.bottom + 6 : box.top - 6 - HANDLE;
-      next = {
-        left: (beside ? screenBox.right + 10 : within(box.left, screenBox.left + 4, screenBox.right - width - 4)) - origin.left,
-        top: within(beside ? box.top + box.height / 2 - HANDLE / 2 : under, screenBox.top + 4, screenBox.bottom - HANDLE - 4) - origin.top,
-      };
+      const spot = beside
+        ? { left: screenBox.right + 10, top: within(box.top + box.height / 2 - HANDLE / 2, screenBox.top + 4, screenBox.bottom - HANDLE - 4) }
+        : labelSpot(box, { width, height: HANDLE }, screenBox, others(selected!));
+      next = { left: spot.left - origin.left, top: spot.top - origin.top };
     }
     const last = placed.current;
     // Runs after every drawing: draws again only when the arrow really moved.
     if (next === last || (next && last && Math.abs(next.left - last.left) < 0.5 && Math.abs(next.top - last.top) < 0.5)) return;
     placed.current = next;
     setHandle(next);
-  }, [selected, root, elementOf, preview]);
+  }, [selected, root, elementOf, preview, others]);
   useLayoutEffect(place);
   useEffect(() => {
     if (!preview.current) return;
@@ -362,15 +391,19 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
     });
   };
 
+  // A text filled by a click elsewhere: where from, rather than a link it rarely has.
+  const source = !leadsTo && givers.length ? givers[0] : null;
+  const label = source ? `Vient de « ${source.name} »${givers.length > 1 ? ` et ${givers.length - 1} autre${givers.length > 2 ? "s" : ""}` : ""}`
+    : leadsTo ? `Vers « ${leadsTo} »${brings ? `, avec ${brings}` : ""}` : "Relier à un écran";
   return (
     <>
       {line && <div className="pointer-events-none absolute z-10 rounded-full bg-[#4B5BEF]" style={line} aria-hidden />}
       {handle && !writing && !line && preview.current?.parentElement && createPortal(
-        <button ref={button} type="button" aria-expanded={linking} title={leadsTo ? `Mène à « ${leadsTo} » : cliquez pour changer` : "Cliquez pour choisir l’écran, ou tirez la flèche jusqu’à lui"}
-          className="absolute z-10 flex max-w-[200px] cursor-pointer touch-none items-center gap-1.5 rounded-full border-2 border-[#FFFFFF] bg-[#4B5BEF] px-2.5 text-[12px] font-medium text-[#FFFFFF] shadow-md"
-          style={{ ...handle, height: HANDLE }} onPointerDown={pull} onClick={(event) => { event.stopPropagation(); onLinking(!linking); }}>
-          <MoveRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{leadsTo ? `Vers « ${leadsTo} »` : "Relier à un écran"}</span>
+        <button ref={button} type="button" aria-expanded={source ? undefined : linking} title={source ? `Cliquez pour voir ce qui le remplit dans « ${source.name} »` : leadsTo ? `Mène à « ${leadsTo} » : cliquez pour changer` : "Cliquez pour choisir l’écran, ou tirez la flèche jusqu’à lui"}
+          className="absolute z-10 flex max-w-[320px] cursor-pointer touch-none items-center gap-1.5 rounded-full border-2 border-[#FFFFFF] bg-[#4B5BEF] px-2.5 text-[12px] font-medium text-[#FFFFFF] shadow-md"
+          style={{ ...handle, height: HANDLE }} onPointerDown={source ? undefined : pull} onClick={(event) => { event.stopPropagation(); if (source) onOpen(source.screen, source.node); else onLinking(!linking); }}>
+          {source ? <MoveLeft className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <MoveRight className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+          <span className="truncate">{label}</span>
         </button>, preview.current.parentElement)}
       {writing && <Writer key={writing.id} writing={writing} onEnd={(text) => {
         setWriting(null);

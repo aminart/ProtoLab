@@ -16,6 +16,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **« Composants et design system »** est dans le menu « … » de tous les projets, y compris ceux venus du plugin Figma. Le design system s’y ouvre aussi, avec ce à quoi il sert ; dans un projet, il quitte le menu du nom.
 - **Composants React dans le design system** : importés une fois, ils sont proposés dans tous les projets, à poser sur un écran ou à relier. Le lien avec un composant Figma vaut aussi dans tous les projets ; chacun peut garder ses calques Figma.
 - **Design system en plusieurs fichiers** : une seule zone reçoit tout à la fois (React, bibliothèque Figma, couleurs, dossier entier) et range chaque fichier. Les fichiers React encore manquants sont listés ; ajoutés plus tard, même un par un et sans leur dossier, ils sont retrouvés. Les données `.json` lues par un composant sont reprises, et un fichier remplacé est annoncé.
+- **Ce qu’un clic transmet, écrit sur l’écran** : une heure choisie dit « Vers « Confirmation », avec Jour et Heure ». La date de la confirmation dit « Vient de « Choisir un créneau » » et y mène.
 
 ### Modifié
 - **Changements immédiats** : un texte, un lien ou un élément masqué se voit tout de suite, et seuls les écrans changés sont rechargés.
@@ -27,6 +28,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Vocabulaire** : « Situation » partout au lieu de « Scénario », « Options de l’essai » au lieu de « Session ». « Quitter » se voit mieux dans l’essai.
 
 ### Corrigé
+- L’étiquette bleue de l’élément choisi ne cache plus le texte ou le bouton d’à côté.
 - « Prêt pour un test » ne compte plus une barre de menu comme un bouton sans effet quand ses entrées mènent quelque part.
 - Choisir un autre écran « Au clic » n’arrête plus la mise à jour des valeurs retenues (la date ne suivait plus). De même pour un bouton qui vérifie un formulaire.
 - Changer le texte d’un élément (« 09:00 ») change aussi ce qu’il retient.

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { cutBy } from "../../src/components/editor/cut";
 import { nodeKind, withLink, withNode } from "../../src/components/editor/describe";
-import { hiddenAtStart } from "../../src/components/editor/kept";
+import { brought, giversOf, hiddenAtStart } from "../../src/components/editor/kept";
+import { labelSpot } from "../../src/components/editor/spot";
 import { readiness } from "../../src/components/editor/readiness";
 import { isContext } from "../../src/lib/importFolder";
 import { mergePrototype, sameDrawing } from "../../src/lib/prototype";
@@ -75,4 +76,37 @@ test("une barre de menu dont les entrées mènent quelque part n’est pas un bo
   const titles = (...entries: PNode[]) => readiness(model({ screens: [screen("accueil", "Accueil", [box("menu", entries, { role: "button" })]), screen("panier", "Mon panier")] }), 0).map((issue) => issue.title);
   expect(titles(entry("un", "panier"))).not.toContain("« Accueil » : 1 bouton sans effet");
   expect(titles(entry("un"))).toContain("« Accueil » : 1 bouton sans effet");
+});
+
+test("l’élément dit ce que son clic apporte, et le texte d’où il vient", () => {
+  const keeps = (...names: string[]): Partial<PNode> => ({ reactions: [{ trigger: "click", actions: names.map((variable) => ({ kind: "setvar", variable, value: { lit: variable } })) }] } as Partial<PNode>);
+  const visits = model({
+    figma_variables: Object.fromEntries(["jour", "heure", "note"].map((name) => [name, { name: `rdv/${name}`, type: "STRING", collection: "c", values: { m: "" } }])),
+    screens: [
+      screen("horaires", "Horaires", [box("neuf", [text("t", "09:00")], keeps("jour", "heure", "note"))]),
+      screen("recap", "Récapitulatif", [text("j", "Lundi", { vars: { text: "jour" } }), text("h", "09:00", { vars: { text: "heure" } }), text("fixe", "Merci")]),
+    ],
+  } as unknown as Partial<Model>);
+  const [hours, summary] = visits.screens;
+  const nine = hours.root!.children![0];
+  expect(brought(visits, hours, nine, "recap")).toBe("Jour et Heure");
+  expect(brought(visits, hours, nine, "horaires")).toBeNull();
+  expect(brought(visits, hours, nine, null)).toBeNull();
+  const [day, , fixed] = summary.root!.children!;
+  expect(giversOf(visits, summary, day)).toEqual([{ screen: "horaires", name: "Horaires", node: "neuf", count: 1 }]);
+  expect(giversOf(visits, summary, fixed)).toEqual([]);
+});
+
+test("l’étiquette de l’élément choisi ne cache pas le texte d’à côté", () => {
+  const rect = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+  const area = rect(0, 0, 800, 600);
+  const size = { width: 150, height: 30 };
+  const date = rect(500, 300, 180, 14);
+  expect(labelSpot(date, size, area, [])).toEqual({ left: 500, top: 320 });
+  const hour = rect(500, 320, 30, 10);
+  const title = rect(500, 285, 80, 10);
+  const spot = labelSpot(date, size, area, [hour, title]);
+  expect(spot.top).toBeGreaterThanOrEqual(hour.bottom);
+  // At the bottom of the screen, above.
+  expect(labelSpot(rect(700, 570, 90, 20), size, area, [])).toEqual({ left: 646, top: 534 });
 });

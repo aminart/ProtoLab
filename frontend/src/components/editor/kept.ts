@@ -66,6 +66,18 @@ function places(model: Model, wanted: (node: PNode, screen: Screen) => boolean):
 export const shownIn = (model: Model, variables: string[]): Place[] =>
   places(model, (node, screen) => Boolean(node.vars?.text && variables.includes(node.vars.text) && !screen.behaviors.bindings?.[node.id]));
 
+/** What a click brings to the screen it leads to: « Jour et Heure ». */
+export function brought(model: Model, screen: Screen, node: PNode, target: string | null): string | null {
+  const labels = target ? keptBy(model, screen, node).filter((item) => shownIn(model, [item.variable]).some((place) => place.screen === target)).map((item) => item.label) : [];
+  return labels.length > 2 ? `${labels[0]} et ${labels.length - 1} autres` : labels.join(" et ") || null;
+}
+
+/** The screens where a click gives the value that a text shows. */
+export function giversOf(model: Model, screen: Screen, node: PNode): Place[] {
+  const variable = node.type === "text" && !screen.behaviors.bindings?.[node.id] ? node.vars?.text : undefined;
+  return variable && model.figma_variables?.[variable] ? setBy(model, variable) : [];
+}
+
 /** What makes a layer appear that is hidden when the screen opens, by a variable of Figma (its own, or that of a layer around it). */
 export function hiddenAtStart(model: Model, screen: Screen, node: PNode): { variable: string; by: { screen: string; name: string; node: PNode }[] } | null {
   let variable: string | null = null;

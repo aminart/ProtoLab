@@ -41,6 +41,15 @@ test("ce qu’un clic retient se voit, se change et suit, même vers un autre é
   await panel(page).getByLabel("Jour").press("Enter");
   await expect(page.getByRole("button", { name: "Annuler : Valeur retenue modifiée" })).toBeEnabled();
 
+  // Told on the screen too, from one end to the other.
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Vers « Récapitulatif », avec Jour et Heure" }).click();
+  await expect(main.getByText(/^Relier « 09:00 » à/)).toBeVisible();
+  await page.getByRole("navigation", { name: "Écrans" }).getByRole("button", { name: "Récapitulatif", exact: true }).click();
+  await main.locator(".pl-root").getByText("Lundi").click();
+  await main.getByRole("button", { name: "Vient de « Horaires »" }).click();
+  await expect(panel(page).getByLabel("Heure")).toHaveValue("09:00");
+
   // From the choice to the text that shows it, and back.
   await panel(page).getByRole("button", { name: "Récapitulatif" }).click();
   await expect(panel(page).getByLabel("Ce que le texte affiche")).toHaveValue("");
