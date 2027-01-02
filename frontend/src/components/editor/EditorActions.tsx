@@ -1,21 +1,15 @@
 import { useState } from "react";
-import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, ListChecks, Loader2, MessageSquare, PanelLeft, Play, Redo2, Send, Settings2, Share2, Undo2, Zap } from "lucide-react";
+import { ChevronLeft, Code2, Component, Database, Download, Ellipsis, Files, Layers, Loader2, MessageSquare, PanelLeft, Play, Redo2, Send, Share2, Undo2, Zap } from "lucide-react";
 import type { ProjectOverview } from "../../lib/types";
-import type { Model } from "../../player/types";
 import { Menu, MenuEntry, MenuLine } from "../ui";
-import { AutomaticFamilies } from "./Automatic";
-import { PrototypeSettings } from "./PrototypeSettings";
 import { SourcesPanel } from "./SourcesPanel";
-
-type Panel = "sources" | "settings" | "automatic";
 
 /**
  * À droite de la barre du haut : Annuler, Rétablir, « Partager », « Essayer », et le menu « … » de tout ce qui sert
  * de temps en temps. C'est la seule barre de l'éditeur.
  */
-export function EditorActions({ project, model, history, onUndo, onRedo, onTry, onView, componentsTodo, onInteractions, onElement, onFamily, onCompare, wide, onWide, onChanged, onRemoved, onExport, onShare, comments, exporting, missingFonts }: {
+export function EditorActions({ project, history, onUndo, onRedo, onTry, onView, componentsTodo, onBehavior, onCompare, wide, onWide, onChanged, onRemoved, onExport, onShare, comments, exporting, missingFonts }: {
   project: ProjectOverview;
-  model: Model;
   history: { undo: string[]; redo: string[] };
   onUndo: () => void;
   onRedo: () => void;
@@ -23,12 +17,8 @@ export function EditorActions({ project, model, history, onUndo, onRedo, onTry, 
   onView: (view: "components" | "data" | "comments") => void;
   /** Components whose states are still to check. */
   componentsTodo: number;
-  /** Absent when no screen is shown. */
-  onInteractions?: () => void;
-  /** Shows an element on its screen. */
-  onElement: (screen: string, node: string) => void;
-  /** Turns a family of automatic behaviours on or off, everywhere. */
-  onFamily: (family: string, on: boolean) => Promise<void>;
+  /** What the screen and the prototype do, in the right panel. */
+  onBehavior: () => void;
   /** Absent without an image of the screen in Figma. */
   onCompare?: () => void;
   /** The columns are folded, to leave the room to the screen. */
@@ -45,7 +35,7 @@ export function EditorActions({ project, model, history, onUndo, onRedo, onTry, 
   exporting: boolean;
   missingFonts: string[];
 }) {
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [files, setFiles] = useState(false);
   const icon = "h-4 w-4";
   return (
     <>
@@ -76,26 +66,23 @@ export function EditorActions({ project, model, history, onUndo, onRedo, onTry, 
         <Play className={icon} aria-hidden />
         Essayer
       </button>
-      <Menu label="Autres actions" trigger={<Ellipsis className={icon} aria-hidden />} width={panel === "settings" ? 420 : panel ? 340 : 280} onClosed={() => setPanel(null)}>
-        {(close) => panel ? (
+      <Menu label="Autres actions" trigger={<Ellipsis className={icon} aria-hidden />} width={files ? 340 : 280} onClosed={() => setFiles(false)}>
+        {(close) => files ? (
           <div className="flex flex-col gap-3 p-2.5">
-            <button type="button" className="inline-flex items-center gap-1 self-start text-[13px] font-medium text-accent hover:underline" onClick={() => setPanel(null)}>
+            <button type="button" className="inline-flex items-center gap-1 self-start text-[13px] font-medium text-accent hover:underline" onClick={() => setFiles(false)}>
               <ChevronLeft className={icon} aria-hidden />
               Autres actions
             </button>
-            {panel === "sources" && <><p className="text-sm font-bold text-ink">Fichiers importés</p><SourcesPanel project={project} missingFonts={missingFonts} onChanged={onChanged} onRemoved={onRemoved} /></>}
-            {panel === "settings" && <PrototypeSettings projectId={project.id} onChanged={onChanged} />}
-            {panel === "automatic" && <AutomaticFamilies model={model} onFamily={onFamily} onElement={(screen, node) => { close(); onElement(screen, node); }} />}
+            <p className="text-sm font-bold text-ink">Fichiers importés</p>
+            <SourcesPanel project={project} missingFonts={missingFonts} onChanged={onChanged} onRemoved={onRemoved} />
           </div>
         ) : (
           <>
-            {project.direct && <MenuEntry icon={<Database className={icon} />} onClick={() => { close(); onView("data"); }}>Données et saisie</MenuEntry>}
+            {project.direct && <MenuEntry icon={<Database className={icon} />} onClick={() => { close(); onView("data"); }}>Données</MenuEntry>}
+            <MenuEntry icon={<Zap className={icon} />} hint="Clics, automatismes, transitions, variables" onClick={() => { close(); onBehavior(); }}>Comportement</MenuEntry>
             <MenuEntry icon={<Component className={icon} />} note={!project.direct && componentsTodo > 0 && <span className="chip chip-warning px-2 py-0" title="Des états manquent">{componentsTodo}</span>} onClick={() => { close(); onView("components"); }}>Composants et design system</MenuEntry>
-            <MenuEntry icon={<Files className={icon} />} onClick={() => setPanel("sources")}>Fichiers importés</MenuEntry>
-            <MenuEntry icon={<Settings2 className={icon} />} onClick={() => setPanel("settings")}>Réglages du prototype</MenuEntry>
-            <MenuEntry icon={<Zap className={icon} />} onClick={() => setPanel("automatic")}>Automatismes</MenuEntry>
-            {(onInteractions || onCompare || onWide) && <MenuLine />}
-            {onInteractions && <MenuEntry icon={<ListChecks className={icon} />} onClick={() => { close(); onInteractions(); }}>Interactions de l’écran</MenuEntry>}
+            <MenuEntry icon={<Files className={icon} />} onClick={() => setFiles(true)}>Fichiers importés</MenuEntry>
+            {(onCompare || onWide) && <MenuLine />}
             {onCompare && <MenuEntry icon={<Layers className={icon} />} onClick={() => { close(); onCompare(); }}>Comparer à Figma</MenuEntry>}
             {onWide && <MenuEntry icon={<PanelLeft className={icon} />} onClick={() => { close(); onWide(); }}>{wide ? "Afficher les colonnes" : "Masquer les colonnes"}</MenuEntry>}
           </>

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Check, CircleDashed, Download, Lock, Play, Trash2, X } from "lucide-react";
-import type { Screen } from "../../player/types";
+import type { Model, Screen } from "../../player/types";
 import { formatDateTime, plural } from "../../lib/files";
 import type { VersionInfo } from "../../lib/types";
 import { BusyButton } from "../ui";
-import { interactions, wiredTargets, type InteractionRow } from "./describe";
+import { interactions, nodeLabel, wiredTargets, type InteractionRow } from "./describe";
+import { filledIn, passedFrom } from "./kept";
+import { Places } from "./Places";
 
 const GROUPS: { kind: InteractionRow["kind"]; title: string }[] = [
   { kind: "actions", title: "Clics" },
@@ -18,16 +20,21 @@ const GROUPS: { kind: InteractionRow["kind"]; title: string }[] = [
 ];
 
 /** Tout ce que fait l'écran, pour vérifier d'un coup d'œil ; un clic sélectionne l'élément. */
-export function InteractionsPanel({ screen, names, profiles, selected, onSelect, onRemove }: {
+export function InteractionsPanel({ model, screen, names, profiles, selected, onSelect, onOpen, onRemove }: {
+  model: Model;
   screen: Screen | null;
   names: Map<string, string>;
   profiles?: Map<string, string>;
   selected: string | null;
   onSelect: (id: string) => void;
+  /** An element of another screen. */
+  onOpen: (screen: string, node: string) => void;
   onRemove: (row: InteractionRow) => void;
 }) {
   if (!screen?.root) return <p className="p-4 text-sm text-ink-muted">Cet écran n’a pas encore de maquette.</p>;
   const rows = interactions(screen, names, profiles);
+  const passing = passedFrom(model, screen);
+  const filled = filledIn(model, screen);
   const wired = wiredTargets(screen);
   const planned = [...new Map(screen.links.filter((link) => link.source !== "global").map((link) => [link.target, link])).values()];
   return (
@@ -50,7 +57,35 @@ export function InteractionsPanel({ screen, names, profiles, selected, onSelect,
           </ul>
         </section>
       )}
-      {!rows.length && <p className="text-sm leading-normal text-ink-muted">Rien n’est encore interactif sur cet écran. Demandez-le à l’IA sous l’écran, par exemple : « Rends cet écran interactif ».</p>}
+      {passing.length > 0 && (
+        <section className="flex flex-col gap-2" aria-label="Ce que les clics transmettent">
+          <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Ce que les clics transmettent</h2>
+          {passing.map((item) => (
+            <div key={item.values} className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px]">
+              <p className="font-medium text-ink">{item.values}</p>
+              <div className="flex flex-wrap gap-1">
+                {item.nodes.map((node) => (
+                  <button key={node.id} type="button" aria-pressed={node.id === selected} onClick={() => onSelect(node.id)}
+                    className={`max-w-full truncate rounded-md border px-1.5 py-0.5 ${node.id === selected ? "border-accent bg-accent-soft text-accent-ink" : "border-line bg-surface text-ink-body hover:border-line-strong"}`}>{nodeLabel(node)}</button>
+                ))}
+              </div>
+              <Places label="Affiché dans" places={item.to} onOpen={onOpen} />
+            </div>
+          ))}
+        </section>
+      )}
+      {filled.length > 0 && (
+        <section className="flex flex-col gap-2" aria-label="Textes remplis par un clic">
+          <h2 className="text-xs font-bold uppercase tracking-[.04em] text-ink-subtle">Textes remplis par un clic</h2>
+          {filled.map(({ node, value, from }) => (
+            <div key={node.id} className={`rounded-lg border px-3 py-2 text-[13px] ${node.id === selected ? "border-accent bg-accent-soft" : "border-line bg-surface-2"}`}>
+              <button type="button" className="block w-full text-left font-medium text-ink" onClick={() => onSelect(node.id)}><span className="font-normal text-ink-subtle">{value} · </span>{nodeLabel(node)}</button>
+              <Places label="Vient de" places={from} onOpen={onOpen} />
+            </div>
+          ))}
+        </section>
+      )}
+      {!rows.length && !filled.length && !passing.length && <p className="text-sm leading-normal text-ink-muted">Rien n’est encore interactif sur cet écran. Demandez-le à l’IA sous l’écran, par exemple : « Rends cet écran interactif ».</p>}
       {GROUPS.map((group) => {
         const items = rows.filter((row) => row.kind === group.kind);
         if (!items.length) return null;

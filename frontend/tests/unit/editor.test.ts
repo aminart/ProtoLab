@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { cutBy } from "../../src/components/editor/cut";
 import { nodeKind, withLink, withNode } from "../../src/components/editor/describe";
-import { brought, giversOf, hiddenAtStart } from "../../src/components/editor/kept";
+import { brought, filledIn, giversOf, hiddenAtStart, passedFrom } from "../../src/components/editor/kept";
+import { choicesOf, likelyChoices, searchChoices } from "../../src/components/editor/shows";
 import { labelSpot } from "../../src/components/editor/spot";
 import { readiness } from "../../src/components/editor/readiness";
 import { isContext } from "../../src/lib/importFolder";
@@ -95,18 +96,40 @@ test("l’élément dit ce que son clic apporte, et le texte d’où il vient", 
   const [day, , fixed] = summary.root!.children!;
   expect(giversOf(visits, summary, day)).toEqual([{ screen: "horaires", name: "Horaires", node: "neuf", count: 1 }]);
   expect(giversOf(visits, summary, fixed)).toEqual([]);
+  expect(passedFrom(visits, hours)).toMatchObject([{ nodes: [{ id: "neuf" }], values: "Jour, Heure", to: [{ screen: "recap" }] }]);
+  expect(filledIn(visits, summary).map((item) => item.value)).toEqual(["Jour", "Heure"]);
 });
 
-test("l’étiquette de l’élément choisi ne cache pas le texte d’à côté", () => {
-  const rect = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+const rect = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+
+test("l’étiquette de l’élément choisi reste contre lui, sans cacher ce qui l’entoure", () => {
   const area = rect(0, 0, 800, 600);
   const size = { width: 150, height: 30 };
-  const date = rect(500, 300, 180, 14);
-  expect(labelSpot(date, size, area, [])).toEqual({ left: 500, top: 320 });
-  const hour = rect(500, 320, 30, 10);
-  const title = rect(500, 285, 80, 10);
-  const spot = labelSpot(date, size, area, [hour, title]);
-  expect(spot.top).toBeGreaterThanOrEqual(hour.bottom);
+  const date = rect(300, 300, 180, 14);
+  expect(labelSpot(date, size, area, [])).toEqual({ left: 300, top: 320 });
+  // Something under it and above it: beside it.
+  expect(labelSpot(date, size, area, [rect(300, 320, 30, 10), rect(300, 285, 80, 10)])).toEqual({ left: 486, top: 292 });
   // At the bottom of the screen, above.
   expect(labelSpot(rect(700, 570, 90, 20), size, area, [])).toEqual({ left: 646, top: 534 });
+  // In a tight menu: a small arrow, next to it.
+  const menu = [rect(20, 100, 120, 20), rect(20, 160, 120, 20), rect(190, 0, 600, 600)];
+  const entry = rect(20, 130, 120, 20);
+  expect(labelSpot(entry, size, area, menu)).toEqual({ left: 146, top: 125, small: true });
+  // What a click passes on is written anyway, tied by a line.
+  const spot = labelSpot(entry, size, area, menu, true);
+  expect(spot.small).toBeUndefined();
+  expect(spot.line!.top + spot.line!.height === spot.top || spot.line!.top === spot.top + size.height).toBe(true);
+});
+
+test("« Affiche » montre d’abord les données qui conviennent au texte", () => {
+  const entity = (name: string) => ({ name, label: name.toUpperCase(), fields: ["nom", "lieu", "jour", "statut"].map((field) => ({ name: field, label: field, type: "text" })) });
+  const plants = model({ entities: ["visites", "factures", "patients"].map(entity), seed: { visites: [{ id: "1", nom: "Cardiologie", lieu: "Bâtiment A" }], factures: [{ id: "2", nom: "Juin" }], patients: [] } } as unknown as Partial<Model>);
+  const all = choicesOf(plants.entities, [{ name: "email", label: "E-mail", screen: "Ailleurs" }]);
+  const shown = (content: string, current = "") => likelyChoices(all, plants, plants.screens[0], content, current).map((item) => item.value);
+  expect(shown("Cardiologie")).toEqual(["field|visites|nom"]);
+  expect(shown("Rien de connu")).toEqual([]);
+  expect(shown("Rien de connu", "count|patients")).toEqual(["count|patients"]);
+  expect(likelyChoices(all.slice(0, 5), plants, plants.screens[0], "x", "")).toHaveLength(5);
+  expect(searchChoices(all, "NOM factures").map((item) => item.value)).toContain("field|factures|nom");
+  expect(searchChoices(all, "zzz")).toEqual([]);
 });

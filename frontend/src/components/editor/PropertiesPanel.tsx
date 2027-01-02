@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, RotateCcw, Trash2, X } from "lucide-react";
 import type { FreeBlock, FreeScreensView } from "../../lib/types";
 import type { Action, Condition, Entity, FieldRule, GestureAction, Gestures, Query, ListBinding, Model, PNode, Screen, TextBinding } from "../../player/types";
 import { findNode, findParent, layerLabel, nodeKind, nodeLabel, walk } from "./describe";
@@ -8,10 +8,12 @@ import { AutomaticSection, automaticFor } from "./Automatic";
 import { BlockLook, BlockSize, blockName } from "./BlockSettings";
 import { KIND_LABEL } from "./blocks";
 import { Fold } from "./Palette";
-import { hiddenAtStart, keptBy, setBy, shownIn, variableLabel, type Place } from "./kept";
+import { hiddenAtStart, keptBy, setBy, shownIn, variableLabel } from "./kept";
 import { QuickActions } from "./QuickActions";
 import { Rules, Sentence } from "./Rules";
 import { namesOf } from "../../player/rules";
+import { Places } from "./Places";
+import { choicesOf, grouped, likelyChoices, searchChoices, type Choice } from "./shows";
 import { orders } from "../../player/query";
 
 /** Local copy of a behaviour: several quick changes in a row build on each other while the server answers. */
@@ -182,8 +184,6 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       Champ à remplir
     </label>
   );
-  // On a button, a field is rare: with the other settings.
-  const rare = node.role === "button" || Boolean(action);
   let component: PNode | null = node;
   while (component && !component.component) component = findParent(screen.root, component.id);
   const kept = keptBy(model, screen, node);
@@ -257,7 +257,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
 
       <AutomaticSection items={alone} onChange={(item, on) => onAutomatic([item.id], on)} />
       {bound && displays}
-      {editable && !rare && typeIn}
+      {editable && typing && typeIn}
       {clickFirst && click}
       {kept.length > 0 && (
         <Section title="Ce choix retient">
@@ -284,7 +284,7 @@ export function PropertiesPanel({ model, screen, node, editing, onSelect, onSet,
       {table && <TableSection query={query} inputs={inputs} entity={entity(table.entity)} records={model.seed[table.entity] ?? []} onSet={setQuery} />}
 
       <Fold title="Plus de réglages" note={more ? `· ${more} en place` : undefined}>
-        {editable && rare && typeIn}
+        {editable && !typing && typeIn}
         {!clickFirst && !isRoot && click}
         <VariantClick node={node} model={model} action={action} onSet={(value) => onSet("actions", node.id, value)} />
         {!bound && displays}
@@ -453,23 +453,6 @@ function FieldSection({ rule, entities, onSet }: { rule?: FieldRule; entities: E
   );
 }
 
-/** Screens to go to, by their name: « Vient de Horaires (2 éléments) ». */
-function Places({ label, places, counted, onOpen }: { label: string; places: Place[]; counted?: boolean; onOpen: (screen: string, node: string) => void }) {
-  if (!places.length) return null;
-  return (
-    <p className="text-[13px] leading-normal text-ink-muted">
-      {label}{" "}
-      {places.map((place, index) => (
-        <span key={place.screen}>
-          {index > 0 && ", "}
-          <button type="button" className="text-left font-medium text-accent hover:underline" onClick={() => onOpen(place.screen, place.node)}>{place.name}</button>
-          {counted && place.count > 1 && ` (${place.count} éléments)`}
-        </span>
-      ))}
-    </p>
-  );
-}
-
 /** The figure a calculation replaces: « 36 » in « Total : 36 € ». */
 const numberIn = (text: string): string | undefined => text.match(/\d[\d\s]*(?:[.,]\d+)?/)?.[0].trim();
 
@@ -482,51 +465,41 @@ function guessPart(text: string): string {
 function TextSection({ text, kept, binding, entities, typed, model, screen, onSet, children }: { /** The variable shown, instead of the text of the mockup. */ kept?: string; children?: ReactNode; model: Model; screen: Screen; text: string; binding?: TextBinding; entities: Entity[]; typed: { name: string; label: string; screen: string }[]; onSet: (value: Record<string, unknown> | null) => Promise<void> }) {
   const names = useMemo(() => namesOf(model, screen), [model, screen]);
   const [working, setWorking] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const all = useMemo(() => choicesOf(entities, typed), [entities, typed]);
   if (!names.subjects.length) return null;
   const formula = binding?.entity === "calcul" ? binding.formula ?? "" : null;
   const current = working || formula !== null ? "calcul" : binding?.entity === "saisie" ? `field|saisie|${binding.field}` : binding ? (binding.aggregate === "count" ? `count|${binding.entity}` : binding.aggregate === "sum" ? `sum|${binding.entity}|${binding.field}` : `field|${binding.entity}|${binding.field}`) : "";
+  const likely = likelyChoices(all, model, screen, text, current);
+  const choose = (value: string) => {
+    const [type, entityName, field] = value.split("|");
+    if (!type) return void onSet(null);
+    if (type === "field" && entityName === "saisie") return void onSet({ entity: "saisie", field, part: guessPart(text) });
+    void onSet(type === "field" ? { entity: entityName, field } : { entity: entityName, field: field ?? null, aggregate: type });
+  };
   return (
     <Section title="Affiche">
       <select
         className={control}
-        value={current}
+        value={finding ? "more" : current}
         aria-label="Ce que le texte affiche"
         onChange={(event) => {
-          const [type, entityName, field] = event.target.value.split("|");
-          setWorking(type === "calcul");
-          if (type === "calcul") return;
-          if (!type) return void onSet(null);
-          if (type === "field" && entityName === "saisie") return void onSet({ entity: "saisie", field, part: guessPart(text) });
-          void onSet(type === "field" ? { entity: entityName, field } : { entity: entityName, field: field ?? null, aggregate: type });
+          const { value } = event.target;
+          setFinding(value === "more");
+          setWorking(value === "calcul");
+          if (value !== "more" && value !== "calcul") choose(value);
         }}
       >
         <option value="">{kept ?? "Le texte de la maquette"}</option>
         <option value="calcul">Un calcul…</option>
-        {typed.length > 0 && (
-          <optgroup label="Ce qui a été saisi dans le champ…">
-            {typed.map((field) => (
-              <option key={field.name} value={`field|saisie|${field.name}`}>
-                {field.label}{field.screen ? ` (${field.screen})` : ""}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {entities.map((item) => (
-          <optgroup key={item.name} label={item.label}>
-            {item.fields.map((field) => (
-              <option key={field.name} value={`field|${item.name}|${field.name}`}>
-                {field.label} de l’élément choisi
-              </option>
-            ))}
-            <option value={`count|${item.name}`}>Nombre de « {item.label} »</option>
-            {item.fields.filter((field) => field.type === "number").map((field) => (
-              <option key={`sum${field.name}`} value={`sum|${item.name}|${field.name}`}>
-                Total de {field.label}
-              </option>
-            ))}
+        {grouped(likely).map(([group, items]) => (
+          <optgroup key={group} label={group}>
+            {items.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </optgroup>
         ))}
+        {likely.length < all.length && <option value="more">Autres données…</option>}
       </select>
+      {finding && <Finder all={all} onPick={(value) => { setFinding(false); choose(value); }} onClose={() => setFinding(false)} />}
       {(working || formula !== null) && (
         <Sentence key={formula ?? ""} names={names} how="formula" value={formula ?? ""} label="Calcul" placeholder="Ex. : quantité × prix" action="Enregistrer" onCancel={working ? () => setWorking(false) : undefined}
           onDone={(next) => { setWorking(false); if (next !== formula) void onSet({ entity: "calcul", formula: next, part: binding?.part ?? numberIn(text) }); }} />
@@ -543,6 +516,29 @@ function TextSection({ text, kept, binding, entities, typed, model, screen, onSe
       {binding?.entity === "saisie" && <p className="hint">La partie du texte remplacée par la saisie : « Marie » dans « Bonjour Marie ».</p>}
       {children}
     </Section>
+  );
+}
+
+/** All the data of the prototype, to search by name. */
+function Finder({ all, onPick, onClose }: { all: Choice[]; onPick: (value: string) => void; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const found = searchChoices(all, query);
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line p-2" role="group" aria-label="Autres données" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+      <div className="flex items-center gap-1">
+        <input autoFocus type="search" className={`${control} min-w-0 flex-1`} aria-label="Chercher une donnée" placeholder="Chercher une donnée" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <button type="button" className="nn-icon-btn h-8 w-8 shrink-0" aria-label="Fermer les autres données" title="Fermer" onClick={onClose}><X className="h-4 w-4" aria-hidden /></button>
+      </div>
+      <div className="max-h-[260px] overflow-y-auto">
+        {!found.length && <p className="px-2 py-1 text-[13px] text-ink-muted">Aucune donnée de ce nom.</p>}
+        {grouped(found).map(([group, items]) => (
+          <section key={group} aria-label={group}>
+            <h3 className="px-2 pb-0.5 pt-2 text-[12px] font-bold text-ink-subtle">{group}</h3>
+            {items.map((item) => <button key={item.value} type="button" className="block min-h-[30px] w-full rounded-md px-2 py-1 text-left text-[13px] text-ink hover:bg-surface-3" onClick={() => onPick(item.value)}>{item.label}</button>)}
+          </section>
+        ))}
+      </div>
+    </div>
   );
 }
 

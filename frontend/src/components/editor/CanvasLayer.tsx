@@ -6,7 +6,7 @@ import type { PNode, Screen } from "../../player/types";
 import { find, type Spot } from "./blocks";
 import { findNode, findParent, nodeLabel, walk } from "./describe";
 import type { Place } from "./kept";
-import { labelSpot } from "./spot";
+import { labelSpot, type Spot as LabelSpot } from "./spot";
 
 export const rootOf = (nodeId: string): string => nodeId.split("~")[0];
 
@@ -25,6 +25,15 @@ export interface CanvasHandle {
 
 /** Height of the button « Relier à un écran ». */
 const HANDLE = 30;
+
+/** Width of the words of the label, before it is drawn. */
+let ruler: CanvasRenderingContext2D | null = null;
+function widthOf(text: string): number {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (!ruler) return text.length * 7;
+  ruler.font = `500 12px ${window.getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(ruler.measureText(text).width);
+}
 
 type Box = { left: number; top: number; width: number; height: number };
 interface Writing { id: string; text: string; box: Box; style: CSSProperties }
@@ -98,8 +107,7 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
   const [arrow, setArrow] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
   const [writing, setWriting] = useState<Writing | null>(null);
-  const [handle, setHandle] = useState<{ left: number; top: number } | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
+  const [handle, setHandle] = useState<LabelSpot | null>(null);
   const root = screen.root;
 
   const elementOf = useCallback((id: string): HTMLElement | null => preview.current?.querySelector<HTMLElement>(`.pl-root [data-pl-id="${CSS.escape(id)}"]`) ?? null, [preview]);
@@ -318,33 +326,38 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
   }, [root, elementOf]);
 
   // The arrow stays on the right edge of the selected element, whatever moves it.
-  const placed = useRef<{ left: number; top: number } | null>(null);
+  const placed = useRef<LabelSpot | null>(null);
+  // A text filled by a click elsewhere: where from, rather than a link it rarely has.
+  const source = !leadsTo && givers.length ? givers[0] : null;
+  const label = source ? `Vient de « ${source.name} »${givers.length > 1 ? ` et ${givers.length - 1} autre${givers.length > 2 ? "s" : ""}` : ""}`
+    : leadsTo ? `Vers « ${leadsTo} »${brings ? `, avec ${brings}` : ""}` : "Relier à un écran";
+  const telling = Boolean(source || brings);
   const place = useCallback(() => {
     // One types in a field: a click that leaves the screen would be in the way.
     const field = findNode(root, selected)?.role === "input";
     const element = selected && selected !== root?.id && !field ? elementOf(selected) : null;
     const around = preview.current;
     const outside = around?.parentElement;
-    let next: { left: number; top: number } | null = null;
+    let next: LabelSpot | null = null;
     if (element && around && outside) {
       const box = element.getBoundingClientRect();
       const screenBox = around.getBoundingClientRect();
       const origin = outside.getBoundingClientRect();
-      const width = button.current?.offsetWidth ?? 160;
+      const width = Math.min(320, widthOf(label) + 48);
       const within = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
       // Beside the screen, level with the element; without room, or with something in between, under it.
       const beside = screenBox.right + 10 + width <= origin.right && screenBox.right - box.right < 60;
-      const spot = beside
+      const spot: LabelSpot = beside
         ? { left: screenBox.right + 10, top: within(box.top + box.height / 2 - HANDLE / 2, screenBox.top + 4, screenBox.bottom - HANDLE - 4) }
-        : labelSpot(box, { width, height: HANDLE }, screenBox, others(selected!));
-      next = { left: spot.left - origin.left, top: spot.top - origin.top };
+        : labelSpot(box, { width, height: HANDLE }, screenBox, others(selected!), telling);
+      next = { ...spot, left: spot.left - origin.left, top: spot.top - origin.top, line: spot.line && { ...spot.line, left: spot.line.left - origin.left, top: spot.line.top - origin.top } };
     }
     const last = placed.current;
     // Runs after every drawing: draws again only when the arrow really moved.
-    if (next === last || (next && last && Math.abs(next.left - last.left) < 0.5 && Math.abs(next.top - last.top) < 0.5)) return;
+    if (next === last || (next && last && Math.abs(next.left - last.left) < 0.5 && Math.abs(next.top - last.top) < 0.5 && next.small === last.small && next.line?.height === last.line?.height)) return;
     placed.current = next;
     setHandle(next);
-  }, [selected, root, elementOf, preview, others]);
+  }, [selected, root, elementOf, preview, others, label, telling]);
   useLayoutEffect(place);
   useEffect(() => {
     if (!preview.current) return;
@@ -391,20 +404,19 @@ export const CanvasLayer = forwardRef<CanvasHandle, {
     });
   };
 
-  // A text filled by a click elsewhere: where from, rather than a link it rarely has.
-  const source = !leadsTo && givers.length ? givers[0] : null;
-  const label = source ? `Vient de « ${source.name} »${givers.length > 1 ? ` et ${givers.length - 1} autre${givers.length > 2 ? "s" : ""}` : ""}`
-    : leadsTo ? `Vers « ${leadsTo} »${brings ? `, avec ${brings}` : ""}` : "Relier à un écran";
   return (
     <>
       {line && <div className="pointer-events-none absolute z-10 rounded-full bg-[#4B5BEF]" style={line} aria-hidden />}
       {handle && !writing && !line && preview.current?.parentElement && createPortal(
-        <button ref={button} type="button" aria-expanded={source ? undefined : linking} title={source ? `Cliquez pour voir ce qui le remplit dans « ${source.name} »` : leadsTo ? `Mène à « ${leadsTo} » : cliquez pour changer` : "Cliquez pour choisir l’écran, ou tirez la flèche jusqu’à lui"}
-          className="absolute z-10 flex max-w-[320px] cursor-pointer touch-none items-center gap-1.5 rounded-full border-2 border-[#FFFFFF] bg-[#4B5BEF] px-2.5 text-[12px] font-medium text-[#FFFFFF] shadow-md"
-          style={{ ...handle, height: HANDLE }} onPointerDown={source ? undefined : pull} onClick={(event) => { event.stopPropagation(); if (source) onOpen(source.screen, source.node); else onLinking(!linking); }}>
+        <>
+        {handle.line && <span aria-hidden className="pointer-events-none absolute z-10 w-0.5 bg-[#4B5BEF]" style={handle.line} />}
+        <button type="button" aria-label={label} aria-expanded={source ? undefined : linking} title={source ? `Cliquez pour voir ce qui le remplit dans « ${source.name} »` : leadsTo ? `Mène à « ${leadsTo} » : cliquez pour changer` : "Cliquez pour choisir l’écran, ou tirez la flèche jusqu’à lui"}
+          className={`group absolute z-10 flex max-w-[320px] cursor-pointer touch-none items-center gap-1.5 rounded-full border-2 border-[#FFFFFF] bg-[#4B5BEF] ${handle.small ? "px-1.5" : "px-2.5"} text-[12px] font-medium text-[#FFFFFF] shadow-md`}
+          style={{ left: handle.left, top: handle.top, height: HANDLE }} onPointerDown={source ? undefined : pull} onClick={(event) => { event.stopPropagation(); if (source) onOpen(source.screen, source.node); else onLinking(!linking); }}>
           {source ? <MoveLeft className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <MoveRight className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-          <span className="truncate">{label}</span>
-        </button>, preview.current.parentElement)}
+          <span className={`truncate ${handle.small ? "hidden group-hover:inline group-focus-visible:inline" : ""}`}>{label}</span>
+        </button>
+        </>, preview.current.parentElement)}
       {writing && <Writer key={writing.id} writing={writing} onEnd={(text) => {
         setWriting(null);
         if (text !== null && text !== writing.text) onWrite(writing.id, text);

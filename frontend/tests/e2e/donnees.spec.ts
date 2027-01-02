@@ -1,6 +1,6 @@
 /** Ce qu'un clic retient (une variable Figma) se voit, se change et suit dans l'écran d'après. */
 import type { Page } from "@playwright/test";
-import { expect, shown, test } from "./protolab";
+import { expect, makeShop, shown, test } from "./protolab";
 
 const text = (id: string, characters: string, variable?: string) => ({
   id, name: characters, type: "TEXT", characters, style: { fontSize: 14 }, absoluteBoundingBox: { x: 0, y: 0, width: 140, height: 20 }, fills: [{ type: "SOLID", color: { r: 0, g: 0, b: 0, a: 1 } }],
@@ -50,6 +50,19 @@ test("ce qu’un clic retient se voit, se change et suit, même vers un autre é
   await main.getByRole("button", { name: "Vient de « Horaires »" }).click();
   await expect(panel(page).getByLabel("Heure")).toHaveValue("09:00");
 
+  // And for the whole screen, without choosing anything.
+  const behavior = page.getByRole("complementary", { name: "Comportement" });
+  await page.getByRole("button", { name: "Autres actions" }).click();
+  await page.getByRole("button", { name: "Comportement" }).click();
+  const passing = behavior.getByRole("region", { name: "Ce que les clics transmettent" });
+  await expect(passing.getByText("Jour, Heure")).toBeVisible();
+  await expect(passing.getByRole("button", { name: "10:00" })).toBeVisible();
+  await passing.getByRole("button", { name: "Récapitulatif" }).click();
+  await expect(behavior.getByRole("region", { name: "Textes remplis par un clic" }).getByText("Heure ·")).toBeVisible();
+  await page.getByRole("button", { name: "Fermer", exact: true }).click();
+  await page.goto(`/#/projet/${id}/prototype/ecrans/${screen("Horaires")}`);
+  await main.locator(".pl-root").getByText("09:00").click();
+
   // From the choice to the text that shows it, and back.
   await panel(page).getByRole("button", { name: "Récapitulatif" }).click();
   await expect(panel(page).getByLabel("Ce que le texte affiche")).toHaveValue("");
@@ -77,9 +90,33 @@ test("ce qu’un clic retient se voit, se change et suit, même vers un autre é
 test("les composants et le design system restent à portée dans un projet venu de Figma", async ({ page, shop }) => {
   await page.goto(`/#/projet/${shop.id}/prototype/ecrans/${shop.screens.Boutique}`);
   await page.getByRole("button", { name: "Autres actions" }).click();
-  await expect(page.getByRole("button", { name: "Données et saisie" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Données", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Composants et design system" }).click();
   await page.getByRole("button", { name: "Design system", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Design system" })).toBeVisible();
   await expect(page.getByText("Vos maquettes gardent leur dessin.")).toBeVisible();
+});
+
+test("« Affiche » propose peu de données, et les autres se cherchent ; le sommaire mène à une liste", async ({ page, shop }) => {
+  const mine = await makeShop(shop.api);
+  for (const name of ["visites", "factures", "patients", "salles"]) {
+    const rows = Array.from({ length: 12 }, (_, index) => ({ id: `${index}`, nom: `${name} ${index}`, lieu: "Lyon", jour: "Lundi", statut: "Ouvert" }));
+    await shop.api.post(`/api/projects/${mine.id}/data`, { multipart: { files: { name: `${name}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(rows)) } } });
+  }
+  await page.goto(`/#/projet/${mine.id}/prototype/ecrans/${mine.screens.Boutique}`);
+  await page.getByRole("main").locator(".pl-root").getByText("Nos plantes").click();
+  await panel(page).getByText("Plus de réglages").click();
+  const shows = panel(page).getByLabel("Ce que le texte affiche");
+  expect(await shows.locator("option").count()).toBeLessThan(12);
+  await shows.selectOption({ label: "Autres données…" });
+  await panel(page).getByLabel("Chercher une donnée").fill("nombre factures");
+  await panel(page).getByRole("button", { name: /^Nombre de « factures »/i }).click();
+  await expect(shows.locator("option:checked")).toHaveText(/Nombre de « factures »/i);
+
+  await page.getByRole("button", { name: "Autres actions" }).click();
+  await page.getByRole("button", { name: "Données", exact: true }).click();
+  const contents = page.getByRole("navigation", { name: "Sommaire des données" });
+  await contents.getByRole("button", { name: /^salles/i }).click();
+  await expect(page.getByLabel(/^Nom de l’objet salles/i)).toBeInViewport();
+  await expect(contents.getByRole("button", { name: /^salles/i })).toBeInViewport();
 });

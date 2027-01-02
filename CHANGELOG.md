@@ -19,6 +19,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Ce qu’un clic transmet, écrit sur l’écran** : une heure choisie dit « Vers « Confirmation », avec Jour et Heure ». La date de la confirmation dit « Vient de « Choisir un créneau » » et y mène.
 
 ### Modifié
+- **Menu « … »** : « Données » et « Comportement » remplacent « Données et saisie », « Réglages du prototype », « Automatismes » et « Interactions de l’écran ». « Comportement » a deux vues, « Cet écran » et « Tout le prototype », et reste ouvert d’un écran à l’autre.
+- **Ce que les clics transmettent** se lit pour tout l’écran dans « Comportement », avec les textes remplis par un clic et l’écran d’où ils viennent.
+- **« Affiche »** propose d’abord les données qui conviennent au texte ; « Autres données… » cherche dans toutes.
+- **Page Données** : un sommaire, à partir de 4 listes.
+- **« Champ à remplir »** est dans « Plus de réglages », sauf pour un élément déjà à remplir.
 - **Changements immédiats** : un texte, un lien ou un élément masqué se voit tout de suite, et seuls les écrans changés sont rechargés.
 - **Relier les écrans** montre d’abord les seuls liens proposés ; « Tous les écrans » ajoute ceux qui existent. « Prêt pour un test » s’y trouve pour les projets venus de Figma, qui n’ont plus de « Plan des écrans » en double. Le plan reste pour les projets Mapline ou rangés en cartes.
 - **Bouton « + »** : deux choix, « Nouvel écran » et « Importer des fichiers ». Chaque fichier est reconnu, documents `.md` compris.
@@ -28,7 +33,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros 
 - **Vocabulaire** : « Situation » partout au lieu de « Scénario », « Options de l’essai » au lieu de « Session ». « Quitter » se voit mieux dans l’essai.
 
 ### Corrigé
-- L’étiquette bleue de l’élément choisi ne cache plus le texte ou le bouton d’à côté.
+- L’étiquette bleue de l’élément choisi ne cache plus le texte ou le bouton d’à côté. Sans place pour ses mots, elle devient une flèche, qui s’ouvre au survol.
 - « Prêt pour un test » ne compte plus une barre de menu comme un bouton sans effet quand ses entrées mènent quelque part.
 - Choisir un autre écran « Au clic » n’arrête plus la mise à jour des valeurs retenues (la date ne suivait plus). De même pour un bouton qui vérifie un formulaire.
 - Changer le texte d’un élément (« 09:00 ») change aussi ce qu’il retient.

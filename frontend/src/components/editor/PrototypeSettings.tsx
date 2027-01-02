@@ -67,7 +67,7 @@ export function PrototypeSettings({ projectId, onChanged }: { projectId: string;
             <div className="inline-flex h-9 self-start rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Transition">
               {TRANSITIONS.map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={view.settings.transition === value} onClick={() => void save({ transition: value })}
-                  className={`rounded-lg px-2.5 text-[13px] font-medium ${view.settings.transition === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>
+                  className={`rounded-lg px-2 text-[13px] font-medium ${view.settings.transition === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>
                   {label}
                 </button>
               ))}

@@ -18,6 +18,8 @@ import { LinkBanner } from "./editor/LinkBanner";
 import { ScreensPanel } from "./editor/ScreensPanel";
 import { LayoutChanges, PropertiesPanel } from "./editor/PropertiesPanel";
 import { readiness } from "./editor/readiness";
+import { AutomaticFamilies } from "./editor/Automatic";
+import { PrototypeSettings } from "./editor/PrototypeSettings";
 import { InteractionsPanel } from "./editor/SidePanels";
 import { useToast } from "./Toasts";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -44,7 +46,7 @@ import { usePersistentState } from "../lib/usePersistentState";
 const ComponentsPanel = lazy(() => import("./editor/ComponentsPanel").then((module) => ({ default: module.ComponentsPanel })));
 
 /** What the right panel shows instead of what suits the selection. */
-type Aside = "add" | "interactions" | null;
+type Aside = "add" | "behavior" | null;
 
 /**
  * L'éditeur : les écrans à gauche ; au centre l'écran, sur lequel on choisit, déplace, écrit et relie,
@@ -78,6 +80,8 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
   const [linkOver, setLinkOver] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [aside, setAside] = useState<Aside>(null);
+  // « Comportement »: this screen, or the whole prototype.
+  const [whole, setWhole] = useState(false);
   // The component to open in the view of the components, from an element of the screen.
   const [component, setComponent] = useState<string | null>(null);
   // How to work on the screen: shown until something is selected for the first time.
@@ -247,7 +251,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
 
   useEffect(() => {
     setSelected(null);
-    setAside(null);
+    setAside((current) => (current === "behavior" ? current : null)); // « Comportement » follows from screen to screen
     setLinking(false);
     setCompare(null);
     if (!screenId) return setHistory([]);
@@ -680,7 +684,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     ? structure.screens.filter((item) => !item.excluded && (item.kind === "figma_only" || (item.kind === "deduced" && !item.mapline?.extra_kind))).length
     : 0;
   // On the right: what was asked for, else the element selected, else what can be added.
-  const panel = aside === "interactions" ? "interactions"
+  const panel = aside === "behavior" && view === "screens" ? "behavior"
     : !screen?.root ? null
       : selection && aside !== "add" ? "properties"
         : column || aside === "add" ? "add" : null;
@@ -729,7 +733,6 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
     {bar && createPortal(
       <EditorActions
         project={project}
-        model={model}
         history={changes}
         onUndo={() => void stepHistory(true)}
         onRedo={() => void stepHistory(false)}
@@ -741,9 +744,11 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
           setView(next);
         }}
         componentsTodo={componentsTodo}
-        onInteractions={view === "screens" && screen?.root ? () => setAside("interactions") : undefined}
-        onElement={openElement}
-        onFamily={(family, on) => setAutomatic({ family, on })}
+        onBehavior={() => {
+          if (view !== "screens") setView("screens");
+          setWhole(!screen?.root);
+          setAside("behavior");
+        }}
         onCompare={view !== "fidelity" && model.screens.some((item) => item.root && !item.free) ? () => void blocks.flush().then(() => setView("fidelity")) : undefined}
         wide={!column}
         onWide={view === "screens" ? () => setColumn(!column) : undefined}
@@ -812,7 +817,7 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
       <CommentsPanel model={model} comments={comments} back={toScreens} busy={busy === "comments" || busy === "export:draft"} onFiles={(files) => void receive(files)} onShare={() => void share()} onOpen={pick} onChange={(comment, change) => void changeComment(comment, change)} />
     ) : view === "data" ? (
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[980px] px-4 pt-4 sm:px-7">{toScreens}</div>
+        <div className={`mx-auto w-full px-4 pt-4 sm:px-7 ${model.entities.length > 3 ? "max-w-[1220px]" : "max-w-[980px]"}`}>{toScreens}</div>
         <DataPanel key={`data-${revision}`} focus={dataOf} project={project} model={model} llmReady={llmReady} onChanged={refresh} />
       </main>
     ) : (
@@ -971,11 +976,18 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
         )}
       </main>
 
-      {panel && <aside className="flex min-h-[420px] flex-col border-t border-line bg-surface lg:h-full lg:min-h-0 lg:w-[340px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label={panel === "add" ? "Ajouter à l’écran" : panel === "properties" ? "Réglages de l’élément" : "Interactions de l’écran"}>
-        {panel === "interactions" && (
-          <div className="flex items-center px-4 pt-3">
-            <h2 className="flex-1 text-[15px] font-bold text-ink">Interactions de l’écran</h2>
-            <button type="button" className="nn-icon-btn -mr-1" aria-label="Fermer" title="Fermer" onClick={() => setAside(null)}><X className="h-4 w-4" aria-hidden /></button>
+      {panel && <aside className="flex min-h-[420px] flex-col border-t border-line bg-surface lg:h-full lg:min-h-0 lg:w-[340px] lg:shrink-0 lg:border-l lg:border-t-0" aria-label={panel === "add" ? "Ajouter à l’écran" : panel === "properties" ? "Réglages de l’élément" : "Comportement"}>
+        {panel === "behavior" && (
+          <div className="flex flex-col gap-2 border-b border-line px-4 pb-3 pt-3">
+            <div className="flex items-center">
+              <h2 className="flex-1 text-[15px] font-bold text-ink">Comportement</h2>
+              <button type="button" className="nn-icon-btn -mr-1" aria-label="Fermer" title="Fermer" onClick={() => setAside(null)}><X className="h-4 w-4" aria-hidden /></button>
+            </div>
+            <div className="flex h-9 rounded-[10px] bg-surface-3 p-[3px]" role="group" aria-label="Ce qui est montré">
+              {[false, true].map((value) => (
+                <button key={String(value)} type="button" aria-pressed={whole === value} onClick={() => setWhole(value)} className={`flex-1 rounded-lg px-2 text-[13px] font-medium ${whole === value ? "bg-surface text-ink shadow-sm" : "text-ink-muted"}`}>{value ? "Tout le prototype" : "Cet écran"}</button>
+              ))}
+            </div>
           </div>
         )}
         {panel === "properties" && (
@@ -1043,8 +1055,16 @@ export function EditorPage({ projectId, bar, llmReady, vision, onTry, onSettings
             <BlockLook block={block} view={blocks.view} onChange={(update, now) => blocks.set(patch(blocks.list, block.id, update), now ?? false)} />
           </section>
         )}
-        {panel === "interactions" && (
+        {panel === "behavior" && whole && (
+          <div className="flex flex-col gap-4 overflow-y-auto p-4">
+            <AutomaticFamilies model={model} onFamily={(family, on) => setAutomatic({ family, on })} onElement={(target, node) => { setAside(null); openElement(target, node); }} />
+            <div className="border-t border-line pt-3"><PrototypeSettings projectId={projectId} onChanged={refresh} /></div>
+          </div>
+        )}
+        {panel === "behavior" && !whole && (
           <InteractionsPanel
+            model={model}
+            onOpen={openElement}
             screen={screen}
             names={names}
             profiles={new Map((model.profiles ?? []).map((item) => [item.id, item.name]))}

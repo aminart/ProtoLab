@@ -45,7 +45,7 @@ FAMILIES: list[tuple[str, int, str]] = [
 ]
 LABELS = {family: label for family, _, label in FAMILIES}
 WIRING = ("children", "back", "next")
-EVERYWHERE = "Désactivé pour tout le prototype, dans « Automatismes »."
+EVERYWHERE = "Désactivé pour tout le prototype, dans « Comportement »."
 # The behaviour of the screen each one comes from, as the panels name it.
 SOURCES = {"submit": "actions", "collect": "actions", "step": "actions", "delete": "actions", "typed": "bindings", "detail": "bindings", "data": "bindings",
            "count": "bindings", "total": "bindings", "digest": "bindings", "list": "lists", "rule": "fields"}

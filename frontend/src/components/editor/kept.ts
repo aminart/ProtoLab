@@ -78,6 +78,32 @@ export function giversOf(model: Model, screen: Screen, node: PNode): Place[] {
   return variable && model.figma_variables?.[variable] ? setBy(model, variable) : [];
 }
 
+export interface Passing { nodes: PNode[]; values: string; to: Place[] }
+
+/** What the clicks of a screen pass on, the elements that pass the same values together. */
+export function passedFrom(model: Model, screen: Screen): Passing[] {
+  const groups = new Map<string, Passing>();
+  walk(screen.root, (node) => {
+    const kept = keptBy(model, screen, node).filter((item) => shownIn(model, [item.variable]).length);
+    if (!kept.length) return;
+    const key = kept.map((item) => item.variable).sort().join();
+    const group = groups.get(key) ?? { nodes: [], values: kept.map((item) => item.label).join(", "), to: shownIn(model, kept.map((item) => item.variable)) };
+    group.nodes.push(node);
+    groups.set(key, group);
+  });
+  return [...groups.values()];
+}
+
+/** The texts of a screen that a click fills. */
+export function filledIn(model: Model, screen: Screen): { node: PNode; value: string; from: Place[] }[] {
+  const texts: { node: PNode; value: string; from: Place[] }[] = [];
+  walk(screen.root, (node) => {
+    const from = giversOf(model, screen, node);
+    if (from.length) texts.push({ node, value: variableLabel(model, node.vars!.text!), from });
+  });
+  return texts;
+}
+
 /** What makes a layer appear that is hidden when the screen opens, by a variable of Figma (its own, or that of a layer around it). */
 export function hiddenAtStart(model: Model, screen: Screen, node: PNode): { variable: string; by: { screen: string; name: string; node: PNode }[] } | null {
   let variable: string | null = null;

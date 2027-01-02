@@ -12,7 +12,8 @@ const editor = async (page: Page, screen: string) => {
 };
 const families = async (page: Page) => {
   await page.getByRole("button", { name: "Autres actions" }).click();
-  await page.getByRole("button", { name: "Automatismes" }).click();
+  await page.getByRole("button", { name: "Comportement" }).click();
+  await page.getByRole("button", { name: "Tout le prototype" }).click();
 };
 
 test("l’élément dit pourquoi il réagit ; désactivé, il redevient comme dessiné, et « Annuler » le remet", async ({ page }) => {
@@ -32,7 +33,7 @@ test("l’élément dit pourquoi il réagit ; désactivé, il redevient comme de
   await expect(box).toBeChecked();
 });
 
-test("« Automatismes » coupe une famille partout et mène à ses éléments", async ({ page }) => {
+test("« Comportement » coupe une famille partout et mène à ses éléments", async ({ page }) => {
   await editor(page, "Connexion");
   await families(page);
   await expect(page.getByRole("checkbox", { name: "Listes et tableaux" })).toBeChecked();
@@ -42,9 +43,9 @@ test("« Automatismes » coupe une famille partout et mène à ses éléments", 
   await families(page);
   await page.getByRole("checkbox", { name: "Listes et tableaux" }).click();
   await expect(page.getByRole("checkbox", { name: "Listes et tableaux" })).not.toBeChecked();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Fermer", exact: true }).click();
   await expect(panel(page).getByRole("checkbox", { name: /Liste de données/ })).toBeDisabled();
-  await expect(panel(page).getByText("Désactivé pour tout le prototype, dans « Automatismes ».").first()).toBeVisible();
+  await expect(panel(page).getByText("Désactivé pour tout le prototype, dans « Comportement ».").first()).toBeVisible();
 });
 
 test("« Pourquoi ? » explique la dernière réaction et la désactive, dans l’essai et le fichier exporté", async ({ page }, info) => {
